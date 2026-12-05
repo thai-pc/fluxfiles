@@ -31,10 +31,12 @@ class FluxFilesPlugin
         \FluxFiles\ModuleRegistry::setLicenseResolver([self::class, 'license']);
         // Every limiter core builds on its own (share/intake public routes, notice caps)
         // uses the plugin's table too: rate state never lands in the storage directory.
-        \FluxFiles\RateLimiterFactory::useHost(static function (int $read, int $write, int $window): \FluxFiles\RateLimiterStorageInterface {
-            FluxFilesDbSchema::maybeUpgrade();
-            return FluxFilesRateLimiterStorage::make($read, $write, $window);
-        });
+        if (method_exists(\FluxFiles\RateLimiterFactory::class, 'useHost')) {   // core >= 1.8.4
+            \FluxFiles\RateLimiterFactory::useHost(static function (int $read, int $write, int $window): \FluxFiles\RateLimiterStorageInterface {
+                FluxFilesDbSchema::maybeUpgrade();
+                return FluxFilesRateLimiterStorage::make($read, $write, $window);
+            });
+        }
         // Core's scratch files (archive extraction, image work, scans) go to WordPress's own
         // temp directory, never a path the plugin resolves itself.
         if (class_exists(\FluxFiles\TempDir::class)) {

@@ -4432,6 +4432,9 @@ test('a missing/unusable rate_limits table degrades to transients (throttled log
 test('core\'s own limiters (share/intake pages, notice caps) are routed to the plugin table via RateLimiterFactory::useHost()', function () {
     $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesPlugin.php');
     assertTrue(str_contains($src, 'RateLimiterFactory::useHost(') && str_contains($src, 'FluxFilesRateLimiterStorage::make('), 'registered in the plugin constructor');
+    if (!method_exists(\FluxFiles\RateLimiterFactory::class, 'useHost')) {
+        return; // run against an older core (the adapter floor guard): nothing to route
+    }
     \FluxFiles\RateLimiterFactory::useHost(static fn (int $r, int $w, int $win) => FluxFilesRateLimiterStorage::make($r, $w, $win));
     try {
         assertTrue(\FluxFiles\RateLimiterFactory::make(3, 3, 86400) instanceof FluxFilesRateLimiterStorage, 'make() hands out the host limiter');
