@@ -8,6 +8,10 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.65] — 2026-12-05
+
+> Released: `core-v1.8.4`, then `wordpress-v1.3.8` (bundles core 1.8.4, floor `^1.8.4`) and `laravel-v1.1.3` once the core split is on Packagist: the WordPress.org review round 3 fixes, plus every other instance of the same kinds of pattern in the plugin zip, and the adapter forwarding from PR 369.
+
 ### Fixed
 - WordPress: activation on older MySQL/MariaDB (WordPress.org review). The plugin's tables use `LONGTEXT` instead of `JSON`, the binary collation follows the site charset, and every index fits InnoDB's 767-byte key limit (MySQL 5.6 / MariaDB 10.1). `FluxFilesDbSchema::install()` suppresses dbDelta errors (no activation output) and records the schema version only after every table exists; otherwise it stores the reason for an admin notice and retries, throttled to once every 5 minutes. Schema 1.6.0 rebuilds the re-prefixed indexes on upgrade. Verified by activating on MySQL 5.6, MariaDB 10.1 and MySQL 8, and by upgrading from 1.3.7.
 
