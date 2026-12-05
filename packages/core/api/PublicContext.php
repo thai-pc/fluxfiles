@@ -150,7 +150,7 @@ final class PublicContext
 
     /**
      * One string request parameter, safe against an array-shaped one. `?token[]=a` makes
-     * `$_GET['token']` an array and `(string) $array` warns (a path disclosure with
+     * `?token[]=a` an array and `(string) $array` warns (a path disclosure with
      * display_errors on); anything non-scalar collapses to the default instead.
      *
      * @param array<string,mixed> $src

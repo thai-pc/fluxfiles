@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1.0
-Stable tag: 1.3.7
+Stable tag: 1.3.8
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -80,6 +80,12 @@ Only when an administrator selects a provider and enters its API key under Setti
 * xAI: [Terms](https://x.ai/legal/terms-of-service), [Privacy Policy](https://x.ai/legal/privacy-policy)
 * A compatible or local endpoint that you run: your own terms.
 
+= Connection tests and Site Health =
+Only when an administrator uses them. The "Test connection" buttons under Settings > FluxFiles, and the two FluxFiles tests on Tools > Site Health, contact the services that administrator has configured: the S3, R2 or SFTP server (the test lists one item and writes nothing, or writes and deletes one small probe object for "Test connection") and the AI provider (the Site Health test only looks up the configured model and sends your API key; "Test connection" sends one tiny test image with your saved settings). The Site Health tests run only while an administrator has the Site Health screen open. They are not part of WordPress's scheduled (cron) Site Health check, so nothing is contacted in the background. The same terms and privacy policies as above apply.
+
+= Your own site (protection check) =
+When an administrator opens Settings > FluxFiles, the plugin sends a few HTTP GET requests to this site's own storage folder URL to check that the web server denies access to internal folders. They go to your own site only and carry no data. TLS verification follows WordPress's `https_local_ssl_verify` filter, as for WordPress's own loopback requests.
+
 = URL import =
 Only when the token allows it: FluxFiles makes an HTTP GET to the URL a user asks it to import. Requests to private and reserved addresses are refused.
 
@@ -89,7 +95,7 @@ E-mail notices (an upload-portal drop, a share-link download, a test e-mail) go 
 * Resend: [Terms](https://resend.com/legal/terms-of-service), [Privacy Policy](https://resend.com/legal/privacy-policy)
 * Postmark: [Terms](https://postmarkapp.com/terms-of-service), [Privacy Policy](https://postmarkapp.com/privacy-policy)
 * Mailgun: [Terms](https://www.mailgun.com/legal/terms/), [Privacy Policy](https://www.mailgun.com/legal/privacy-policy/)
-* Amazon SES: [Service Terms](https://aws.amazon.com/service-terms/), [Privacy Notice](https://aws.amazon.com/privacy/)
+* Amazon SES: [Service Terms](https://aws.amazon.com/service-terms/), [Privacy Notice](https://aws.amazon.com/privacy/). FluxFiles signs the request with the standard AWS credential chain (the `AWS_*` environment variables, the shared credentials file, or, on AWS hosts, the instance or container role from the AWS metadata endpoint), so on such a host it may also contact that local metadata endpoint.
 
 = Operator-run embeds =
 Only when a developer sets `pdf_tools_url`, `office_url` or `esign_url`: the UI loads your own instance (Stirling-PDF, Collabora/OnlyOffice, DocuSeal) in an iframe. `office_url` and `esign_url` may receive the selected file's URL.
@@ -179,6 +185,16 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.8 =
+* Fix: activation works on every MySQL and MariaDB version WordPress supports. The tables no longer use JSON columns, and their indexes fit older servers. If a table cannot be created, an admin notice explains why and the plugin tries again later.
+* Rate limits are kept in the plugin's own database table instead of files. Counter files left by earlier versions are removed on update.
+* New installs keep their files under the uploads folder only. Sites that already used wp-content/fluxfiles keep it.
+* The plugin no longer runs external programs. PDF compression and video/PDF thumbnails therefore stay off in the WordPress plugin.
+* The plugin checks for 64-bit PHP and the PHP extensions it needs (GD, OpenSSL, mbstring, fileinfo, JSON). If any is missing, it shows a notice and does not load, so the site does not stop with an error.
+* Site Health connection tests to your storage and AI provider run only while an administrator has the Site Health screen open, never in the background.
+* Security hardening: settings, REST and database code paths follow the WordPress coding standards.
+* Updates the bundled FluxFiles core to 1.8.4.
 
 = 1.3.7 =
 * Fix: on a phone, the Links list (share links and upload portals) shows each link as a card, so the label, dates and the Revoke button are all visible. Before, the table was wider than the screen and its columns were cut off.
@@ -287,10 +303,10 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 = 1.1.2 =
 * Bundles FluxFiles core 1.2.0.
 * Security: stricter handling of storage paths in the bundled development router.
-* Internal groundwork for licence key renewal in the optional FluxFiles Pro add-on. No change in behaviour for the free plugin.
+* Internal groundwork for licence key renewal. No change in behaviour for the free plugin.
 
 = 1.1.1 =
-* Project links and the description now point at fluxfiles.thai-pc.com; the readme no longer mentions a WordPress Pro add-on that does not exist.
+* Project links and the description now point at fluxfiles.thai-pc.com; the readme no longer mentions a separate WordPress add-on.
 * Bundles FluxFiles core 1.1.8.
 
 = 1.1.0 =
@@ -302,7 +318,7 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 * Fix: two `[fluxfiles]` shortcodes on one page no longer silently replace each other; the second shows a notice (one file manager per page).
 * Fix: file rate-limit counters are removed on uninstall; the block uses block API version 3 and no longer logs a React key warning; Contributors get a message that fits their role instead of "not configured"; Settings and shortcode messages are translatable.
 * The plugin no longer checks for updates itself (a WordPress.org guideline).
-* The paid modules (Share, Intake, versioning, webhooks, compliance tools) moved to the separate FluxFiles Pro add-on. This plugin keeps every free feature and provides hooks for the add-on.
+* The paid modules (Share, Intake, versioning, webhooks, compliance tools) are no longer part of this plugin. It keeps every free feature and provides hooks for add-ons.
 * Share and Intake links now use the site's REST URL (the old `public-link.php` entry point is gone).
 * The code editor uses the CodeMirror bundled with WordPress instead of shipping its own copy.
 * The ZIP is smaller: standalone-only files (entry point, licence and SSO code, tus server) and the AWS SDK services FluxFiles does not use are no longer included.
@@ -353,6 +369,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.8 =
+Database tables now work on older MySQL/MariaDB versions, and rate limits move from files to the database. No change to your files or settings.
 
 = 1.3.7 =
 The Links list is readable on phones. No change to your files or settings.
@@ -415,7 +434,7 @@ Updates the bundled FluxFiles core to 1.2.0, with storage path hardening. No cha
 Updated project links; no functional change from 1.1.0.
 
 = 1.1.0 =
-Share, Intake and the compliance tools now come from the separate FluxFiles Pro add-on. The free file manager is unchanged. Multisite network activation now sets up every site, and deleting data leaves your files alone.
+Share, Intake and the compliance tools are no longer part of this plugin. The free file manager is unchanged. Multisite network activation now sets up every site, and deleting data leaves your files alone.
 
 = 1.0.4 =
 Share and Intake links now open the site that created them on multisite, and work with plain permalinks. No action needed.

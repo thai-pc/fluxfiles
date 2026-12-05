@@ -82,7 +82,7 @@ final class UrlImporter
 
         $slot = $this->acquireSlot();
         try {
-            $tmp = tempnam(sys_get_temp_dir(), 'ffimp_');
+            $tmp = TempDir::file('ffimp_');
             if ($tmp === false) {
                 throw new ApiException('Could not allocate a temp file', 500, 'server_error');
             }
@@ -145,7 +145,7 @@ final class UrlImporter
 
     private static function slotDir(): string
     {
-        $dir = rtrim(sys_get_temp_dir(), '/\\') . '/fluxfiles-import-slots';
+        $dir = TempDir::path() . '/fluxfiles-import-slots';
         if (!is_dir($dir)) {
             @mkdir($dir, 0700, true);
         }

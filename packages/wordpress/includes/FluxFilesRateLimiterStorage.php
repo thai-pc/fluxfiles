@@ -132,7 +132,8 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
         // commit. Inside a transaction InnoDB would turn it into a shared gap lock under
         // SERIALIZABLE and distinct-key first hits would deadlock.
         $rows = $db->get_results($db->prepare(
-            "SELECT id, ts FROM {$this->table} WHERE identifier = %s AND bucket = %s",
+            'SELECT id, ts FROM %i WHERE identifier = %s AND bucket = %s',
+            $this->table,
             $identifier,
             $actionType
         ), ARRAY_A);
@@ -154,14 +155,20 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
         $ok = true;
         if ($expired) {
             // Expired rows go by primary key, never by range (no gap locks).
-            $ok = $db->query("DELETE FROM {$this->table} WHERE id IN (" . implode(',', $expired) . ')') !== false;
+            foreach ($expired as $id) {
+                if ($db->query($db->prepare('DELETE FROM %i WHERE id = %d', $this->table, $id)) === false) {
+                    $ok = false;
+                    break;
+                }
+            }
         }
         if ($ok) {
             if ($count >= $limit) {
                 $limited = true;
             } else {
                 $ok = $db->query($db->prepare(
-                    "INSERT INTO {$this->table} (identifier, bucket, ts) VALUES (%s, %s, %d)",
+                    'INSERT INTO %i (identifier, bucket, ts) VALUES (%s, %s, %d)',
+                    $this->table,
                     $identifier,
                     $actionType,
                     $now

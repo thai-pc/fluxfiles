@@ -3,7 +3,7 @@
  * Plugin Name: FluxFiles
  * Plugin URI:  https://fluxfiles.thai-pc.com
  * Description: Folder-based media and document library with Local/S3/R2 storage, image optimization and full-text search. Sandboxed: no access to WordPress files, no code uploads.
- * Version:     1.3.7
+ * Version:     1.3.8
  * Author:      thai-pc
  * Author URI:  https://github.com/thai-pc
  * License:     MIT
@@ -17,7 +17,7 @@
 
 defined('ABSPATH') || exit;
 
-define('FLUXFILES_VERSION', '1.3.7');
+define('FLUXFILES_VERSION', '1.3.8');
 // Release of the core bundled in this build; build-wordpress.sh stamps it from the latest core-v* tag.
 define('FLUXFILES_CORE_VERSION', 'unknown');
 // Extension API level for add-on plugins (FluxFiles Pro): bumped only when a hook breaks.
@@ -29,19 +29,40 @@ define('FLUXFILES_PLUGIN_URL', plugin_dir_url(__FILE__));
 // Keep in step with `Requires PHP` above (test-wp-smoke guards it).
 define('FLUXFILES_MIN_PHP', '8.1.0');
 
-// The bundled vendor/ refuses to load below the floor with a fatal (Composer's
-// platform check), which would take the whole site down. WordPress holds back an
-// install/update on an older PHP, but a plugin already active when the server's PHP
-// is downgraded — or copied in by hand — still gets here: stop with a notice instead.
+// The bundled vendor/ refuses to load below the floor (or on a 32-bit PHP) with a fatal
+// (Composer's platform check), which would take the whole site down. WordPress holds
+// back an install/update on an older PHP, but a plugin already active when the server's
+// PHP is downgraded — or copied in by hand — still gets here: stop with a notice instead.
+// This runs BEFORE vendor/autoload.php is required, because that file runs the platform check.
+$fluxfiles_problems = [];
 if (version_compare(PHP_VERSION, FLUXFILES_MIN_PHP, '<')) {
-    add_action('admin_notices', function () {
+    $fluxfiles_problems[] = sprintf(
+        /* translators: 1: required PHP version, 2: the PHP version this server runs. */
+        __('requires PHP %1$s or newer. This server runs PHP %2$s.', 'fluxfiles'),
+        FLUXFILES_MIN_PHP,
+        PHP_VERSION
+    );
+}
+if (PHP_INT_SIZE !== 8) {
+    $fluxfiles_problems[] = __('requires a 64-bit build of PHP.', 'fluxfiles');
+}
+// The extensions the bundled core cannot run without: GD (image work), OpenSSL (token
+// sealing), mbstring, fileinfo (MIME detection) and JSON.
+$fluxfiles_missing = array_values(array_filter(
+    ['gd', 'openssl', 'mbstring', 'fileinfo', 'json'],
+    static fn (string $ext): bool => !extension_loaded($ext)
+));
+if ($fluxfiles_missing !== []) {
+    $fluxfiles_problems[] = sprintf(
+        /* translators: %s: a comma-separated list of PHP extension names. */
+        __('needs these PHP extensions, which are not enabled on this server: %s.', 'fluxfiles'),
+        implode(', ', $fluxfiles_missing)
+    );
+}
+if ($fluxfiles_problems !== []) {
+    add_action('admin_notices', function () use ($fluxfiles_problems) {
         echo '<div class="notice notice-error"><p><strong>FluxFiles:</strong> ';
-        echo esc_html(sprintf(
-            /* translators: 1: required PHP version, 2: the PHP version this server runs. */
-            __('requires PHP %1$s or newer. This server runs PHP %2$s, so FluxFiles is not loaded.', 'fluxfiles'),
-            FLUXFILES_MIN_PHP,
-            PHP_VERSION
-        ));
+        echo esc_html(implode(' ', $fluxfiles_problems) . ' ' . __('FluxFiles is not loaded.', 'fluxfiles'));
         echo '</p></div>';
     });
     return;

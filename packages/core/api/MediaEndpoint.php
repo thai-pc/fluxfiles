@@ -651,7 +651,7 @@ class MediaEndpoint
      */
     private function lockTransform(string $id)
     {
-        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fluxfiles-img-locks';
+        $dir = TempDir::path() . DIRECTORY_SEPARATOR . 'fluxfiles-img-locks';
         if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
             return null;
         }

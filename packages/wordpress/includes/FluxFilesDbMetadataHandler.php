@@ -16,10 +16,10 @@ use FluxFiles\MetadataRepositoryInterface;
  * implementation for exact field names and edge-case behavior. WordPress is
  * always MySQL/MariaDB, so unlike core/Laravel there is no dialect branching.
  *
- * $wpdb->prepare() only substitutes SQL NULL for a PHP null bound to a
- * %s/%d placeholder as of WP 6.2+. buildValueClause() below emits the
- * literal NULL token for null columns instead of relying on prepare(), so
- * the behaviour does not depend on the WordPress version.
+ * Every statement is a literal SQL string handed straight to $wpdb->prepare() at
+ * its call site: table names go through %i (WordPress 6.2+), values through %s/%d.
+ * A nullable column is bound as `IF(%d, NULL, %s)` (flag + value, see nul()/nulInt()),
+ * because prepare() cannot be relied on to turn a PHP null into SQL NULL.
  */
 class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, MigrationImportInterface
 {
@@ -55,108 +55,111 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 
-    /**
-     * Builds a NULL-safe "col1, col2" / "%s, NULL" / [bind values] triple for
-     * an INSERT/UPDATE value list — $wpdb->prepare() cannot be trusted to turn
-     * a bound PHP null into SQL NULL before WP 6.2, so null-valued columns get
-     * the literal NULL token inlined instead of a placeholder.
-     */
-    private function buildValueClause(array $cols): array
+    /** Bind pair for a nullable text column written as `IF(%d, NULL, %s)`. @return array{0:int,1:string} */
+    private static function nul($value): array
     {
-        $names = [];
-        $placeholders = [];
-        $bind = [];
-        foreach ($cols as $name => $value) {
-            $names[] = $name;
-            if ($value === null) {
-                $placeholders[] = 'NULL';
-            } else {
-                $placeholders[] = is_int($value) ? '%d' : '%s';
-                $bind[] = $value;
-            }
-        }
-        return [implode(', ', $names), implode(', ', $placeholders), $bind];
+        return $value === null ? [1, ''] : [0, (string) $value];
     }
 
-    /** Same NULL-safety as buildValueClause(), for an "col = %s, col2 = NULL" UPDATE list. */
-    private function buildAssignmentClause(array $cols): array
+    /** Bind pair for a nullable integer column written as `IF(%d, NULL, %d)`. @return array{0:int,1:int} */
+    private static function nulInt($value): array
     {
-        $parts = [];
-        $bind = [];
-        foreach ($cols as $name => $value) {
-            if ($value === null) {
-                $parts[] = "{$name} = NULL";
-            } else {
-                $parts[] = $name . ' = ' . (is_int($value) ? '%d' : '%s');
-                $bind[] = $value;
-            }
-        }
-        return [implode(', ', $parts), $bind];
-    }
-
-    // Query wrappers. Every statement is a string built in this class from fixed table
-    // properties ($this->t*, "{$wpdb->prefix}fluxfiles_*"), fixed column names and literal
-    // SQL; user-controlled values only ever travel as %s/%d placeholders, so the bound
-    // branch always goes through $wpdb->prepare(). The no-bind branch runs statements that
-    // have no value to bind at all (identifiers only), hence the targeted ignores below.
-
-    private function query(string $sql, array $bind = [])
-    {
-        if ($bind !== []) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery -- $sql is class-built with %s/%d placeholders for every value
-            return $this->wpdb->query($this->wpdb->prepare($sql, $bind));
-        }
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery -- no values to bind: fixed table and column identifiers only
-        return $this->wpdb->query($sql);
-    }
-
-    private function getRow(string $sql, array $bind = []): ?array
-    {
-        if ($bind !== []) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery -- $sql is class-built with %s/%d placeholders for every value
-            $row = $this->wpdb->get_row($this->wpdb->prepare($sql, $bind), ARRAY_A);
-        } else {
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery -- no values to bind: fixed table and column identifiers only
-            $row = $this->wpdb->get_row($sql, ARRAY_A);
-        }
-        return $row === null ? null : $row;
-    }
-
-    private function getResults(string $sql, array $bind = []): array
-    {
-        if ($bind !== []) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery -- $sql is class-built with %s/%d placeholders for every value
-            return $this->wpdb->get_results($this->wpdb->prepare($sql, $bind), ARRAY_A) ?: [];
-        }
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery -- no values to bind: fixed table and column identifiers only
-        return $this->wpdb->get_results($sql, ARRAY_A) ?: [];
-    }
-
-    private function getVar(string $sql, array $bind = [])
-    {
-        if ($bind !== []) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery -- $sql is class-built with %s/%d placeholders for every value
-            return $this->wpdb->get_var($this->wpdb->prepare($sql, $bind));
-        }
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery -- no values to bind: fixed table and column identifiers only
-        return $this->wpdb->get_var($sql);
+        return $value === null ? [1, 0] : [0, (int) $value];
     }
 
     private function fetchRow(string $disk, string $key): ?array
     {
-        return $this->getRow(
-            "SELECT * FROM {$this->tFileMeta} WHERE disk = %s AND path_hash = %s",
-            [$disk, $this->pathHash($key)]
-        );
+        $db = $this->wpdb;
+        $row = $db->get_row($db->prepare(
+            'SELECT * FROM %i WHERE disk = %s AND path_hash = %s',
+            $this->tFileMeta,
+            $disk,
+            $this->pathHash($key)
+        ), ARRAY_A);
+        return $row === null ? null : $row;
     }
 
-    /** Atomic upsert into file_metadata via ON DUPLICATE KEY UPDATE (disk, path_hash). */
-    private function upsertFileMetadata(array $insertCols, array $updateColNames): void
+    /**
+     * Atomic upsert into file_metadata via ON DUPLICATE KEY UPDATE (disk, path_hash).
+     *
+     * @param array<string,mixed> $c every column of the row (file_hash only for 'full'/'hash')
+     * @param string $mode 'full' = all columns incl. file_hash, 'nohash' = leave file_hash untouched, 'hash' = write only file_hash
+     */
+    private function upsertFileMetadata(array $c, string $mode): void
     {
-        [$colSql, $valSql, $bind] = $this->buildValueClause($insertCols);
-        $updateSql = implode(', ', array_map(static fn ($c) => "{$c} = VALUES({$c})", $updateColNames));
-        $sql = "INSERT INTO {$this->tFileMeta} ({$colSql}) VALUES ({$valSql}) ON DUPLICATE KEY UPDATE {$updateSql}";
-        $this->query($sql, $bind);
+        $db = $this->wpdb;
+        if ($mode === 'nohash') {
+            $db->query($db->prepare(
+                'INSERT INTO %i (disk, owner, path, path_hash, title, alt_text, caption, tags, mime, size, width, height, created_at, modified_at)'
+                . ' VALUES (%s, IF(%d, NULL, %s), %s, %s, IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s),'
+                . ' IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d))'
+                . ' ON DUPLICATE KEY UPDATE owner = VALUES(owner), title = VALUES(title), alt_text = VALUES(alt_text), caption = VALUES(caption),'
+                . ' tags = VALUES(tags), mime = VALUES(mime), size = VALUES(size), width = VALUES(width), height = VALUES(height),'
+                . ' created_at = VALUES(created_at), modified_at = VALUES(modified_at)',
+                $this->tFileMeta,
+                $c['disk'],
+                ...self::nul($c['owner']),
+                ...[$c['path'], $c['path_hash']],
+                ...self::nul($c['title']),
+                ...self::nul($c['alt_text']),
+                ...self::nul($c['caption']),
+                ...self::nul($c['tags']),
+                ...self::nul($c['mime']),
+                ...self::nulInt($c['size']),
+                ...self::nulInt($c['width']),
+                ...self::nulInt($c['height']),
+                ...self::nulInt($c['created_at']),
+                ...self::nulInt($c['modified_at'])
+            ));
+            return;
+        }
+        if ($mode === 'hash') {
+            $db->query($db->prepare(
+                'INSERT INTO %i (disk, owner, path, path_hash, title, alt_text, caption, tags, mime, size, width, height, created_at, modified_at, file_hash)'
+                . ' VALUES (%s, IF(%d, NULL, %s), %s, %s, IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s),'
+                . ' IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %s))'
+                . ' ON DUPLICATE KEY UPDATE file_hash = VALUES(file_hash)',
+                $this->tFileMeta,
+                $c['disk'],
+                ...self::nul($c['owner']),
+                ...[$c['path'], $c['path_hash']],
+                ...self::nul($c['title']),
+                ...self::nul($c['alt_text']),
+                ...self::nul($c['caption']),
+                ...self::nul($c['tags']),
+                ...self::nul($c['mime']),
+                ...self::nulInt($c['size']),
+                ...self::nulInt($c['width']),
+                ...self::nulInt($c['height']),
+                ...self::nulInt($c['created_at']),
+                ...self::nulInt($c['modified_at']),
+                ...self::nul($c['file_hash'])
+            ));
+            return;
+        }
+        $db->query($db->prepare(
+            'INSERT INTO %i (disk, owner, path, path_hash, title, alt_text, caption, tags, mime, size, width, height, created_at, modified_at, file_hash)'
+            . ' VALUES (%s, IF(%d, NULL, %s), %s, %s, IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s),'
+            . ' IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %s))'
+            . ' ON DUPLICATE KEY UPDATE owner = VALUES(owner), title = VALUES(title), alt_text = VALUES(alt_text), caption = VALUES(caption),'
+            . ' tags = VALUES(tags), mime = VALUES(mime), size = VALUES(size), width = VALUES(width), height = VALUES(height),'
+            . ' created_at = VALUES(created_at), modified_at = VALUES(modified_at), file_hash = VALUES(file_hash)',
+            $this->tFileMeta,
+            $c['disk'],
+            ...self::nul($c['owner']),
+            ...[$c['path'], $c['path_hash']],
+            ...self::nul($c['title']),
+            ...self::nul($c['alt_text']),
+            ...self::nul($c['caption']),
+            ...self::nul($c['tags']),
+            ...self::nul($c['mime']),
+            ...self::nulInt($c['size']),
+            ...self::nulInt($c['width']),
+            ...self::nulInt($c['height']),
+            ...self::nulInt($c['created_at']),
+            ...self::nulInt($c['modified_at']),
+            ...self::nul($c['file_hash'])
+        ));
     }
 
     // ---------------------------------------------------------------------
@@ -186,10 +189,8 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             'mime' => $mime, 'size' => $size, 'width' => $width, 'height' => $height,
             'created_at' => $created, 'modified_at' => $modified,
         ];
-        $updateCols = array_keys($insertCols);
-        $updateCols = array_values(array_diff($updateCols, ['disk', 'path', 'path_hash']));
 
-        $this->upsertFileMetadata($insertCols, $updateCols);
+        $this->upsertFileMetadata($insertCols, 'nohash');
     }
 
     public function indexFile(string $disk, string $key, array $data, bool $overwrite = false): bool
@@ -219,9 +220,8 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             'mime' => $mime, 'size' => $size, 'width' => $width, 'height' => $height,
             'created_at' => $created, 'modified_at' => $modified, 'file_hash' => $fileHash,
         ];
-        $updateCols = array_values(array_diff(array_keys($insertCols), ['disk', 'path', 'path_hash']));
 
-        $this->upsertFileMetadata($insertCols, $updateCols);
+        $this->upsertFileMetadata($insertCols, 'full');
         return true;
     }
 
@@ -248,35 +248,45 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             'mime' => $src['mime'], 'size' => $src['size'], 'width' => $src['width'], 'height' => $src['height'],
             'created_at' => $fresh ? $now : $src['created_at'], 'modified_at' => $fresh ? $now : $src['modified_at'], 'file_hash' => $src['file_hash'],
         ];
-        $updateCols = array_values(array_diff(array_keys($insertCols), ['disk', 'path', 'path_hash']));
 
-        $this->upsertFileMetadata($insertCols, $updateCols);
+        $this->upsertFileMetadata($insertCols, 'full');
     }
 
     public function delete(string $disk, string $key): void
     {
-        $this->query(
-            "DELETE FROM {$this->tFileMeta} WHERE disk = %s AND path_hash = %s",
-            [$disk, $this->pathHash($key)]
-        );
+        $db = $this->wpdb;
+        $db->query($db->prepare(
+            'DELETE FROM %i WHERE disk = %s AND path_hash = %s',
+            $this->tFileMeta,
+            $disk,
+            $this->pathHash($key)
+        ));
     }
 
     public function deleteChildren(string $disk, string $prefix): int
     {
         $like = $this->escapeLike($prefix) . '/%';
-        return (int) $this->query(
-            "DELETE FROM {$this->tFileMeta} WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE '\\\\')",
-            [$disk, $prefix, $like]
-        );
+        $db = $this->wpdb;
+        return (int) $db->query($db->prepare(
+            'DELETE FROM %i WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE \'\\\\\')',
+            $this->tFileMeta,
+            $disk,
+            $prefix,
+            $like
+        ));
     }
 
     public function renameChildren(string $disk, string $oldPrefix, string $newPrefix): int
     {
         $like = $this->escapeLike($oldPrefix) . '/%';
-        $candidates = $this->getResults(
-            "SELECT id, path FROM {$this->tFileMeta} WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE '\\\\')",
-            [$disk, $oldPrefix, $like]
-        );
+        $db = $this->wpdb;
+        $candidates = $db->get_results($db->prepare(
+            'SELECT id, path FROM %i WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE \'\\\\\')',
+            $this->tFileMeta,
+            $disk,
+            $oldPrefix,
+            $like
+        ), ARRAY_A) ?: [];
 
         $matches = [];
         foreach ($candidates as $row) {
@@ -295,14 +305,19 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
                 $newKey = $newPrefix . substr($row['path'], strlen($oldPrefix));
                 $newHash = $this->pathHash($newKey);
                 // Source wins on collision: clear whatever's already at the destination.
-                $this->query(
-                    "DELETE FROM {$this->tFileMeta} WHERE disk = %s AND path_hash = %s",
-                    [$disk, $newHash]
-                );
-                $this->query(
-                    "UPDATE {$this->tFileMeta} SET path = %s, path_hash = %s WHERE id = %d",
-                    [$newKey, $newHash, (int) $row['id']]
-                );
+                $db->query($db->prepare(
+                    'DELETE FROM %i WHERE disk = %s AND path_hash = %s',
+                    $this->tFileMeta,
+                    $disk,
+                    $newHash
+                ));
+                $db->query($db->prepare(
+                    'UPDATE %i SET path = %s, path_hash = %s WHERE id = %d',
+                    $this->tFileMeta,
+                    $newKey,
+                    $newHash,
+                    (int) $row['id']
+                ));
             }
             $this->wpdb->query('COMMIT');
         } catch (\Throwable $e) {
@@ -324,12 +339,16 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         foreach (array_keys($result) as $key) {
             $byHash[$this->pathHash((string) $key)][] = $key;
         }
-        foreach (array_chunk(array_keys($byHash), 500) as $hashes) {
-            $rows = $this->getResults(
-                "SELECT * FROM {$this->tFileMeta} WHERE disk = %s AND path_hash IN ("
-                . implode(',', array_fill(0, count($hashes), '%s')) . ')',
-                array_merge([$disk], $hashes)
-            );
+        // A literal IN (...) of 16 slots; the last chunk is padded by repeating its first hash.
+        $db = $this->wpdb;
+        foreach (array_chunk(array_keys($byHash), 16) as $hashes) {
+            $hashes = array_pad($hashes, 16, $hashes[0]);
+            $rows = $db->get_results($db->prepare(
+                'SELECT * FROM %i WHERE disk = %s AND path_hash IN (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
+                $this->tFileMeta,
+                $disk,
+                ...$hashes
+            ), ARRAY_A) ?: [];
             foreach ($rows as $row) {
                 $row = (array) $row;
                 foreach ($byHash[$row['path_hash']] ?? [] as $key) {
@@ -358,20 +377,25 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         $cap = max($limit * 20, 500);
         $likeQ = '%' . $this->escapeLike($query) . '%';
 
-        $sql = "SELECT * FROM {$this->tFileMeta} WHERE disk = %s";
-        $bind = [$disk];
-        if ($prefix !== '') {
-            $sql .= " AND (path = %s OR path LIKE %s ESCAPE '\\\\')";
-            $bind[] = $prefix;
-            $bind[] = $this->escapeLike($prefix) . '/%';
-        }
-        $sql .= " AND (LOWER(path) LIKE LOWER(%s) ESCAPE '\\\\' OR LOWER(title) LIKE LOWER(%s) ESCAPE '\\\\'"
-              . " OR LOWER(alt_text) LIKE LOWER(%s) ESCAPE '\\\\' OR LOWER(caption) LIKE LOWER(%s) ESCAPE '\\\\'"
-              . " OR LOWER(tags) LIKE LOWER(%s) ESCAPE '\\\\')";
-        array_push($bind, $likeQ, $likeQ, $likeQ, $likeQ, $likeQ);
-        $sql .= ' ORDER BY id ASC LIMIT ' . (int) $cap;
-
-        $rows = $this->getResults($sql, $bind);
+        // %d = 0 switches the optional path-prefix scope off (same single literal either way).
+        $db = $this->wpdb;
+        $rows = $db->get_results($db->prepare(
+            'SELECT * FROM %i WHERE disk = %s AND (%d = 0 OR path = %s OR path LIKE %s ESCAPE \'\\\\\')'
+            . ' AND (LOWER(path) LIKE LOWER(%s) ESCAPE \'\\\\\' OR LOWER(title) LIKE LOWER(%s) ESCAPE \'\\\\\''
+            . ' OR LOWER(alt_text) LIKE LOWER(%s) ESCAPE \'\\\\\' OR LOWER(caption) LIKE LOWER(%s) ESCAPE \'\\\\\''
+            . ' OR LOWER(tags) LIKE LOWER(%s) ESCAPE \'\\\\\') ORDER BY id ASC LIMIT %d',
+            $this->tFileMeta,
+            $disk,
+            $prefix === '' ? 0 : 1,
+            $prefix,
+            $this->escapeLike($prefix) . '/%',
+            $likeQ,
+            $likeQ,
+            $likeQ,
+            $likeQ,
+            $likeQ,
+            $cap
+        ), ARRAY_A) ?: [];
 
         $results = [];
         $diskConfig = $this->diskManager->config($disk);
@@ -418,16 +442,19 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             'mime' => null, 'size' => null, 'width' => null, 'height' => null,
             'created_at' => null, 'modified_at' => null, 'file_hash' => $hash,
         ];
-        $this->upsertFileMetadata($insertCols, ['file_hash']);
+        $this->upsertFileMetadata($insertCols, 'hash');
     }
 
     public function findByHash(string $disk, string $hash, string $pathPrefix = '', ?string $ownerUserId = null): ?array
     {
         $prefix = trim($pathPrefix, '/');
-        $rows = $this->getResults(
-            "SELECT * FROM {$this->tFileMeta} WHERE disk = %s AND file_hash = %s ORDER BY id ASC",
-            [$disk, $hash]
-        );
+        $db = $this->wpdb;
+        $rows = $db->get_results($db->prepare(
+            'SELECT * FROM %i WHERE disk = %s AND file_hash = %s ORDER BY id ASC',
+            $this->tFileMeta,
+            $disk,
+            $hash
+        ), ARRAY_A) ?: [];
 
         foreach ($rows as $row) {
             $fileKey = $row['path'];
@@ -468,25 +495,30 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             return;
         }
         $hash = $this->pathHash($dirKey);
-        $exists = $this->getVar(
-            "SELECT 1 FROM {$this->tDirs} WHERE disk = %s AND path_hash = %s",
-            [$disk, $hash]
-        );
+        $db = $this->wpdb;
+        $exists = $db->get_var($db->prepare(
+            'SELECT 1 FROM %i WHERE disk = %s AND path_hash = %s',
+            $this->tDirs,
+            $disk,
+            $hash
+        ));
         if ($exists !== null) {
             return;
         }
-        $this->query(
-            "INSERT INTO {$this->tDirs} (disk, path, path_hash, created_at) VALUES (%s, %s, %s, %d)",
-            [$disk, $dirKey, $hash, time()]
-        );
+        $db->query($db->prepare(
+            'INSERT INTO %i (disk, path, path_hash, created_at) VALUES (%s, %s, %s, %d)',
+            $this->tDirs,
+            $disk,
+            $dirKey,
+            $hash,
+            time()
+        ));
     }
 
     public function dirsCreated(string $disk): array
     {
-        $rows = $this->getResults(
-            "SELECT path, created_at FROM {$this->tDirs} WHERE disk = %s",
-            [$disk]
-        );
+        $db = $this->wpdb;
+        $rows = $db->get_results($db->prepare('SELECT path, created_at FROM %i WHERE disk = %s', $this->tDirs, $disk), ARRAY_A) ?: [];
         $out = [];
         foreach ($rows as $row) {
             $out[$row['path']] = $row['created_at'] !== null ? (int) $row['created_at'] : null;
@@ -497,15 +529,20 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
     public function insertDirectoriesPreservingTimestamp(string $disk, array $dirs): int
     {
         $inserted = 0;
+        $db = $this->wpdb;
         foreach ($dirs as $path => $createdAt) {
             $path = trim((string) $path, '/');
             if ($path === '' || $path === '.' || $this->isReservedPath($path)) {
                 continue;
             }
-            $affected = (int) $this->query(
-                "INSERT IGNORE INTO {$this->tDirs} (disk, path, path_hash, created_at) VALUES (%s, %s, %s, %d)",
-                [$disk, $path, $this->pathHash($path), $createdAt]
-            );
+            $affected = (int) $db->query($db->prepare(
+                'INSERT IGNORE INTO %i (disk, path, path_hash, created_at) VALUES (%s, %s, %s, %d)',
+                $this->tDirs,
+                $disk,
+                $path,
+                $this->pathHash($path),
+                $createdAt
+            ));
             $inserted += $affected;
         }
         return $inserted;
@@ -520,10 +557,14 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         }
 
         $like = $this->escapeLike($oldPrefix) . '/%';
-        $candidates = $this->getResults(
-            "SELECT path, path_hash FROM {$this->tDirs} WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE '\\\\')",
-            [$disk, $oldPrefix, $like]
-        );
+        $db = $this->wpdb;
+        $candidates = $db->get_results($db->prepare(
+            'SELECT path, path_hash FROM %i WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE \'\\\\\')',
+            $this->tDirs,
+            $disk,
+            $oldPrefix,
+            $like
+        ), ARRAY_A) ?: [];
 
         $matches = [];
         foreach ($candidates as $row) {
@@ -541,21 +582,29 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             foreach ($matches as $row) {
                 $newKey = $newPrefix . substr($row['path'], strlen($oldPrefix));
                 $newHash = $this->pathHash($newKey);
-                $this->query(
-                    "DELETE FROM {$this->tDirs} WHERE disk = %s AND path_hash = %s",
-                    [$disk, $row['path_hash']]
-                );
+                $db->query($db->prepare(
+                    'DELETE FROM %i WHERE disk = %s AND path_hash = %s',
+                    $this->tDirs,
+                    $disk,
+                    $row['path_hash']
+                ));
                 // Destination-existing wins on collision (matches the JSON backend's
                 // `$dirs + $updated` array-union semantics — left operand wins).
-                $existsAtDest = $this->getVar(
-                    "SELECT 1 FROM {$this->tDirs} WHERE disk = %s AND path_hash = %s",
-                    [$disk, $newHash]
-                );
+                $existsAtDest = $db->get_var($db->prepare(
+                    'SELECT 1 FROM %i WHERE disk = %s AND path_hash = %s',
+                    $this->tDirs,
+                    $disk,
+                    $newHash
+                ));
                 if ($existsAtDest === null) {
-                    $this->query(
-                        "INSERT INTO {$this->tDirs} (disk, path, path_hash, created_at) VALUES (%s, %s, %s, %d)",
-                        [$disk, $newKey, $newHash, time()]
-                    );
+                    $db->query($db->prepare(
+                        'INSERT INTO %i (disk, path, path_hash, created_at) VALUES (%s, %s, %s, %d)',
+                        $this->tDirs,
+                        $disk,
+                        $newKey,
+                        $newHash,
+                        time()
+                    ));
                 }
             }
             $this->wpdb->query('COMMIT');
@@ -574,10 +623,14 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             return 0;
         }
         $like = $this->escapeLike($prefix) . '/%';
-        return (int) $this->query(
-            "DELETE FROM {$this->tDirs} WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE '\\\\')",
-            [$disk, $prefix, $like]
-        );
+        $db = $this->wpdb;
+        return (int) $db->query($db->prepare(
+            'DELETE FROM %i WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE \'\\\\\')',
+            $this->tDirs,
+            $disk,
+            $prefix,
+            $like
+        ));
     }
 
     public function searchFolders(string $disk, string $query, int $limit = 50, string $pathPrefix = '', bool $includeHidden = false): array
@@ -586,18 +639,18 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         $cap = max($limit * 20, 500);
         $likeQ = '%' . $this->escapeLike($query) . '%';
 
-        $sql = "SELECT path, created_at FROM {$this->tDirs} WHERE disk = %s";
-        $bind = [$disk];
-        if ($prefix !== '') {
-            $sql .= " AND (path = %s OR path LIKE %s ESCAPE '\\\\')";
-            $bind[] = $prefix;
-            $bind[] = $this->escapeLike($prefix) . '/%';
-        }
-        $sql .= " AND LOWER(path) LIKE LOWER(%s) ESCAPE '\\\\'";
-        $bind[] = $likeQ;
-        $sql .= ' ORDER BY path ASC LIMIT ' . (int) $cap;
-
-        $rows = $this->getResults($sql, $bind);
+        $db = $this->wpdb;
+        $rows = $db->get_results($db->prepare(
+            'SELECT path, created_at FROM %i WHERE disk = %s AND (%d = 0 OR path = %s OR path LIKE %s ESCAPE \'\\\\\')'
+            . ' AND LOWER(path) LIKE LOWER(%s) ESCAPE \'\\\\\' ORDER BY path ASC LIMIT %d',
+            $this->tDirs,
+            $disk,
+            $prefix === '' ? 0 : 1,
+            $prefix,
+            $this->escapeLike($prefix) . '/%',
+            $likeQ,
+            $cap
+        ), ARRAY_A) ?: [];
 
         $results = [];
         foreach ($rows as $row) {
@@ -631,20 +684,41 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     /**
      * readAudit() narrowed in SQL (a page of /audit, a fixity window) — same
-     * contract as Db\DbMetadataHandler::readAuditWindow(); the SQL and row mapping
-     * come from MetadataRowLogic, only the `?` -> $wpdb placeholder swap is ours.
+     * contract as Db\DbMetadataHandler::readAuditWindow(); the row mapping comes
+     * from MetadataRowLogic, the SQL is written out here as literals.
      *
      * @param ?int $since Only rows with created_at >= $since.
      * @param ?int $limit Only the NEWEST $limit matching rows (still oldest-first).
      */
     public function readAuditWindow(string $disk, ?int $since = null, ?int $limit = null, ?string $userId = null): array
     {
-        [$sql, $params] = $this->auditWindowSql($this->tAudit, $disk, $since, $limit, $userId);
-        $i = 0;
-        $sql = preg_replace_callback('/\?/', static function () use (&$i, $params): string {
-            return is_int($params[$i++]) ? '%d' : '%s';
-        }, $sql);
-        return $this->auditWindowEntries($this->getResults($sql, $params), $disk, $limit);
+        $db = $this->wpdb;
+        $byUser = $userId === null ? 0 : 1;
+        $bySince = $since === null ? 0 : 1;
+        if ($limit !== null) {
+            // The newest $limit rows; auditWindowEntries() restores chronological order.
+            $rows = $db->get_results($db->prepare(
+                'SELECT * FROM %i WHERE disk = %s AND (%d = 0 OR owner = %s) AND (%d = 0 OR created_at >= %d) ORDER BY id DESC LIMIT %d',
+                $this->tAudit,
+                $disk,
+                $byUser,
+                (string) $userId,
+                $bySince,
+                (int) $since,
+                max(0, $limit)
+            ), ARRAY_A) ?: [];
+        } else {
+            $rows = $db->get_results($db->prepare(
+                'SELECT * FROM %i WHERE disk = %s AND (%d = 0 OR owner = %s) AND (%d = 0 OR created_at >= %d) ORDER BY id ASC',
+                $this->tAudit,
+                $disk,
+                $byUser,
+                (string) $userId,
+                $bySince,
+                (int) $since
+            ), ARRAY_A) ?: [];
+        }
+        return $this->auditWindowEntries($rows, $disk, $limit);
     }
 
     public function audit(string $disk, string $action, array $context = []): void
@@ -662,8 +736,20 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         $key = \FluxFiles\AuditChain::key();
         if ($key === null) {
             try {
-                [$colSql, $valSql, $bind] = $this->buildValueClause($cols);
-                $this->query("INSERT INTO {$this->tAudit} ({$colSql}) VALUES ({$valSql})", $bind);
+                $db = $this->wpdb;
+                $db->query($db->prepare(
+                    'INSERT INTO %i (disk, owner, action, file_key, ip, user_agent, detail, created_at)'
+                    . ' VALUES (%s, IF(%d, NULL, %s), %s, IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), %d)',
+                    $this->tAudit,
+                    $disk,
+                    ...self::nul($cols['owner']),
+                    ...[$action],
+                    ...self::nul($cols['file_key']),
+                    ...self::nul($cols['ip']),
+                    ...self::nul($cols['user_agent']),
+                    ...self::nul($cols['detail']),
+                    ...[$cols['created_at']]
+                ));
             } catch (\Throwable $e) {
                 // Silent fail — matches StorageMetadataHandler::audit()'s best-effort contract.
             }
@@ -676,65 +762,82 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             'file_key' => $cols['file_key'], 'ip' => $cols['ip'],
             'user_agent' => $cols['user_agent'], 'detail' => $cols['detail'],
         ];
+        $db = $this->wpdb;
         for ($attempt = 0; $attempt < 2; $attempt++) {
-            $this->wpdb->query('START TRANSACTION');
+            $db->query('START TRANSACTION');
             try {
-                $prev = $this->getVar("SELECT head_hash FROM {$this->tChainHead} WHERE disk = %s FOR UPDATE", [$disk]);
+                $prev = $db->get_var($db->prepare('SELECT head_hash FROM %i WHERE disk = %s FOR UPDATE', $this->tChainHead, $disk));
                 $haveHead = $prev !== null;
                 if (!$haveHead) {
-                    $prev = $this->getVar("SELECT entry_hash FROM {$this->tAudit} WHERE disk = %s AND entry_hash IS NOT NULL ORDER BY id DESC LIMIT 1", [$disk]);
+                    $prev = $db->get_var($db->prepare(
+                        'SELECT entry_hash FROM %i WHERE disk = %s AND entry_hash IS NOT NULL ORDER BY id DESC LIMIT 1',
+                        $this->tAudit,
+                        $disk
+                    ));
                 }
                 $prev = is_string($prev) ? $prev : '';
                 $hash = \FluxFiles\AuditChain::hash($key, $prev, $entry);
-                [$colSql, $valSql, $bind] = $this->buildValueClause($cols + ['prev_hash' => $prev, 'entry_hash' => $hash]);
-                if ($this->query("INSERT INTO {$this->tAudit} ({$colSql}) VALUES ({$valSql})", $bind) === false) {
+                $inserted = $db->query($db->prepare(
+                    'INSERT INTO %i (disk, owner, action, file_key, ip, user_agent, detail, created_at, prev_hash, entry_hash)'
+                    . ' VALUES (%s, IF(%d, NULL, %s), %s, IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), %d, %s, %s)',
+                    $this->tAudit,
+                    $disk,
+                    ...self::nul($cols['owner']),
+                    ...[$action],
+                    ...self::nul($cols['file_key']),
+                    ...self::nul($cols['ip']),
+                    ...self::nul($cols['user_agent']),
+                    ...self::nul($cols['detail']),
+                    ...[$cols['created_at'], $prev, $hash]
+                ));
+                if ($inserted === false) {
                     throw new \RuntimeException('audit insert failed');
                 }
                 $ok = $haveHead
-                    ? $this->query("UPDATE {$this->tChainHead} SET head_hash = %s WHERE disk = %s", [$hash, $disk])
-                    : $this->query("INSERT INTO {$this->tChainHead} (disk, head_hash) VALUES (%s, %s)", [$disk, $hash]);
+                    ? $db->query($db->prepare('UPDATE %i SET head_hash = %s WHERE disk = %s', $this->tChainHead, $hash, $disk))
+                    : $db->query($db->prepare('INSERT INTO %i (disk, head_hash) VALUES (%s, %s)', $this->tChainHead, $disk, $hash));
                 if ($ok === false) {
                     throw new \RuntimeException('audit chain head update failed');
                 }
-                $this->wpdb->query('COMMIT');
+                $db->query('COMMIT');
                 return;
             } catch (\Throwable $e) {
-                $this->wpdb->query('ROLLBACK');
+                $db->query('ROLLBACK');
             }
         }
     }
 
     public function purgeAuditBefore(string $disk, int $beforeTs): array
     {
-        $affected = (int) $this->query(
-            "DELETE FROM {$this->tAudit} WHERE disk = %s AND created_at < %d",
-            [$disk, $beforeTs]
-        );
+        $db = $this->wpdb;
+        $affected = (int) $db->query($db->prepare('DELETE FROM %i WHERE disk = %s AND created_at < %d', $this->tAudit, $disk, $beforeTs));
         return ['archives_deleted' => 0, 'live_lines_removed' => $affected];
     }
 
     public function insertAuditEntries(string $disk, array $entries): int
     {
         $inserted = 0;
+        $db = $this->wpdb;
         foreach ($entries as $entry) {
             $detail = $entry['detail'] ?? null;
             if ($detail !== null && !is_scalar($detail)) {
                 $detail = json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             }
-            [$colSql, $valSql, $bind] = $this->buildValueClause([
-                'disk' => $disk,
-                'owner' => $entry['user_id'] ?? null,
-                'action' => $entry['action'],
-                'file_key' => $entry['file_key'] ?? null,
-                'ip' => $entry['ip'] ?? null,
-                'user_agent' => $entry['user_agent'] ?? null,
-                'detail' => $detail,
-                'created_at' => $entry['created_at'],
-                'content_hash' => $entry['content_hash'],
-                'prev_hash' => $entry['prev_hash'] ?? null,
-                'entry_hash' => $entry['entry_hash'] ?? null,
-            ]);
-            $affected = (int) $this->query("INSERT IGNORE INTO {$this->tAudit} ({$colSql}) VALUES ({$valSql})", $bind);
+            $affected = (int) $db->query($db->prepare(
+                'INSERT IGNORE INTO %i (disk, owner, action, file_key, ip, user_agent, detail, created_at, content_hash, prev_hash, entry_hash)'
+                . ' VALUES (%s, IF(%d, NULL, %s), %s, IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s), %d, %s, IF(%d, NULL, %s), IF(%d, NULL, %s))',
+                $this->tAudit,
+                $disk,
+                ...self::nul($entry['user_id'] ?? null),
+                ...[(string) $entry['action']],
+                ...self::nul($entry['file_key'] ?? null),
+                ...self::nul($entry['ip'] ?? null),
+                ...self::nul($entry['user_agent'] ?? null),
+                ...self::nul($detail),
+                ...[(int) $entry['created_at'], (string) $entry['content_hash']],
+                ...self::nul($entry['prev_hash'] ?? null),
+                ...self::nul($entry['entry_hash'] ?? null)
+            ));
             $inserted += $affected;
         }
         return $inserted;
@@ -745,12 +848,21 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         if ($contentHashes === []) {
             return [];
         }
-        $placeholders = implode(', ', array_fill(0, count($contentHashes), '%s'));
-        $rows = $this->getResults(
-            "SELECT content_hash FROM {$this->tAudit} WHERE disk = %s AND content_hash IN ({$placeholders})",
-            [$disk, ...$contentHashes]
-        );
-        return array_column($rows, 'content_hash');
+        // One indexed lookup per hash (a literal statement; this only runs on an audit import).
+        $db = $this->wpdb;
+        $found = [];
+        foreach ($contentHashes as $hash) {
+            $got = $db->get_var($db->prepare(
+                'SELECT content_hash FROM %i WHERE disk = %s AND content_hash = %s',
+                $this->tAudit,
+                $disk,
+                (string) $hash
+            ));
+            if ($got !== null) {
+                $found[] = $got;
+            }
+        }
+        return $found;
     }
 
     // ---------------------------------------------------------------------
@@ -759,7 +871,8 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function allTrash(string $disk): array
     {
-        $rows = $this->getResults("SELECT * FROM {$this->tTrash} WHERE disk = %s", [$disk]);
+        $db = $this->wpdb;
+        $rows = $db->get_results($db->prepare('SELECT * FROM %i WHERE disk = %s', $this->tTrash, $disk), ARRAY_A) ?: [];
         $out = [];
         foreach ($rows as $row) {
             $out[$row['id']] = $this->rowToTrashEntry($row);
@@ -769,43 +882,38 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function getTrash(string $disk, string $id): ?array
     {
-        $row = $this->getRow(
-            "SELECT * FROM {$this->tTrash} WHERE disk = %s AND id = %s",
-            [$disk, $id]
-        );
+        $db = $this->wpdb;
+        $row = $db->get_row($db->prepare('SELECT * FROM %i WHERE disk = %s AND id = %s', $this->tTrash, $disk, $id), ARRAY_A);
         return $row === null ? null : $this->rowToTrashEntry($row);
     }
 
     public function addTrash(string $disk, string $id, array $entry): void
     {
-        $insertCols = [
-            'disk' => $disk,
-            'id' => $id,
-            'owner' => $entry['deleted_by'] ?? null,
-            'original_key' => $entry['original_key'] ?? '',
-            'basename' => $entry['basename'] ?? null,
-            'is_dir' => !empty($entry['is_dir']) ? 1 : 0,
-            'size' => $entry['size'] ?? null,
-            'deleted_at' => $entry['deleted_at'] ?? null,
-            'variants' => json_encode($entry['variants'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            'meta' => json_encode($entry['meta'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            'files' => json_encode($entry['files'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            'dirs' => json_encode($entry['dirs'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        ];
-        $updateCols = array_values(array_diff(array_keys($insertCols), ['disk', 'id']));
-
-        [$colSql, $valSql, $bind] = $this->buildValueClause($insertCols);
-        $updateSql = implode(', ', array_map(static fn ($c) => "{$c} = VALUES({$c})", $updateCols));
-        $sql = "INSERT INTO {$this->tTrash} ({$colSql}) VALUES ({$valSql}) ON DUPLICATE KEY UPDATE {$updateSql}";
-        $this->query($sql, $bind);
+        $json = static fn ($v): string => (string) json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $db = $this->wpdb;
+        $db->query($db->prepare(
+            'INSERT INTO %i (disk, id, owner, original_key, basename, is_dir, size, deleted_at, variants, meta, files, dirs)'
+            . ' VALUES (%s, %s, IF(%d, NULL, %s), %s, IF(%d, NULL, %s), %d, IF(%d, NULL, %d), IF(%d, NULL, %d), %s, %s, %s, %s)'
+            . ' ON DUPLICATE KEY UPDATE owner = VALUES(owner), original_key = VALUES(original_key), basename = VALUES(basename),'
+            . ' is_dir = VALUES(is_dir), size = VALUES(size), deleted_at = VALUES(deleted_at), variants = VALUES(variants),'
+            . ' meta = VALUES(meta), files = VALUES(files), dirs = VALUES(dirs)',
+            $this->tTrash,
+            $disk,
+            $id,
+            ...self::nul($entry['deleted_by'] ?? null),
+            ...[(string) ($entry['original_key'] ?? '')],
+            ...self::nul($entry['basename'] ?? null),
+            ...[!empty($entry['is_dir']) ? 1 : 0],
+            ...self::nulInt($entry['size'] ?? null),
+            ...self::nulInt($entry['deleted_at'] ?? null),
+            ...[$json($entry['variants'] ?? []), $json($entry['meta'] ?? []), $json($entry['files'] ?? []), $json($entry['dirs'] ?? [])]
+        ));
     }
 
     public function removeTrash(string $disk, string $id): void
     {
-        $this->query(
-            "DELETE FROM {$this->tTrash} WHERE disk = %s AND id = %s",
-            [$disk, $id]
-        );
+        $db = $this->wpdb;
+        $db->query($db->prepare('DELETE FROM %i WHERE disk = %s AND id = %s', $this->tTrash, $disk, $id));
     }
 
     // ---------------------------------------------------------------------
@@ -816,7 +924,8 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function allHolds(string $disk): array
     {
-        $rows = $this->getResults("SELECT * FROM {$this->tHolds} WHERE disk = %s", [$disk]);
+        $db = $this->wpdb;
+        $rows = $db->get_results($db->prepare('SELECT * FROM %i WHERE disk = %s', $this->tHolds, $disk), ARRAY_A) ?: [];
         $out = [];
         foreach ($rows as $row) {
             $out[$row['id']] = $this->rowToHoldEntry($row);
@@ -826,54 +935,71 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function getHold(string $disk, string $id): ?array
     {
-        $row = $this->getRow(
-            "SELECT * FROM {$this->tHolds} WHERE disk = %s AND id = %s",
-            [$disk, $id]
-        );
+        $db = $this->wpdb;
+        $row = $db->get_row($db->prepare('SELECT * FROM %i WHERE disk = %s AND id = %s', $this->tHolds, $disk, $id), ARRAY_A);
         return $row === null ? null : $this->rowToHoldEntry($row);
     }
 
     public function addHold(string $disk, string $id, array $entry): void
     {
-        $insertCols = [
-            'disk'           => $disk,
-            'id'             => $id,
-            'path'           => $entry['path'] ?? '',
-            'is_dir'         => !empty($entry['is_dir']) ? 1 : 0,
-            'reason'         => $entry['reason'] ?? null,
-            'placed_by'      => $entry['placed_by'] ?? null,
-            'placed_at'      => $entry['placed_at'] ?? null,
-            'released_at'    => $entry['released_at'] ?? null,
-            'released_by'    => $entry['released_by'] ?? null,
-            'release_reason' => $entry['release_reason'] ?? null,
-        ];
         // The placing token's scope (a narrower token may not release the hold).
         // Schema 1.4.0 adds the column via dbDelta on the next admin page load; a
         // hold placed before that is still written, just without the scope.
-        if (array_key_exists('placed_by_scope', $entry)) {
-            $insertCols['placed_by_scope'] = $entry['placed_by_scope'];
+        if (array_key_exists('placed_by_scope', $entry) && $this->upsertHold($disk, $id, $entry, true) !== false) {
+            return;
         }
-        if ($this->upsertHold($insertCols) === false && array_key_exists('placed_by_scope', $insertCols)) {
-            unset($insertCols['placed_by_scope']);
-            $this->upsertHold($insertCols);
-        }
+        $this->upsertHold($disk, $id, $entry, false);
     }
 
-    /** @param array<string,mixed> $insertCols @return int|bool */
-    private function upsertHold(array $insertCols)
+    /** @param array<string,mixed> $entry @return int|bool */
+    private function upsertHold(string $disk, string $id, array $entry, bool $withScope)
     {
-        $updateCols = array_values(array_diff(array_keys($insertCols), ['disk', 'id']));
-        [$colSql, $valSql, $bind] = $this->buildValueClause($insertCols);
-        $updateSql = implode(', ', array_map(static fn ($c) => "{$c} = VALUES({$c})", $updateCols));
-        $sql = "INSERT INTO {$this->tHolds} ({$colSql}) VALUES ({$valSql}) ON DUPLICATE KEY UPDATE {$updateSql}";
-        return $this->query($sql, $bind);
+        $db = $this->wpdb;
+        $isDir = !empty($entry['is_dir']) ? 1 : 0;
+        if ($withScope) {
+            return $db->query($db->prepare(
+                'INSERT INTO %i (disk, id, path, is_dir, reason, placed_by, placed_at, released_at, released_by, release_reason, placed_by_scope)'
+                . ' VALUES (%s, %s, %s, %d, IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %s))'
+                . ' ON DUPLICATE KEY UPDATE path = VALUES(path), is_dir = VALUES(is_dir), reason = VALUES(reason), placed_by = VALUES(placed_by),'
+                . ' placed_at = VALUES(placed_at), released_at = VALUES(released_at), released_by = VALUES(released_by),'
+                . ' release_reason = VALUES(release_reason), placed_by_scope = VALUES(placed_by_scope)',
+                $this->tHolds,
+                $disk,
+                $id,
+                (string) ($entry['path'] ?? ''),
+                $isDir,
+                ...self::nul($entry['reason'] ?? null),
+                ...self::nul($entry['placed_by'] ?? null),
+                ...self::nulInt($entry['placed_at'] ?? null),
+                ...self::nulInt($entry['released_at'] ?? null),
+                ...self::nul($entry['released_by'] ?? null),
+                ...self::nul($entry['release_reason'] ?? null),
+                ...self::nul($entry['placed_by_scope'] ?? null)
+            ));
+        }
+        return $db->query($db->prepare(
+            'INSERT INTO %i (disk, id, path, is_dir, reason, placed_by, placed_at, released_at, released_by, release_reason)'
+            . ' VALUES (%s, %s, %s, %d, IF(%d, NULL, %s), IF(%d, NULL, %s), IF(%d, NULL, %d), IF(%d, NULL, %d), IF(%d, NULL, %s), IF(%d, NULL, %s))'
+            . ' ON DUPLICATE KEY UPDATE path = VALUES(path), is_dir = VALUES(is_dir), reason = VALUES(reason), placed_by = VALUES(placed_by),'
+            . ' placed_at = VALUES(placed_at), released_at = VALUES(released_at), released_by = VALUES(released_by),'
+            . ' release_reason = VALUES(release_reason)',
+            $this->tHolds,
+            $disk,
+            $id,
+            (string) ($entry['path'] ?? ''),
+            $isDir,
+            ...self::nul($entry['reason'] ?? null),
+            ...self::nul($entry['placed_by'] ?? null),
+            ...self::nulInt($entry['placed_at'] ?? null),
+            ...self::nulInt($entry['released_at'] ?? null),
+            ...self::nul($entry['released_by'] ?? null),
+            ...self::nul($entry['release_reason'] ?? null)
+        ));
     }
 
     public function countActiveHolds(string $disk): int
     {
-        return (int) $this->getVar(
-            "SELECT COUNT(*) FROM {$this->tHolds} WHERE disk = %s AND released_at IS NULL",
-            [$disk]
-        );
+        $db = $this->wpdb;
+        return (int) $db->get_var($db->prepare('SELECT COUNT(*) FROM %i WHERE disk = %s AND released_at IS NULL', $this->tHolds, $disk));
     }
 }

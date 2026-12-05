@@ -27,10 +27,14 @@ class I18n
     /** @var array<string,self> */
     private static array $byLocale = [];
 
-    public function __construct(string $langDir, ?string $forceLocale = null)
+    /**
+     * @param string|null $forceLocale configured locale (wins when supported)
+     * @param string|null $queryLocale the request's ?lang= value, read by the caller (core never reads the query string itself)
+     */
+    public function __construct(string $langDir, ?string $forceLocale = null, ?string $queryLocale = null)
     {
         $this->langDir = rtrim($langDir, '/');
-        $this->locale  = $this->resolve($forceLocale);
+        $this->locale  = $this->resolve($forceLocale, $queryLocale);
         $this->load();
     }
 
@@ -101,17 +105,16 @@ class I18n
     // Locale resolution
     // -------------------------------------------------------------------------
 
-    private function resolve(?string $force): string
+    private function resolve(?string $force, ?string $queryLocale): string
     {
         // 1. Forced locale (from FM_CONFIG / constructor)
         if ($force !== null && $force !== '' && $this->isSupported($force)) {
             return $this->normalize($force);
         }
 
-        // 2. URL query param ?lang=
-        $lang = RequestInput::queryString('lang'); // string-only: ?lang[]= must not reach isSupported()
-        if ($lang !== null && $this->isSupported($lang)) {
-            return $this->normalize($lang);
+        // 2. URL query param ?lang= (passed in by the caller)
+        if ($queryLocale !== null && $this->isSupported($queryLocale)) {
+            return $this->normalize($queryLocale);
         }
 
         // 3. Default — explicit locale required, no auto-detect from browser

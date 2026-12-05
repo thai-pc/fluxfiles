@@ -23,6 +23,7 @@ class FluxFilesAdmin
         add_action('wp_ajax_fluxfiles_dismiss_notice', [$this, 'ajaxDismissNotice']);
         add_action('admin_notices', [$this, 'renderUnconfiguredNotice']);
         add_action('admin_notices', [$this, 'renderDbErrorNotice']);
+        add_action('admin_notices', [$this, 'renderStorageUnavailableNotice']);
     }
 
     /** 'fluxfiles' on Settings → FluxFiles, else '' (from the screen object, not the query string). */
@@ -54,6 +55,26 @@ class FluxFilesAdmin
             '<div class="notice notice-error"><p><strong>FluxFiles:</strong> %s</p><p><code>%s</code></p></div>',
             esc_html__('The plugin could not create its database tables, so the database storage mode and the rate-limit table are unavailable. Check that the database user may create tables; FluxFiles tries again automatically.', 'fluxfiles'),
             esc_html($error)
+        );
+    }
+
+    /**
+     * No local directory to keep files in: uploads is a stream wrapper (s3://...) or
+     * unavailable, and there is no older wp-content/fluxfiles folder to keep using.
+     * Nothing is written anywhere until the admin names a folder.
+     */
+    public function renderStorageUnavailableNotice(): void
+    {
+        if (!current_user_can('manage_options') || !FluxFilesStorage::onFallback()) {
+            return;
+        }
+        $page = (string) ($GLOBALS['pagenow'] ?? '');
+        if ($page !== 'plugins.php' && !($page === 'options-general.php' && self::currentSettingsPage() === 'fluxfiles')) {
+            return;
+        }
+        printf(
+            '<div class="notice notice-warning"><p><strong>FluxFiles:</strong> %s</p></div>',
+            esc_html__('This site has no local uploads folder FluxFiles can use (the uploads location is remote or unavailable), so local storage is switched off. Define FLUXFILES_STORAGE_DIR in wp-config.php as a writable folder on this server, ideally outside the web root.', 'fluxfiles')
         );
     }
 
@@ -91,7 +112,10 @@ class FluxFilesAdmin
     {
         echo '<div class="wrap"><h1>' . esc_html__('FluxFiles', 'fluxfiles') . '</h1>';
         // The shortcode escapes its own output (container id, size) and prints the error notices itself.
-        echo do_shortcode('[fluxfiles mode="browser" height="calc(100vh - 170px)"]'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+        echo wp_kses(
+            do_shortcode('[fluxfiles mode="browser" height="calc(100vh - 170px)"]'),
+            ['div' => ['id' => true, 'style' => true], 'p' => ['class' => true]]
+        );
         echo '</div>';
     }
 
@@ -681,15 +705,11 @@ class FluxFilesAdmin
     /**
      * True when this site runs on nginx, which never reads the .htaccess that
      * FluxFilesPlugin::protectStorage() writes. Uses WP's own `$is_nginx` global
-     * (wp-includes/vars.php) with a SERVER_SOFTWARE fallback.
+     * (wp-includes/vars.php), which WordPress itself derives from the server software.
      */
     public static function isNginx(): bool
     {
-        if (!empty($GLOBALS['is_nginx'])) {
-            return true;
-        }
-        $software = isset($_SERVER['SERVER_SOFTWARE']) ? sanitize_text_field(wp_unslash($_SERVER['SERVER_SOFTWARE'])) : '';
-        return stripos($software, 'nginx') !== false;
+        return !empty($GLOBALS['is_nginx']);
     }
 
     /**
@@ -894,8 +914,10 @@ class FluxFilesAdmin
     }
 
     /**
-     * HTTP status per key for a map of key => URL, fetched concurrently when WP's Requests
-     * library can (WP >= 6.2), else one by one. A transport failure yields null for that key.
+     * HTTP status per key for a map of key => URL, one loopback GET each. A transport
+     * failure yields null for that key. TLS verification follows WordPress's own loopback
+     * convention (`https_local_ssl_verify`, off by default: this is a request to the site
+     * itself, which commonly runs with a self-signed certificate).
      *
      * @param array<string,string> $urls
      * @return array<string,int|null>
@@ -903,24 +925,9 @@ class FluxFilesAdmin
     private static function fetchStatusCodes(array $urls): array
     {
         $out = [];
-        if (class_exists('\\WpOrg\\Requests\\Requests')) {
-            $reqs = [];
-            foreach ($urls as $k => $u) {
-                $reqs[$k] = ['url' => $u, 'type' => 'GET', 'headers' => ['Cache-Control' => 'no-cache']];
-            }
-            try {
-                $res = \WpOrg\Requests\Requests::request_multiple($reqs, ['timeout' => 15, 'connect_timeout' => 10, 'follow_redirects' => false, 'verify' => false]);
-                foreach ($urls as $k => $u) {
-                    $r = $res[$k] ?? null;
-                    $out[$k] = (is_object($r) && isset($r->status_code)) ? (int) $r->status_code : null;
-                }
-                return $out;
-            } catch (\Throwable $e) {
-                // fall through to the sequential path
-            }
-        }
+        $verify = apply_filters('https_local_ssl_verify', false);
         foreach ($urls as $k => $u) {
-            $res = wp_remote_get($u, ['timeout' => 4, 'redirection' => 0, 'sslverify' => false]);
+            $res = wp_remote_get($u, ['timeout' => 4, 'redirection' => 0, 'sslverify' => $verify, 'headers' => ['Cache-Control' => 'no-cache']]);
             $out[$k] = is_wp_error($res) ? null : (int) wp_remote_retrieve_response_code($res);
         }
         return $out;
@@ -1201,8 +1208,8 @@ class FluxFilesAdmin
         if (preg_match('/^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)$/', $host) !== 1) {
             return $fail(__('enter a host name or IP address only, without a scheme, port or path', 'fluxfiles'));
         }
-        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- runs inside options.php, which has verified the settings nonce
-        $port = self::sanitizeSftpPort(isset($_POST['fluxfiles_sftp_port']) ? sanitize_text_field(wp_unslash($_POST['fluxfiles_sftp_port'])) : 22);
+        $postedPort = self::postedSetting('fluxfiles_sftp_port');
+        $port = self::sanitizeSftpPort($postedPort === '' ? 22 : $postedPort);
         try {
             \FluxFiles\SsrfGuard::assertHostSafe($host, $port);
         } catch (\Throwable $e) {
@@ -1262,14 +1269,28 @@ class FluxFilesAdmin
         return implode(',', $out);
     }
 
+    /**
+     * A sibling field posted with the settings form, read from a sanitize callback (the
+     * callback only receives its own option's value). options.php has already verified the
+     * `fluxfiles-options` nonce before it runs the callbacks; this checks it again here so
+     * the read never depends on that, and returns '' for anything not nonce-backed.
+     */
+    private static function postedSetting(string $name): string
+    {
+        $nonce = isset($_POST['_wpnonce']) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
+        if ($nonce === '' || !wp_verify_nonce($nonce, 'fluxfiles-options')) {
+            return '';
+        }
+        return isset($_POST[$name]) && is_string($_POST[$name]) ? trim(sanitize_text_field(wp_unslash($_POST[$name]))) : '';
+    }
+
     /** "Require host key": warns when switched on without a fingerprint (every connection would then be refused). */
     public function sanitizeSftpRequireHostKey($v): string
     {
         if ($v !== '1') {
             return '0';
         }
-        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- runs inside options.php, which has verified the settings nonce
-        $submitted = isset($_POST['fluxfiles_sftp_host_fingerprint']) ? trim(sanitize_text_field(wp_unslash($_POST['fluxfiles_sftp_host_fingerprint']))) : '';
+        $submitted = self::postedSetting('fluxfiles_sftp_host_fingerprint');
         if ($submitted === '') {
             add_settings_error(
                 'fluxfiles_sftp_require_host_key',
@@ -1322,11 +1343,15 @@ class FluxFilesAdmin
                     printf(
                         '<span class="fluxfiles-secret-row ff-input-group"><input type="password" id="%1$s" name="%1$s" value="" autocomplete="new-password" spellcheck="false" autocapitalize="off" class="regular-text" aria-describedby="%1$s-hint"%3$s /><button type="button" class="button ff-icon-btn fluxfiles-secret-eye" data-target="%1$s" aria-controls="%1$s" aria-pressed="false" aria-label="%4$s" title="%4$s" data-show="%4$s" data-hide="%5$s"><svg class="ff-ico ff-ico-on" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="ff-ico ff-ico-off" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.1M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5.1-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg></button>%6$s</span><p class="description" id="%1$s-hint">%2$s</p>',
                         esc_attr($name),
-                        $hint, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- both branches are escaped above
+                        wp_kses_post($hint),
                         $name === 'fluxfiles_secret' ? ' minlength="32"' : '',
                         esc_attr__('Show what you typed', 'fluxfiles'),
                         esc_attr__('Hide', 'fluxfiles'),
-                        $gen // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts above
+                        wp_kses($gen, [
+                            'button' => ['type' => true, 'class' => true, 'data-target' => true, 'aria-label' => true, 'title' => true],
+                            'svg'    => ['class' => true, 'viewbox' => true, 'width' => true, 'height' => true, 'aria-hidden' => true, 'focusable' => true, 'fill' => true, 'stroke' => true, 'stroke-width' => true, 'stroke-linecap' => true, 'stroke-linejoin' => true],
+                            'path'   => ['d' => true],
+                        ])
                     );
                     if ($name !== 'fluxfiles_secret' && $value !== '') {
                         printf(
@@ -1611,8 +1636,7 @@ class FluxFilesAdmin
             if ($new !== '') {
                 return $new;
             }
-            // phpcs:ignore WordPress.Security.NonceVerification.Missing -- runs inside options.php, which has verified the settings nonce
-            if ($clearable && isset($_POST[$option . '_clear']) && $_POST[$option . '_clear'] === '1') {
+            if ($clearable && self::postedSetting($option . '_clear') === '1') {
                 return '';
             }
             return (string) get_option($option, '');

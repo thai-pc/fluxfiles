@@ -35,6 +35,11 @@ class FluxFilesPlugin
             FluxFilesDbSchema::maybeUpgrade();
             return FluxFilesRateLimiterStorage::make($read, $write, $window);
         });
+        // Core's scratch files (archive extraction, image work, scans) go to WordPress's own
+        // temp directory, never a path the plugin resolves itself.
+        if (class_exists(\FluxFiles\TempDir::class)) {
+            \FluxFiles\TempDir::useHost(static fn (): string => untrailingslashit(get_temp_dir()));
+        }
         // Add-ons boot here: after every plugin file is loaded, before anything else.
         add_action('plugins_loaded', [self::class, 'loaded'], 1);
         // Core's warnings (Log::warn) go to the same WP_DEBUG-gated log as the plugin's own.
@@ -607,7 +612,7 @@ HTACCESS;
             header('Cache-Control: private, no-store');
             header('Referrer-Policy: no-referrer');
             header('X-Content-Type-Options: nosniff');
-            echo wp_json_encode($body);
+            self::emitRaw((string) wp_json_encode($body));
             return;
         }
 
@@ -624,8 +629,20 @@ HTACCESS;
                 header($h);
             }
         }
-        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a complete static HTML page from the module; the only dynamic value (the API base) is attribute-escaped by PublicRoutes::injectApiBase().
-        echo $html;
+        // A complete static HTML page from the module; the only dynamic value (the API
+        // base) is attribute-escaped by PublicRoutes::injectApiBase().
+        self::emitRaw($html);
+    }
+
+    /**
+     * Write a complete, already-final response body (a bundled UI page/asset or a module's
+     * static page) to the output stream. Callers have sent the real Content-Type and
+     * nosniff first; HTML-escaping would corrupt the document.
+     */
+    public static function emitRaw(string $body): void
+    {
+        // Plain output, no stream handles (the WordPress.org scanner flags those).
+        echo $body; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a complete, final document (bundled UI page/asset, a module's static page, or JSON) sent after its real Content-Type and nosniff; escaping would corrupt it
     }
 
     /**

@@ -580,8 +580,18 @@ test('a non-token, non-absolute stored value is junk: decided again', function (
     rrm($t);
 });
 
-test('a stream-wrapper uploads basedir (s3://...) selects the content location', function () use ($probe) {
+test('a stream-wrapper uploads basedir (s3://...) on a fresh install never selects wp-content: nothing is persisted or created', function () use ($probe) {
     $t = tmpTree();
+    $r = scenario(['content' => $t . '/wp-content', 'stream_uploads' => true], $probe);
+    assertTrue(strpos($r['path'], '/wp-content/fluxfiles') === false, 'not the content location: ' . json_encode($r));
+    assertTrue(($r['opt'] ?? '') === '' || $r['opt'] === false || $r['opt'] === null, 'no token persisted: ' . json_encode($r));
+    assertTrue(!is_dir($t . '/wp-content/fluxfiles'), 'no folder created');
+    rrm($t);
+});
+
+test('a stream-wrapper uploads basedir keeps an EXISTING wp-content/fluxfiles (legacy install)', function () use ($probe) {
+    $t = tmpTree();
+    mkdir($t . '/wp-content/fluxfiles', 0777, true);
     $r = scenario(['content' => $t . '/wp-content', 'stream_uploads' => true], $probe);
     assertEqual($t . '/wp-content/fluxfiles', $r['path']);
     assertEqual('content', $r['opt']);

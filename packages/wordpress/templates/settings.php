@@ -113,8 +113,8 @@ $fluxfiles_render_section = static function (string $sid) use ($fluxfiles_all): 
         <?php $fluxfiles_first = true; foreach ($fluxfiles_tabs as $fluxfiles_key => $fluxfiles_tab) : ?>
             <button type="button" role="tab" class="ff-tab" id="ff-tab-<?php echo esc_attr($fluxfiles_key); ?>"
                 aria-controls="ff-panel-<?php echo esc_attr($fluxfiles_key); ?>"
-                aria-selected="<?php echo $fluxfiles_first ? 'true' : 'false'; ?>"
-                tabindex="<?php echo $fluxfiles_first ? '0' : '-1'; ?>"
+                aria-selected="<?php echo esc_attr($fluxfiles_first ? 'true' : 'false'); ?>"
+                tabindex="<?php echo esc_attr($fluxfiles_first ? '0' : '-1'); ?>"
                 data-tab="<?php echo esc_attr($fluxfiles_key); ?>"><?php echo esc_html($fluxfiles_tab['label']); ?></button>
         <?php $fluxfiles_first = false; endforeach; ?>
     </nav>
@@ -124,7 +124,7 @@ $fluxfiles_render_section = static function (string $sid) use ($fluxfiles_all): 
 
         <?php $fluxfiles_first = true; foreach ($fluxfiles_tabs as $fluxfiles_key => $fluxfiles_tab) : ?>
             <div class="ff-panel" role="tabpanel" id="ff-panel-<?php echo esc_attr($fluxfiles_key); ?>"
-                aria-labelledby="ff-tab-<?php echo esc_attr($fluxfiles_key); ?>"<?php echo $fluxfiles_first ? '' : ' hidden'; ?>>
+                aria-labelledby="ff-tab-<?php echo esc_attr($fluxfiles_key); ?>"<?php echo $fluxfiles_first ? '' : esc_attr(' hidden'); ?>>
                 <?php
                 foreach ($fluxfiles_tab['sections'] as $fluxfiles_sid) {
                     $fluxfiles_render_section($fluxfiles_sid);

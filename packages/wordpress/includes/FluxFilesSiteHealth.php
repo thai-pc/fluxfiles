@@ -9,8 +9,10 @@ use FluxFiles\DiskManager;
  * FluxFiles that break without anyone touching the site: a cloud disk whose credentials were
  * revoked, an AI model the provider retired (docs/design/CONNECTION-TEST-DESIGN.md §8).
  *
- * Both are cheap by construction because Site Health runs on every visit to its screen and
- * from WordPress' weekly cron: the storage test only LISTS one item (never writes), the AI
+ * They run ONLY while an administrator has the Site Health screen open (WordPress calls the
+ * REST route from that page). They deliberately declare no `async_direct_test`, so WordPress's
+ * scheduled Site Health check (cron) never contacts the AI provider or the storage service.
+ * Both are cheap by construction: the storage test only LISTS one item (never writes), the AI
  * test only LOOKS UP the model at the provider (never sends an image, so it costs nothing).
  * Results are cached in transients and dropped when the relevant settings change.
  *
@@ -68,14 +70,12 @@ class FluxFilesSiteHealth
             'label'             => __('FluxFiles storage', 'fluxfiles'),
             'test'              => rest_url(self::NS . '/health/storage'),
             'has_rest'          => true,
-            'async_direct_test' => [self::class, 'testStorage'],
         ];
         if (trim((string) get_option('fluxfiles_ai_provider', '')) !== '') {
             $tests['async']['fluxfiles_ai'] = [
                 'label'             => __('FluxFiles AI', 'fluxfiles'),
                 'test'              => rest_url(self::NS . '/health/ai'),
                 'has_rest'          => true,
-                'async_direct_test' => [self::class, 'testAi'],
             ];
         }
         return $tests;

@@ -56,6 +56,22 @@ if ($zip->open($zipPath) !== true) {
     fwrite(STDERR, "cannot open $zipPath\n");
     exit(2);
 }
+// Executable bits: WordPress.org rejects executable files (the unix mode lives in the zip entry).
+$executable = [];
+for ($i = 0; $i < $zip->numFiles; $i++) {
+    $opsys = 0;
+    $attr = 0;
+    if ($zip->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === ZipArchive::OPSYS_UNIX) {
+        $name = (string) $zip->getNameIndex($i);
+        // 0100000 = regular file; any of the three x bits.
+        if (($attr >> 16 & 0170000) === 0100000 && ($attr >> 16 & 0111) !== 0) {
+            $executable[] = $name;
+        }
+    }
+}
+foreach ($executable as $name) {
+    $fail("executable bit set: $name (files must be 0644)");
+}
 $zip->extractTo($tmp);
 $zip->close();
 
@@ -115,6 +131,11 @@ foreach ($files as $rel => $_) {
         '#^api/helpers\.php$#' => 'only the standalone api/index.php requires it',
         '#^api/RateLimiterFileStorage\.php$#' => 'file-backed rate limiter: the plugin keeps rate state in its own table (WordPress.org: no private state written to files)',
         '#^api/Curl(Transport|UrlFetcher)\.php$#' => 'raw cURL: the plugin fetches through the WordPress HTTP API',
+        '#^api/(EnvBootstrap|DiskConfig)\.php$#' => 'standalone env/disk loader (Dotenv, a require of an env-named path): the plugin builds its own disks',
+        '#^api/Db/(Connection|DbMetadataHandler|Dialect|MysqlDialect|PgsqlDialect|SqliteDialect)\.php$#' => 'PDO connection layer (new PDO): the plugin uses $wpdb',
+        '#^api/Db/(MigrationRunner|MetadataExporter|MetadataImporter|S3MetadataRepairer|RateLimiterDbStorage)\.php$#' => 'PDO-side tooling the plugin never runs',
+        '#^core-overrides/#' => 'build input: the overrides are copied over api/ and the directory is not shipped',
+        '#(^|/)[^/]*\.dist(\.[a-z]+)?$#i' => 'dev-tool distribution config (phpdoc.dist.xml, phpunit.xml.dist, ...)',
         '#^api/(LicenseManager|LicenseKeyFile|LicenseRefresh|UpdateClient|OidcDiscovery|SsoStateToken|SsoBootToken|DemoMode|TusServer)\.php$#' => 'core file the plugin never runs',
         '#^assets/vendor/codemirror/#' => 'WordPress ships CodeMirror (guideline 13)',
         '#(^|/)tests?/#i' => 'tests',
@@ -185,6 +206,60 @@ foreach ($files as $rel => $abs) {
     }
     if (preg_match('#<script\b|<link[^>]*rel\s*=\s*\\\\?["\']?stylesheet#i', $text) === 1) {
         $fail("$rel: literal <script>/<link rel=stylesheet> text in a string (use wp_register_* / wp_print_*; build a pattern from pieces)");
+    }
+}
+
+// ---- external processes, ABSPATH guard (shipped PHP outside vendor/) ---------
+// The plugin starts no program: ExternalProcess is the build's stub (core-overrides/), and
+// no other shipped file may call a process function or use backticks. Names are matched
+// anywhere in the file (comments included: a text scan cannot tell them apart); the
+// generic system()/exec() are matched as calls in code only (a method like PDO::exec is not one).
+$procWords = '/\b(?:proc_open|proc_close|proc_get_status|proc_terminate|shell_exec|popen|pclose|passthru|pcntl_exec|escapeshellcmd)\b/';
+$guardRe = '/(?:defined\(\s*[\'"]ABSPATH[\'"]\s*\)\s*(?:\|\||or)\s*(?:exit|die)\b|if\s*\(\s*!\s*defined\(\s*[\'"]ABSPATH[\'"]\s*\)\s*\))/';
+foreach ($files as $rel => $abs) {
+    if (str_starts_with($rel, 'vendor/') || !str_ends_with($rel, '.php')) {
+        continue;
+    }
+    $src = (string) file_get_contents($abs);
+    if (preg_match($procWords, $src, $m) === 1) {
+        $fail("$rel: mentions {$m[0]} (the plugin runs no external program; use core-overrides/ExternalProcess.php)");
+    }
+    $toks = token_get_all($src);
+    foreach ($toks as $i => $tok) {
+        if ($tok === '`') {
+            $fail("$rel: backtick shell execution");
+            break;
+        }
+        // `system(` is a T_STRING; `\system(` is a fully-qualified name token (PHP 8).
+        if (!is_array($tok) || !in_array($tok[0], [T_STRING, T_NAME_FULLY_QUALIFIED], true)
+            || !in_array(strtolower(ltrim($tok[1], '\\')), ['system', 'exec'], true)) {
+            continue;
+        }
+        $prev = null;
+        for ($j = $i - 1; $j >= 0; $j--) {
+            if (!(is_array($toks[$j]) && in_array($toks[$j][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true))) {
+                $prev = $toks[$j];
+                break;
+            }
+        }
+        $next = null;
+        for ($j = $i + 1; $j < count($toks); $j++) {
+            if (!(is_array($toks[$j]) && in_array($toks[$j][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true))) {
+                $next = $toks[$j];
+                break;
+            }
+        }
+        $isMember = is_array($prev) && in_array($prev[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NEW, T_CONST], true);
+        if ($next === '(' && !$isMember) {
+            $fail("$rel: calls {$tok[1]}() (the plugin runs no external program)");
+            break;
+        }
+    }
+    // uninstall.php runs outside a normal load: WordPress defines WP_UNINSTALL_PLUGIN there instead.
+    $guarded = preg_match($guardRe, $src) === 1
+        || ($rel === 'uninstall.php' && preg_match('/defined\(\s*[\'"]WP_UNINSTALL_PLUGIN[\'"]\s*\)\s*(?:\|\||or)\s*(?:exit|die)\b/', $src) === 1);
+    if (!$guarded) {
+        $fail("$rel: no ABSPATH guard (defined('ABSPATH') || exit;)");
     }
 }
 

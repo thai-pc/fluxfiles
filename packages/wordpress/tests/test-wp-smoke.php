@@ -84,6 +84,9 @@ if (!function_exists('__')) { function __($t, $d = null) { return $t; } }
 if (!defined('MINUTE_IN_SECONDS')) { define('MINUTE_IN_SECONDS', 60); }
 if (!function_exists('admin_url')) { function admin_url($p = '') { return 'http://wp.test/wp-admin/' . $p; } }
 if (!function_exists('wp_create_nonce')) { function wp_create_nonce($a = -1) { return 'nonce-' . $a; } }
+if (!function_exists('wp_kses_post')) { function wp_kses_post($s) { return $s; } }
+if (!function_exists('wp_kses')) { function wp_kses($s, $allowed = []) { return $s; } }
+if (!function_exists('wp_verify_nonce')) { function wp_verify_nonce($n, $a = -1) { return $n === 'nonce-' . $a ? 1 : false; } }
 if (!function_exists('delete_transient')) { function delete_transient($k) { unset($GLOBALS['WP_TRANSIENTS'][$k]); return true; } }
 if (!function_exists('get_transient')) {
     function get_transient($k) { return $GLOBALS['WP_TRANSIENTS'][$k] ?? false; }
@@ -1215,6 +1218,9 @@ if (!class_exists('WP_REST_Request')) {
         public function get_header($name) { return null; }
         public function get_method() { return 'POST'; }
         public function get_route() { return ''; }
+        public function get_body_params() { return $this->body; }
+        public function get_query_params() { return $this->query; }
+        public function get_body() { return ''; }
     }
 }
 if (!class_exists('WP_REST_Response')) {
@@ -1273,15 +1279,13 @@ class FxRateWpdb
 
     public function query(string $sql)
     {
-        if (preg_match('/^INSERT INTO \S*fluxfiles_rate_limits \(identifier, bucket, ts\) VALUES \((.*), (\d+)\)$/s', $sql, $m)) {
+        if (preg_match('/^INSERT INTO `?\S*fluxfiles_rate_limits`? \(identifier, bucket, ts\) VALUES \((.*), (\d+)\)$/s', $sql, $m)) {
             [$id, $bucket] = self::literals($m[1]);
             $this->rows[$this->nextId++] = ['identifier' => $id, 'bucket' => $bucket, 'ts' => (int) $m[2]];
             return 1;
         }
-        if (preg_match('/^DELETE FROM \S*fluxfiles_rate_limits WHERE id IN \(([\d,]+)\)$/', $sql, $m)) {
-            foreach (explode(',', $m[1]) as $id) {
-                unset($this->rows[(int) $id]);
-            }
+        if (preg_match('/^DELETE FROM `\S*fluxfiles_rate_limits` WHERE id = (\d+)$/', $sql, $m)) {
+            unset($this->rows[(int) $m[1]]);
             return 1;
         }
         if (preg_match("/^DELETE FROM `\S*fluxfiles_rate_limits` WHERE bucket = '([^']*)' AND ts < (\d+)$/", $sql, $m)) {
@@ -1402,9 +1406,10 @@ test('audit: refused writes leave virus_blocked / dlp_blocked / legal_hold_block
     try {
         $api->handleMkdir(new WP_REST_Request(['disk' => 'local', 'path' => 'rf-' . uniqid()])); // authenticates → lastClaims
         $error = new ReflectionMethod(FluxFilesApi::class, 'error');
-        $_POST = ['disk' => 'local', 'path' => 'docs/in'];
+        $lastReq = new ReflectionProperty(FluxFilesApi::class, 'lastRequest');
+        $lastReq->setValue($api, new WP_REST_Request(['disk' => 'local', 'path' => 'docs/in']));
         $error->invoke($api, 'virus', 422, 'virus_detected', ['name' => 'eicar.txt', 'threat' => 'Eicar-Signature']);
-        $_POST = [];
+        $lastReq->setValue($api, new WP_REST_Request([]));
         $error->invoke($api, 'pii', 422, 'pii_detected', ['name' => 'card.txt', 'entities' => ['CREDIT_CARD', 'IBAN']]);
         $resp = $error->invoke($api, 'held', 403, 'legal_hold_active', ['hold_id' => 'h-1', 'path' => 'held.txt']);
         assertEqual('legal_hold_active', $resp->get_data()['error_code'] ?? null, 'response unchanged');
@@ -1656,10 +1661,10 @@ test('FluxFilesDbMetadataHandler::renameChildren() deletes the destination slot,
     assertEqual(1, $moved);
     $deleteIdx = null; $updateIdx = null;
     foreach ($spy->queries as $i => $q) {
-        if ($deleteIdx === null && str_starts_with($q, 'DELETE FROM ' . $spy->prefix . 'fluxfiles_file_metadata WHERE disk')) {
+        if ($deleteIdx === null && str_starts_with($q, 'DELETE FROM `' . $spy->prefix . 'fluxfiles_file_metadata` WHERE disk')) {
             $deleteIdx = $i;
         }
-        if ($updateIdx === null && str_starts_with($q, 'UPDATE ' . $spy->prefix . 'fluxfiles_file_metadata SET path')) {
+        if ($updateIdx === null && str_starts_with($q, 'UPDATE `' . $spy->prefix . 'fluxfiles_file_metadata` SET path')) {
             $updateIdx = $i;
         }
     }
@@ -1679,18 +1684,43 @@ test('FluxFilesDbMetadataHandler::renameDirPrefix() deletes the source unconditi
     assertEqual(1, $moved);
     $deleteIdx = null; $selectIdx = null; $insertIdx = null;
     foreach ($spy->queries as $i => $q) {
-        if ($deleteIdx === null && str_starts_with($q, 'DELETE FROM ' . $spy->prefix . 'fluxfiles_directories')) {
+        if ($deleteIdx === null && str_starts_with($q, 'DELETE FROM `' . $spy->prefix . 'fluxfiles_directories`')) {
             $deleteIdx = $i;
         }
-        if ($selectIdx === null && str_starts_with($q, 'SELECT 1 FROM ' . $spy->prefix . 'fluxfiles_directories')) {
+        if ($selectIdx === null && str_starts_with($q, 'SELECT 1 FROM `' . $spy->prefix . 'fluxfiles_directories`')) {
             $selectIdx = $i;
         }
-        if ($insertIdx === null && str_starts_with($q, 'INSERT INTO ' . $spy->prefix . 'fluxfiles_directories')) {
+        if ($insertIdx === null && str_starts_with($q, 'INSERT INTO `' . $spy->prefix . 'fluxfiles_directories`')) {
             $insertIdx = $i;
         }
     }
     assertTrue($deleteIdx !== null && $selectIdx !== null && $insertIdx !== null, 'DELETE, destination SELECT, and INSERT all ran');
     assertTrue($deleteIdx < $selectIdx && $selectIdx < $insertIdx, 'sequence is DELETE source -> SELECT destination -> INSERT (destination wins on collision)');
+});
+
+test('FluxFilesDbMetadataHandler: every statement is a literal handed to $wpdb->prepare() (table via %i), nulls bound as IF(%d, NULL, ...)', function () {
+    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesDbMetadataHandler.php');
+    assertTrue(!preg_match('/\{\$this->t[A-Z]/', $src), 'no table name is interpolated into SQL');
+    assertTrue(preg_match('/->(query|get_row|get_results|get_var)\(\$(?!db->prepare\(|this->wpdb->prepare\()/', $src) !== 1, 'no query runs a variable SQL string');
+
+    $spy = new WpdbSpy();
+    $handler = makeWpDbHandler($spy);
+    $handler->save('local', 'n.txt', ['title' => 'T']); // owner/mime/size... are null
+    $sql = implode(' ', $spy->queries);
+    assertTrue(str_contains($sql, 'INSERT INTO `wp_fluxfiles_file_metadata`'), 'table quoted as an identifier');
+    assertTrue(str_contains($sql, 'IF(1, NULL, 0)') && str_contains($sql, "IF(0, NULL, 'T')"), 'null and set columns: ' . $sql);
+
+    $spy = new WpdbSpy();
+    $spy->resultsQueue[] = [];
+    makeWpDbHandler($spy)->getBulk('local', ['a', 'b', 'c']);
+    assertEqual(1, count($spy->queries), 'getBulk() is one IN query for up to 16 keys');
+    $slots = 0;
+    foreach (['a', 'b', 'c'] as $k) { $slots += substr_count($spy->queries[0], "'" . hash('sha256', $k) . "'"); }
+    assertEqual(16, $slots, 'padded to 16 slots');
+
+    $spy = new WpdbSpy();
+    makeWpDbHandler($spy)->readAuditWindow('local', 100, 5, 'u1');
+    assertTrue(str_contains($spy->queries[0], "ORDER BY id DESC LIMIT 5") && str_contains($spy->queries[0], "owner = 'u1'") && str_contains($spy->queries[0], 'created_at >= 100'), 'audit window: ' . $spy->queries[0]);
 });
 
 test('FluxFilesDbMetadataHandler trash round-trip decodes JSON columns and casts is_dir/size/deleted_at', function () {
@@ -2666,6 +2696,7 @@ test('A-M7: nginx sites get an admin notice that the uploads dir must not run PH
     try {
         $GLOBALS['WP_OPTIONS']['fluxfiles_disks'] = ['local'];
         $_SERVER['SERVER_SOFTWARE'] = 'nginx/1.25.3';
+        $GLOBALS["is_nginx"] = true;
         $GLOBALS['pagenow'] = 'plugins.php';
         $admin = (new ReflectionClass('FluxFilesAdmin'))->newInstanceWithoutConstructor();
         ob_start();
@@ -2675,11 +2706,12 @@ test('A-M7: nginx sites get an admin notice that the uploads dir must not run PH
         assertTrue(strpos($out, '/wp-content/uploads/fluxfiles/uploads/') !== false, 'names the uploads location');
 
         $_SERVER['SERVER_SOFTWARE'] = 'Apache/2.4';
+        $GLOBALS["is_nginx"] = false;
         ob_start();
         $admin->renderNginxStorageNotice();
         assertEqual('', (string) ob_get_clean(), 'no notice on Apache (.htaccess applies)');
     } finally {
-        [$_SERVER['SERVER_SOFTWARE'], $GLOBALS['pagenow']] = $keep;
+        [$_SERVER['SERVER_SOFTWARE'], $GLOBALS['pagenow']] = $keep; $GLOBALS["is_nginx"] = false;
     }
 });
 
@@ -2799,6 +2831,7 @@ function wp_unslash($v) { return $v; }
 function sanitize_text_field($v) { return trim(strip_tags((string) $v)); }
 function wp_parse_url($u, $c = -1) { return parse_url($u, $c); }
 function status_header($c) { http_response_code($c); }
+function wp_safe_redirect($l, $s = 302) { http_response_code($s); header("Location: " . $l); return true; }
 function wp_send_json($d, $c = 200) { echo json_encode($d); exit; }
 function wp_json_encode($d, $f = 0) { return json_encode($d, $f); }
 function add_action(...$a) {} function add_filter(...$a) {} function do_action(...$a) {}
@@ -2987,6 +3020,10 @@ test('settings: the stored secrets are never echoed into the page; a blank save 
         assertEqual($jwt, $san('fluxfiles_secret', ''), 'the JWT secret has no clear switch');
         assertEqual('S3-SECRET-VALUE-XYZ', $san('fluxfiles_s3_secret', ''), 'blank keeps the S3 secret');
         $_POST = ['fluxfiles_s3_secret_clear' => '1'];
+        assertEqual('S3-SECRET-VALUE-XYZ', $san('fluxfiles_s3_secret', ''), 'a clear flag without the settings nonce is ignored');
+        $_POST = ['fluxfiles_s3_secret_clear' => '1', '_wpnonce' => 'nonce-wrong'];
+        assertEqual('S3-SECRET-VALUE-XYZ', $san('fluxfiles_s3_secret', ''), 'a clear flag with a bad nonce is ignored');
+        $_POST = ['fluxfiles_s3_secret_clear' => '1', '_wpnonce' => 'nonce-fluxfiles-options'];
         assertEqual('', $san('fluxfiles_s3_secret', ''), 'the clear checkbox removes it');
         // The private-local switch is a real setting now (README/nginx notice point at it).
         assertTrue(isset($GLOBALS['WP_SETTINGS']['fluxfiles_local_private'], $GLOBALS['WP_FIELDS']['fluxfiles_local_private']), 'private local storage is registered with a field');
@@ -3045,7 +3082,7 @@ test('SFTP + AI settings: registered, secrets write-only, sanitizers validate, u
             assertTrue(strpos($html, 'fluxfiles_' . $o . '_clear') !== false, "{$o} can be removed explicitly");
             $_POST = [];
             assertEqual($GLOBALS['WP_OPTIONS']['fluxfiles_' . $o], $san('fluxfiles_' . $o, ''), "blank keeps {$o}");
-            $_POST = ['fluxfiles_' . $o . '_clear' => '1'];
+            $_POST = ['fluxfiles_' . $o . '_clear' => '1', '_wpnonce' => 'nonce-fluxfiles-options'];
             assertEqual('', $san('fluxfiles_' . $o, ''), "the clear box removes {$o}");
         }
         $_POST = [];
@@ -3068,7 +3105,7 @@ test('SFTP + AI settings: registered, secrets write-only, sanitizers validate, u
         // Host: SSRF-checked against the submitted port; refusal keeps the stored host.
         $GLOBALS['WP_SETTINGS_ERRORS'] = [];
         \FluxFiles\SsrfGuard::setAllowHosts('');
-        $_POST = ['fluxfiles_sftp_port' => '22'];
+        $_POST = ['fluxfiles_sftp_port' => '22', '_wpnonce' => 'nonce-fluxfiles-options'];
         assertEqual('93.184.216.34', $san('fluxfiles_sftp_host', ' 93.184.216.34 '), 'a public address is accepted');
         assertEqual('sftp.example.com', $san('fluxfiles_sftp_host', '10.0.0.5'), 'a private address is refused, stored host kept');
         assertEqual('sftp.example.com', $san('fluxfiles_sftp_host', 'localhost'), 'localhost is refused');
@@ -3078,9 +3115,9 @@ test('SFTP + AI settings: registered, secrets write-only, sanitizers validate, u
         \FluxFiles\SsrfGuard::setAllowHosts('10.0.0.5');
         assertEqual('10.0.0.5', $san('fluxfiles_sftp_host', '10.0.0.5'), 'FLUXFILES_SSRF_ALLOW_HOSTS lets a private host through');
         \FluxFiles\SsrfGuard::setAllowHosts('10.0.0.5:2222');
-        $_POST = ['fluxfiles_sftp_port' => '22'];
+        $_POST = ['fluxfiles_sftp_port' => '22', '_wpnonce' => 'nonce-fluxfiles-options'];
         assertEqual('sftp.example.com', $san('fluxfiles_sftp_host', '10.0.0.5'), 'a host:port allow entry is port-specific');
-        $_POST = ['fluxfiles_sftp_port' => '2222'];
+        $_POST = ['fluxfiles_sftp_port' => '2222', '_wpnonce' => 'nonce-fluxfiles-options'];
         assertEqual('10.0.0.5', $san('fluxfiles_sftp_host', '10.0.0.5'), 'the submitted port is the one checked');
         \FluxFiles\SsrfGuard::setAllowHosts('');
         assertEqual('', $san('fluxfiles_sftp_host', ''), 'blank host disables the disk');
@@ -3092,11 +3129,11 @@ test('SFTP + AI settings: registered, secrets write-only, sanitizers validate, u
         assertEqual('de:ad:be:ef', $san('fluxfiles_sftp_host_fingerprint', 'SHA256:abcd'), 'a malformed fingerprint keeps the stored one');
         assertEqual('fluxfiles_sftp_host_fingerprint_format', $GLOBALS['WP_SETTINGS_ERRORS'][0][1]);
         $GLOBALS['WP_SETTINGS_ERRORS'] = [];
-        $_POST = ['fluxfiles_sftp_host_fingerprint' => ''];
+        $_POST = ['fluxfiles_sftp_host_fingerprint' => '', '_wpnonce' => 'nonce-fluxfiles-options'];
         assertEqual('1', $san('fluxfiles_sftp_require_host_key', '1'), 'require host key can be switched on');
         assertEqual('fluxfiles_sftp_require_host_key_nofp', $GLOBALS['WP_SETTINGS_ERRORS'][0][1] ?? '', 'but warns when no fingerprint is set');
         $GLOBALS['WP_SETTINGS_ERRORS'] = [];
-        $_POST = ['fluxfiles_sftp_host_fingerprint' => 'aa:bb'];
+        $_POST = ['fluxfiles_sftp_host_fingerprint' => 'aa:bb', '_wpnonce' => 'nonce-fluxfiles-options'];
         assertEqual('1', $san('fluxfiles_sftp_require_host_key', '1'));
         assertEqual([], $GLOBALS['WP_SETTINGS_ERRORS'], 'no warning with a fingerprint');
         assertEqual('0', $san('fluxfiles_sftp_require_host_key', 'yes'), 'anything but 1 is off');
@@ -3206,6 +3243,7 @@ test('private local storage keeps the nginx warning (it only stops plain URLs; t
     try {
         $GLOBALS['WP_OPTIONS']['fluxfiles_disks'] = ['local'];
         $_SERVER['SERVER_SOFTWARE'] = 'nginx/1.25.3';
+        $GLOBALS["is_nginx"] = true;
         $GLOBALS['pagenow'] = 'plugins.php';
         $GLOBALS['WP_OPTIONS']['fluxfiles_local_private'] = '1';
         $admin = (new ReflectionClass('FluxFilesAdmin'))->newInstanceWithoutConstructor();
@@ -3213,7 +3251,7 @@ test('private local storage keeps the nginx warning (it only stops plain URLs; t
         assertTrue(strpos($out, 'deny all;') !== false && strpos($out, 'allow all') === false, 'a plain deny rule is shown');
         assertTrue(strpos($out, '/wp-content/uploads/fluxfiles/') !== false && strpos($out, '_fluxfiles/') !== false, 'names the folder and the bookkeeping');
     } finally {
-        [$_SERVER['SERVER_SOFTWARE'], $GLOBALS['pagenow'], $GLOBALS['WP_OPTIONS']['fluxfiles_local_private']] = $keep;
+        [$_SERVER['SERVER_SOFTWARE'], $GLOBALS['pagenow'], $GLOBALS['WP_OPTIONS']['fluxfiles_local_private']] = $keep; $GLOBALS["is_nginx"] = false;
     }
 });
 
@@ -3223,6 +3261,7 @@ test('multisite + private local storage: the nginx deny rule names only THIS sit
     try {
         $GLOBALS['WP_OPTIONS']['fluxfiles_disks'] = ['local'];
         $_SERVER['SERVER_SOFTWARE'] = 'nginx/1.25.3';
+        $GLOBALS["is_nginx"] = true;
         $GLOBALS['pagenow'] = 'plugins.php';
         $GLOBALS['WP_OPTIONS']['fluxfiles_local_private'] = '1';
         $GLOBALS['WP_MULTISITE'] = true;
@@ -3232,7 +3271,7 @@ test('multisite + private local storage: the nginx deny rule names only THIS sit
         assertTrue(preg_match('#location \^~ /wp-content/uploads/fluxfiles/sites/\d+/ \{#', $out) === 1, 'per-site path: ' . substr($out, 0, 600));
         assertTrue(strpos($out, 'location ^~ /wp-content/uploads/fluxfiles/ {') === false, 'never the network-wide folder');
     } finally {
-        [$_SERVER['SERVER_SOFTWARE'], $GLOBALS['pagenow'], $GLOBALS['WP_OPTIONS']['fluxfiles_local_private'], $GLOBALS['WP_MULTISITE']] = $keep;
+        [$_SERVER['SERVER_SOFTWARE'], $GLOBALS['pagenow'], $GLOBALS['WP_OPTIONS']['fluxfiles_local_private'], $GLOBALS['WP_MULTISITE']] = $keep; $GLOBALS["is_nginx"] = false;
     }
 });
 
@@ -3243,6 +3282,7 @@ test('nginx notice: loads with the warning + a background check; a verified resu
         $GLOBALS['WP_OPTIONS']['fluxfiles_disks'] = ['local'];
         $GLOBALS['WP_OPTIONS']['fluxfiles_local_private'] = '';
         $_SERVER['SERVER_SOFTWARE'] = 'nginx/1.25.3';
+        $GLOBALS["is_nginx"] = true;
         $GLOBALS['pagenow'] = 'plugins.php';
         $GLOBALS['WP_TRANSIENTS'] = [];
         $admin = (new ReflectionClass('FluxFilesAdmin'))->newInstanceWithoutConstructor();
@@ -3261,7 +3301,7 @@ test('nginx notice: loads with the warning + a background check; a verified resu
         $chip = array_values(array_filter(FluxFilesAdmin::statusSummary(), static function ($s) { return ($s['id'] ?? '') === 'ff-status-nginx'; }));
         assertTrue($chip && $chip[0]['state'] === 'ok', 'the status header reports nginx as verified');
     } finally {
-        [$_SERVER['SERVER_SOFTWARE'], $GLOBALS['pagenow'], $GLOBALS['WP_OPTIONS']['fluxfiles_local_private'], $GLOBALS['WP_TRANSIENTS']] = $keep;
+        [$_SERVER['SERVER_SOFTWARE'], $GLOBALS['pagenow'], $GLOBALS['WP_OPTIONS']['fluxfiles_local_private'], $GLOBALS['WP_TRANSIENTS']] = $keep; $GLOBALS["is_nginx"] = false;
         unset($_GET['page']);
     }
 });
@@ -3961,13 +4001,13 @@ test('Site Health: two async tests registered (storage always, AI only with a pr
     $ffHealthWith(['fluxfiles_ai_provider' => ''], function () {
         $t = apply_filters('site_status_tests', ['async' => []])['async'];
         assertEqual(['fluxfiles_storage'], array_keys($t));
-        assertTrue($t['fluxfiles_storage']['has_rest'] === true && is_callable($t['fluxfiles_storage']['async_direct_test']), 'storage test shape');
+        assertTrue($t['fluxfiles_storage']['has_rest'] === true && !isset($t['fluxfiles_storage']['async_direct_test']), 'storage test shape: REST only, never run from cron');
         assertEqual('http://wp.test/wp-json/fluxfiles/v1/health/storage', $t['fluxfiles_storage']['test']);
     });
     $ffHealthWith(['fluxfiles_ai_provider' => 'claude'], function () {
         $t = apply_filters('site_status_tests', ['async' => []])['async'];
         assertEqual(['fluxfiles_storage', 'fluxfiles_ai'], array_keys($t));
-        assertTrue($t['fluxfiles_ai']['has_rest'] === true && is_callable($t['fluxfiles_ai']['async_direct_test']), 'ai test shape');
+        assertTrue($t['fluxfiles_ai']['has_rest'] === true && !isset($t['fluxfiles_ai']['async_direct_test']), 'ai test shape: REST only, never run from cron');
         assertEqual('http://wp.test/wp-json/fluxfiles/v1/health/ai', $t['fluxfiles_ai']['test']);
     });
     // REST routes gate on view_site_health_checks.
@@ -4303,9 +4343,9 @@ test('the rate limiter lives in the database in BOTH storage modes (GET_LOCK, ST
         $lim->check('u1', 'write');
         $q = $wpdb->queries;
         assertTrue(str_contains($q[0] ?? '', 'GET_LOCK'), 'per-key named lock taken first');
-        assertTrue(str_contains($q[1] ?? '', 'SELECT id, ts FROM wp_fluxfiles_rate_limits') && !str_contains($q[1], 'FOR UPDATE'), 'non-locking read of the key\'s hits, before the transaction');
+        assertTrue(str_contains($q[1] ?? '', 'SELECT id, ts FROM `wp_fluxfiles_rate_limits`') && !str_contains($q[1], 'FOR UPDATE'), 'non-locking read of the key\'s hits, before the transaction');
         assertEqual('START TRANSACTION', $q[2] ?? null, 'transaction opened');
-        assertTrue(str_contains($q[3] ?? '', 'INSERT INTO wp_fluxfiles_rate_limits'), 'hit recorded');
+        assertTrue(str_contains($q[3] ?? '', 'INSERT INTO `wp_fluxfiles_rate_limits`'), 'hit recorded');
         assertEqual('COMMIT', $q[4] ?? null, 'committed');
         assertTrue(str_contains($q[5] ?? '', 'RELEASE_LOCK'), 'named lock released');
         assertTrue(!array_filter($q, fn ($x) => str_contains($x, 'ISOLATION')), 'no isolation-level change (unsupported under binlog_format=STATEMENT)');
@@ -4315,7 +4355,7 @@ test('the rate limiter lives in the database in BOTH storage modes (GET_LOCK, ST
         $wpdb->varQueue = [1];
         $wpdb->resultsQueue = [[['id' => 7, 'ts' => $live - 500], ['id' => 8, 'ts' => $live]]];
         $lim->check('u1', 'write');
-        assertTrue(count(array_filter($wpdb->queries, fn ($x) => str_contains($x, 'DELETE FROM wp_fluxfiles_rate_limits WHERE id IN (7)'))) === 1, 'expired row deleted by id');
+        assertTrue(count(array_filter($wpdb->queries, fn ($x) => str_contains($x, 'DELETE FROM `wp_fluxfiles_rate_limits` WHERE id = 7'))) === 1, 'expired row deleted by id');
 
         $wpdb->varQueue = [1];   // already at the write limit (2)
         $wpdb->resultsQueue = [[['id' => 1, 'ts' => $live], ['id' => 2, 'ts' => $live]]];
@@ -4349,7 +4389,7 @@ test('a missing/unusable rate_limits table degrades to transients (throttled log
         public function query(string $sql)
         {
             $this->queries[] = $sql;
-            return str_starts_with($sql, 'INSERT INTO wp_fluxfiles_rate_limits') ? false : 1;
+            return str_starts_with($sql, 'INSERT INTO `wp_fluxfiles_rate_limits`') ? false : 1;
         }
 
         public function get_var(string $sql)
@@ -4917,6 +4957,82 @@ test('extension API: with no add-on a paid route answers 501 module_not_installe
         $_SERVER['HTTP_AUTHORIZATION'] = $keepAuth;
         \FluxFiles\ModuleRegistry::reset();
     }
+});
+
+test('WP.org review: the REST code reads the request object, not superglobals / php://input / the raw URI', function () {
+    $dir = __DIR__ . '/../includes/';
+    $api = (string) file_get_contents($dir . 'FluxFilesApi.php');
+    assertTrue(strpos($api, 'php://input') === false, 'no php://input');
+    assertTrue(!preg_match('/\$_(GET|POST|REQUEST|COOKIE)\b/', $api), 'no $_GET/$_POST/$_REQUEST/$_COOKIE in FluxFilesApi');
+    assertTrue(strpos($api, 'REQUEST_URI') === false && strpos($api, 'REQUEST_METHOD') === false, 'no raw URI / method');
+    assertTrue(!preg_match('/header\(\s*.Location/', $api), 'no raw Location header');
+    assertTrue(strpos($api, 'wp_safe_redirect(') !== false, 'redirects go through wp_safe_redirect()');
+    foreach (glob($dir . '*.php') as $f) {
+        $src = (string) file_get_contents($f);
+        assertTrue(strpos($src, 'sys_get_temp_dir') === false && strpos($src, 'tempnam(') === false, basename($f) . ': no PHP-level temp dir');
+        // One sanctioned site: FluxFilesPlugin::emitRaw(), which sends a final document
+        // (UI page, module page, JSON) after its Content-Type; no stream handles instead.
+        $allowed = basename($f) === 'FluxFilesPlugin.php' ? 1 : 0;
+        assertTrue(preg_match_all('/^\s*(echo|print)\s+\$/m', $src) <= $allowed, basename($f) . ': no echo of a bare variable outside emitRaw()');
+    }
+    $admin = (string) file_get_contents($dir . 'FluxFilesAdmin.php');
+    assertTrue(strpos($admin, 'request_multiple') === false && strpos($admin, "'sslverify' => false") === false, 'the nginx self-probe is wp_remote_get with the loopback TLS filter only');
+    assertTrue(strpos($admin, "apply_filters('https_local_ssl_verify', false)") !== false, 'TLS verification follows https_local_ssl_verify');
+    // The route is whatever WP dispatches; with no query var there is no fallback to $_GET / the URI.
+    $keep = [$_GET, $_SERVER['REQUEST_URI'] ?? null, $GLOBALS['wp'] ?? null];
+    try {
+        $_GET['rest_route'] = '/fluxfiles/v1/api/fm/list';
+        $_SERVER['REQUEST_URI'] = '/wp-json/fluxfiles/v1/api/fm/list';
+        $GLOBALS['wp'] = (object) ['query_vars' => []];
+        assertEqual('', FluxFilesApi::restRoute(), 'no query var -> not a REST dispatch');
+        $GLOBALS['wp']->query_vars['rest_route'] = 'fluxfiles/v1/x';
+        assertEqual('/fluxfiles/v1/x', FluxFilesApi::restRoute());
+    } finally {
+        $_GET = $keep[0];
+        if ($keep[1] === null) { unset($_SERVER['REQUEST_URI']); } else { $_SERVER['REQUEST_URI'] = $keep[1]; }
+        if ($keep[2] === null) { unset($GLOBALS['wp']); } else { $GLOBALS['wp'] = $keep[2]; }
+    }
+});
+
+test('claims() takes the Bearer from the request object first, then the server variable', function () {
+    $keep = $_SERVER['HTTP_AUTHORIZATION'];
+    $req = new class extends WP_REST_Request {
+        public function get_header($name) { return 'Bearer ' . FluxFilesPlugin::generateToken(8123, ['perms' => ['read']]); }
+    };
+    try {
+        $_SERVER['HTTP_AUTHORIZATION'] = '';
+        $api = new FluxFilesApi();
+        $m = new ReflectionMethod(FluxFilesApi::class, 'claims');
+        $claims = $m->invoke($api, $req);
+        assertEqual('8123', (string) $claims->userId, 'identity comes from the request header');
+        assertEqual($req, (new ReflectionProperty(FluxFilesApi::class, 'lastRequest'))->getValue($api), 'the request is remembered for the refusal audit');
+    } finally {
+        $_SERVER['HTTP_AUTHORIZATION'] = $keep;
+    }
+});
+
+test('the plugin hands core the WordPress temp dir, and boot checks run before vendor/autoload.php', function () {
+    $plugin = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesPlugin.php');
+    assertTrue(strpos($plugin, 'TempDir::useHost(static fn (): string => untrailingslashit(get_temp_dir()))') !== false, 'TempDir::useHost(get_temp_dir())');
+    $boot = (string) file_get_contents(__DIR__ . '/../fluxfiles.php');
+    $req = strpos($boot, "require_once \$fluxfiles_autoloader;");
+    foreach (['PHP_INT_SIZE !== 8', "extension_loaded", "'fileinfo'", 'FLUXFILES_MIN_PHP'] as $needle) {
+        $at = strpos($boot, $needle);
+        assertTrue($at !== false && $at < $req, "{$needle} is checked before the autoloader is required");
+    }
+});
+
+test('public share/intake routes are registered only when their module is installed, each with the literal __return_true', function () {
+    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    $share = strpos($src, "ModuleRegistry::installed('share')");
+    $intake = strpos($src, "ModuleRegistry::installed('intake')");
+    $media = strpos($src, "'/stream'");
+    assertTrue($share !== false && $intake !== false && $share < $intake && $intake < $media, 'both gates exist, before the media routes');
+    $shareBlock = substr($src, $share, $intake - $share);
+    $intakeBlock = substr($src, $intake, $media - $intake);
+    assertEqual(4, substr_count($shareBlock, "'permission_callback' => '__return_true'"), 'share: 4 public routes inside its gate');
+    assertEqual(3, substr_count($intakeBlock, "'permission_callback' => '__return_true'"), 'intake: 3 public routes inside its gate');
+    assertTrue(strpos($shareBlock, '/intake/') === false && strpos($intakeBlock, '/share/') === false, 'each gate holds only its own routes');
 });
 
 test('extension API: a fake module via fluxfiles_module_paths + a fake licence via fluxfiles_license -> the paid route works', function () {

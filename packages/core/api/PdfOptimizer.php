@@ -12,7 +12,7 @@ namespace FluxFiles;
  * unavailable (501) rather than failing per file.
  *
  * Security: the only shell-out in the optimize path. Hardened by —
- *   - proc_open with an ARGUMENT ARRAY (no shell), so no flag/metachar injection;
+ *   - ExternalProcess runs an ARGUMENT ARRAY (no shell), so no flag/metachar injection;
  *   - a fixed flag set + a whitelisted `-dPDFSETTINGS` level (never user-controlled);
  *   - `-dSAFER` (Ghostscript's own sandbox: no arbitrary file/pipe access);
  *   - temp-file I/O under the system temp dir, cleaned up in finally;
@@ -47,19 +47,7 @@ final class PdfOptimizer
         if (self::$binary !== false) {
             return self::$binary;
         }
-        $found = null;
-        // Common absolute locations first (no shell), then `command -v` as a fallback.
-        foreach (['/usr/bin/gs', '/usr/local/bin/gs', '/opt/homebrew/bin/gs', '/bin/gs'] as $cand) {
-            if (@is_executable($cand)) {
-                $found = $cand;
-                break;
-            }
-        }
-        if ($found === null) {
-            // `command -v gs` carries no user input, so this is safe.
-            $cmd = @trim((string) @shell_exec('command -v gs 2>/dev/null'));
-            $found = ($cmd !== '' && @is_executable($cmd)) ? $cmd : null;
-        }
+        $found = ExternalProcess::find('gs');
         if ($found !== null) {
             $version = self::version($found);
             if ($version === null || version_compare($version, self::MIN_GS_VERSION, '<')) {
@@ -74,14 +62,8 @@ final class PdfOptimizer
     /** `gs --version` → "10.07.1", or null when it can't be read. */
     private static function version(string $gs): ?string
     {
-        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- argument-array proc_open (no shell) with ProcessEnv::minimal(): no environment or secrets reach the tool; there is no WordPress API for running a binary
-        $proc = @proc_open([$gs, '--version'], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, null, ProcessEnv::minimal());
-        if (!is_resource($proc)) {
-            return null;
-        }
-        $out = trim((string) stream_get_contents($pipes[1]));
-        fclose($pipes[1]);
-        proc_close($proc);
+        $res = ExternalProcess::run([$gs, '--version'], 10, ExternalProcess::CAPTURE_STDOUT);
+        $out = $res === null || $res['timed_out'] ? '' : trim($res['output']);
         return preg_match('/^\d+\.\d+(\.\d+)?$/', $out) ? $out : null;
     }
 
@@ -109,9 +91,8 @@ final class PdfOptimizer
         }
         $level = in_array($level, self::LEVELS, true) ? $level : self::LEVEL_DEFAULT;
 
-        $dir = sys_get_temp_dir();
-        $in  = tempnam($dir, 'ffpdf_in_');
-        $out = tempnam($dir, 'ffpdf_out_');
+        $in  = TempDir::file('ffpdf_in_');
+        $out = TempDir::file('ffpdf_out_');
         if ($in === false || $out === false) {
             if ($in !== false) { @unlink($in); }
             if ($out !== false) { @unlink($out); }
@@ -139,38 +120,8 @@ final class PdfOptimizer
                 $in,
             ];
 
-            $desc = [
-                0 => ['file', '/dev/null', 'r'],
-                1 => ['file', '/dev/null', 'w'],
-                2 => ['file', '/dev/null', 'w'],
-            ];
-            // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- argument-array proc_open (no shell) with ProcessEnv::minimal(): no environment or secrets reach the tool; there is no WordPress API for running a binary
-            $proc = @proc_open($args, $desc, $pipes, null, ProcessEnv::minimal());
-            if (!is_resource($proc)) {
-                return null;
-            }
-
-            $start = microtime(true);
-            $timedOut = false;
-            $exit = -1;
-            while (true) {
-                $status = proc_get_status($proc);
-                if (!$status['running']) {
-                    // Capture the exit code HERE: polling proc_get_status reaps the
-                    // child, so a later proc_close() would return -1, not the real code.
-                    $exit = (int) $status['exitcode'];
-                    break;
-                }
-                if (microtime(true) - $start > self::TIMEOUT_SEC) {
-                    proc_terminate($proc, 9);
-                    $timedOut = true;
-                    break;
-                }
-                usleep(50_000);
-            }
-            proc_close($proc);
-
-            if ($timedOut || $exit !== 0 || !is_file($out)) {
+            $res = ExternalProcess::run($args, self::TIMEOUT_SEC);
+            if ($res === null || $res['timed_out'] || $res['exit'] !== 0 || !is_file($out)) {
                 return null;
             }
             $result = (string) @file_get_contents($out);

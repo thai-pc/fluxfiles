@@ -169,7 +169,7 @@ final class UpdateClient
         if (!class_exists('ZipArchive')) {
             throw new ApiException('ext-zip is required to install updates', 500, 'zip_unavailable');
         }
-        $tmpZip = tempnam(sys_get_temp_dir(), 'ffupd_');
+        $tmpZip = TempDir::file('ffupd_');
         $parent = dirname($destDir);
         $nonce = bin2hex(random_bytes(8));
         $stage = $parent . '/.fluxfiles-update-' . $nonce;
