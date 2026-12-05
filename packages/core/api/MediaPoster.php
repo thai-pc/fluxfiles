@@ -14,7 +14,7 @@ namespace FluxFiles;
  *
  * Both tools are OPTIONAL — absent binary → null, never an error — and both run
  * on untrusted uploads, so:
- *   - proc_open with an argument ARRAY (no shell), fixed flags, our own temp paths;
+ *   - ExternalProcess runs an argument ARRAY (no shell), fixed flags, our own temp paths;
  *   - a hard timeout with SIGKILL;
  *   - Ghostscript with -dSAFER (no file/device access beyond its in/out);
  *   - ffmpeg with the demuxer FORCED from the extension and protocols restricted
@@ -61,7 +61,7 @@ final class MediaPoster
         if ($kind === null) {
             return null;
         }
-        $out = tempnam(sys_get_temp_dir(), 'ffposter_');
+        $out = TempDir::file('ffposter_');
         if ($out === false) {
             return null;
         }
@@ -103,28 +103,8 @@ final class MediaPoster
     /** @param list<string> $args */
     private static function exec(array $args): bool
     {
-        $desc = [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']];
-        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- argument-array proc_open (no shell) with ProcessEnv::minimal(): no environment or secrets reach the tool; there is no WordPress API for running a binary
-        $proc = @proc_open($args, $desc, $pipes, null, ProcessEnv::minimal());
-        if (!is_resource($proc)) {
-            return false;
-        }
-        $start = microtime(true);
-        $exit = -1;
-        while (true) {
-            $status = proc_get_status($proc);
-            if (!$status['running']) {
-                $exit = (int) $status['exitcode'];
-                break;
-            }
-            if (microtime(true) - $start > self::TIMEOUT_SEC) {
-                proc_terminate($proc, 9);
-                break;
-            }
-            usleep(50_000);
-        }
-        proc_close($proc);
-        return $exit === 0;
+        $res = ExternalProcess::run($args, self::TIMEOUT_SEC);
+        return $res !== null && !$res['timed_out'] && $res['exit'] === 0;
     }
 
     private static function binary(string $name): ?string
@@ -132,12 +112,6 @@ final class MediaPoster
         if (array_key_exists($name, self::$bins)) {
             return self::$bins[$name];
         }
-        foreach (["/usr/bin/{$name}", "/usr/local/bin/{$name}", "/opt/homebrew/bin/{$name}", "/bin/{$name}"] as $cand) {
-            if (@is_executable($cand)) {
-                return self::$bins[$name] = $cand;
-            }
-        }
-        $found = @trim((string) @shell_exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null'));
-        return self::$bins[$name] = ($found !== '' && @is_executable($found)) ? $found : null;
+        return self::$bins[$name] = ExternalProcess::find($name);
     }
 }

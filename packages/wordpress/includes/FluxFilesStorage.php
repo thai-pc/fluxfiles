@@ -13,8 +13,12 @@ defined('ABSPATH') || exit;
  * `fluxfiles_storage_base` filter, then the `fluxfiles_storage_base` site option.
  * The option stores a LOCATION TOKEN, never an absolute path, so a moved or
  * cloned site follows its own directories (like WordPress's relative upload_path):
- *   'content' => WP_CONTENT_DIR/fluxfiles   (installs that already had that folder)
+ *   'content' => WP_CONTENT_DIR/fluxfiles   (ONLY installs that already had that folder)
  *   'uploads' => <main-site uploads>/fluxfiles (fresh installs; managed hosts back it up)
+ * A fresh install never starts writing under wp-content: when uploads is not a local
+ * directory (a stream wrapper such as s3://) or has no usable API, nothing is decided or
+ * created (onFallback()) and the plugin registers no `local` disk at all (no token, UI
+ * or request can reach it) until FLUXFILES_STORAGE_DIR / the filter names a location.
  * The token is decided ONCE (activation, or the first request that needs it).
  * A pre-release build stored an absolute path; a real absolute path (`/...` or
  * `C:\...`) is still honoured as-is as source 'legacy', but uninstall never
@@ -94,7 +98,7 @@ final class FluxFilesStorage
 
     /**
      * True while the base is the uploads-shaped guess made without a usable
-     * uploads API (nothing is persisted then). Callers must not create
+     * local uploads directory (no uploads API, or a stream-wrapper basedir; nothing is persisted then). Callers must not create
      * directories there: the real location may differ once the API is back.
      */
     public static function onFallback(): bool
@@ -126,13 +130,11 @@ final class FluxFilesStorage
             self::saveOption('content');
             return (self::$decided = [self::contentBase(), 'option', 'content'])[0];
         }
-        // A stream-wrapper basedir (S3 Uploads, WP-Stateless: s3://bucket/...) is
-        // not a local directory the disk can live in.
+        // A stream-wrapper basedir (S3 Uploads, WP-Stateless: s3://bucket/...) is not a local
+        // directory the disk can live in, and a fresh install must never start writing under
+        // wp-content: uploadsInfo() reports it as unusable, nothing is persisted or created
+        // (onFallback()), and an admin notice points at FLUXFILES_STORAGE_DIR.
         $up = self::uploadsInfo();
-        if ($up !== null && strpos($up[0], '://') !== false) {
-            self::saveOption('content');
-            return (self::$decided = [self::contentBase(), 'option', 'content'])[0];
-        }
         // Persist only when the uploads API answered: a failed early load must not
         // pin a guess. Without it the token resolves to the uploads-shaped fallback
         // path, and onFallback() keeps callers from creating directories there; the
@@ -247,6 +249,9 @@ final class FluxFilesStorage
         }
         if (!is_array($u) || !empty($u['error']) || empty($u['basedir']) || empty($u['baseurl'])) {
             return null;
+        }
+        if (strpos((string) $u['basedir'], '://') !== false) {
+            return null; // a stream wrapper (S3 Uploads, WP-Stateless), not a local directory
         }
         return [self::normalize((string) $u['basedir']), (string) $u['baseurl']];
     }

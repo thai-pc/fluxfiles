@@ -92,7 +92,8 @@ header('X-Content-Type-Options: nosniff');
 
 // I18n — initialize before routing
 $envLocale = $_ENV['FLUXFILES_LOCALE'] ?? '';
-$i18n = new \FluxFiles\I18n(__DIR__ . '/../lang', $envLocale !== '' ? $envLocale : null);
+$queryLang = isset($_GET['lang']) && is_string($_GET['lang']) ? $_GET['lang'] : null; // string-only: ?lang[]= is ignored
+$i18n = new \FluxFiles\I18n(__DIR__ . '/../lang', $envLocale !== '' ? $envLocale : null, $queryLang);
 header('Content-Language: ' . $i18n->locale());
 
 // Parse URI early for lang routes (no auth required)
@@ -333,7 +334,7 @@ try {
         throw new ApiException('FLUXFILES_SECRET is not configured', 500);
     }
 
-    $token = JwtMiddleware::extractToken();
+    $token = JwtMiddleware::tokenFromHeader($_SERVER['HTTP_AUTHORIZATION'] ?? '');
     $claims = JwtMiddleware::handle($token, $secret);
 
     // Dependencies

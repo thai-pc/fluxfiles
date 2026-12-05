@@ -311,7 +311,7 @@ class FileManager
             return null;
         }
         $code = $needVirus ? 'virus_failed' : 'dlp_failed';
-        $tmp = tempnam(sys_get_temp_dir(), 'ffcpy');
+        $tmp = TempDir::file('ffcpy');
         if ($tmp === false) {
             throw new ApiException('Could not stage content for scanning', 500, $code);
         }
@@ -2932,7 +2932,7 @@ class FileManager
             $this->meta->trackParents($disk, $scopedDst);
         }
 
-        $tmpFile = tempnam(sys_get_temp_dir(), 'ffcrop_');
+        $tmpFile = TempDir::file('ffcrop_');
         file_put_contents($tmpFile, $result['data']);
 
         $variants = null;
@@ -3047,7 +3047,7 @@ class FileManager
         }
 
         // Regenerate variants for the new bytes (best-effort), like cropImage.
-        $tmpFile = tempnam(sys_get_temp_dir(), 'ffwm_');
+        $tmpFile = TempDir::file('ffwm_');
         $variants = null;
         try {
             file_put_contents($tmpFile, $result['data']);
@@ -3213,7 +3213,7 @@ class FileManager
         $this->meta->save($disk, $scoped, ['watermarked' => false]);
 
         // Regenerate variants from the restored original (best-effort).
-        $tmpFile = tempnam(sys_get_temp_dir(), 'ffwm_');
+        $tmpFile = TempDir::file('ffwm_');
         $variants = null;
         try {
             file_put_contents($tmpFile, $original);
@@ -3411,7 +3411,7 @@ class FileManager
         // catches — so this path is scanned like an upload. The content is already
         // capped at MAX_EDIT_BYTES, so staging it to a temp is bounded.
         if ($this->virusScanner !== null || $this->dlpScanner !== null) {
-            $editTmp = tempnam(sys_get_temp_dir(), 'ffedit');
+            $editTmp = TempDir::file('ffedit');
             if ($editTmp === false || @file_put_contents($editTmp, $content) === false) {
                 if (is_string($editTmp)) { @unlink($editTmp); }
                 // Same staging step feeds both scanners — attribute the failure code to
@@ -3991,7 +3991,7 @@ class FileManager
             throw new ApiException('File is too large to scan', 413, 'upload_too_large',
                 ['max' => (self::SCAN_MAX_BYTES / 1048576) . 'MB']);
         }
-        $tmp = tempnam(sys_get_temp_dir(), 'ffscan');
+        $tmp = TempDir::file('ffscan');
         if ($tmp === false) {
             throw new ApiException('Could not stage file for scanning', 500, 'virus_failed');
         }
@@ -4639,7 +4639,7 @@ class FileManager
         $maxBytes = ($this->claims->zipMaxMb > 0 ? $this->claims->zipMaxMb : self::ZIP_DEFAULT_MAX_MB) * 1024 * 1024;
 
         // ZipArchive needs a local path — copy the archive down (uniform across disks).
-        $tmp = tempnam(sys_get_temp_dir(), 'ffzip');
+        $tmp = TempDir::file('ffzip');
         $src = $fs->readStream($scoped);
         $dstH = fopen($tmp, 'wb');
         stream_copy_to_stream($src, $dstH);
@@ -4780,7 +4780,7 @@ class FileManager
                 }
                 // Spool to a local temp so we can both write to $fs and feed the
                 // metadata/variant pipeline a local path (uniform across disks).
-                $entryTmp = tempnam(sys_get_temp_dir(), 'ffex');
+                $entryTmp = TempDir::file('ffex');
                 $eh = fopen($entryTmp, 'wb');
                 // The bomb caps in pass 1 trust the size the archive DECLARES in its
                 // central directory. Enforce it on the bytes actually inflated, so a
@@ -5779,7 +5779,7 @@ class FileManager
         $existing = $this->existingSize($fs, $scopedPath);
         $this->assertWriteFits($disk, strlen($content), $existing);
         if ($this->virusScanner !== null || $this->dlpScanner !== null) {
-            $tmp = tempnam(sys_get_temp_dir(), 'ffwsf');
+            $tmp = TempDir::file('ffwsf');
             if ($tmp === false || @file_put_contents($tmp, $content) === false) {
                 if (is_string($tmp)) { @unlink($tmp); }
                 $code = $this->virusScanner !== null ? 'virus_failed' : 'dlp_failed';
@@ -5941,7 +5941,7 @@ class FileManager
         $this->assertFileLeaf($scopedPath);
 
         $fs = $this->disks->disk($disk);
-        $tmp = tempnam(sys_get_temp_dir(), 'ffwss');
+        $tmp = TempDir::file('ffwss');
         if ($tmp === false) {
             throw new ApiException('Could not stage content for scanning', 500, 'virus_failed');
         }

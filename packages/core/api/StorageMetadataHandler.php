@@ -1675,7 +1675,7 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
             $candidates[] = rtrim($env('FLUXFILES_LOCK_PATH'), '/');
         }
         $candidates[] = rtrim($env('FLUXFILES_STORAGE_PATH') !== '' ? $env('FLUXFILES_STORAGE_PATH') : __DIR__ . '/../storage', '/') . '/locks';
-        $candidates[] = rtrim(sys_get_temp_dir(), '/') . '/fluxfiles-locks';
+        $candidates[] = TempDir::path() . '/fluxfiles-locks';
         foreach ($candidates as $d) {
             // Re-check is_dir() after a failed mkdir(): concurrent workers race to
             // create it, and a loser must not fall through to a DIFFERENT directory
@@ -2183,7 +2183,7 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
             return;
         }
         $cfg = $this->diskManager->config($disk);
-        $marker = sys_get_temp_dir() . '/fluxfiles-index-warn-' . substr(sha1($disk . '|' . ($cfg['bucket'] ?? '') . '|' . ($cfg['root'] ?? '')), 0, 16);
+        $marker = TempDir::path() . '/fluxfiles-index-warn-' . substr(sha1($disk . '|' . ($cfg['bucket'] ?? '') . '|' . ($cfg['root'] ?? '')), 0, 16);
         $last = @filemtime($marker);
         if ($last !== false && time() - $last < 3600) {
             return;

@@ -1,0 +1,64 @@
+<?php
+
+/**
+ * The WordPress build swaps core classes for the files in packages/wordpress/core-overrides/
+ * (scripts/build-wordpress.sh). An override must keep the class's public API, or a core
+ * caller breaks only in the plugin. This compares public methods (name, parameters,
+ * return type) and constants against core's class, and checks the stub spawns nothing.
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../../vendor/autoload.php';
+
+$fail = 0;
+$check = static function (string $name, bool $ok) use (&$fail): void {
+    echo ($ok ? 'ok   ' : 'FAIL ') . $name . "\n";
+    $fail += $ok ? 0 : 1;
+};
+
+$dir = __DIR__ . '/../../../wordpress/core-overrides';
+
+/** Reflect a class file in a fresh PHP process (the override reuses core's class name). */
+$shape = static function (string $file): ?array {
+    $code = 'require ' . var_export($file, true) . ';'
+        . '$out = [];'
+        . '$f = static function (ReflectionClass $r) { $m = [];'
+        . ' foreach ($r->getMethods(ReflectionMethod::IS_PUBLIC) as $x) {'
+        . '  $p = []; foreach ($x->getParameters() as $a) { $p[] = ($a->getType() ?? "") . " $" . $a->getName() . ($a->isOptional() ? "?" : ""); }'
+        . '  $m[$x->getName()] = ($x->isStatic() ? "static " : "") . "(" . implode(", ", $p) . "): " . ($x->getReturnType() ?? ""); }'
+        . ' ksort($m); $c = $r->getConstants(); ksort($c); return ["methods" => $m, "consts" => $c]; };'
+        . '$cls = "FluxFiles\\\\" . basename(' . var_export($file, true) . ', ".php");'
+        . 'echo json_encode($f(new ReflectionClass($cls)));';
+    $proc = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($proc)) {
+        return null;
+    }
+    $out = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($proc);
+    $j = json_decode((string) $out, true);
+    return is_array($j) ? $j : null;
+};
+
+$overrides = glob($dir . '/*.php') ?: [];
+$check('there are overrides', $overrides !== []);
+foreach ($overrides as $file) {
+    $name = basename($file);
+    $core = __DIR__ . '/../../api/' . $name;
+    $check("$name: a core class exists", is_file($core));
+    $a = $shape($core);
+    $b = $shape($file);
+    $check("$name: both load", $a !== null && $b !== null);
+    if ($a !== null && $b !== null) {
+        $check("$name: same public methods", $a['methods'] === $b['methods']);
+        $check("$name: same constants", $a['consts'] === $b['consts']);
+    }
+}
+
+// The process stub never finds or starts anything.
+$stub = (string) file_get_contents($dir . '/ExternalProcess.php');
+$check('stub has no process function', preg_match('/\b(?:proc_open|shell_exec|popen|passthru|exec|system)\s*\(/', $stub) !== 1);
+
+exit($fail ? 1 : 0);

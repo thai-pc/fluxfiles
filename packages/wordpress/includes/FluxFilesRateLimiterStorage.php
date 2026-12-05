@@ -6,15 +6,17 @@ use FluxFiles\ApiException;
 use FluxFiles\RateLimiterStorageInterface;
 
 /**
- * Sliding-window rate limiter over `$wpdb` — the db-mode twin of core's
+ * Sliding-window rate limiter over `$wpdb` — the WordPress twin of core's
  * Db\RateLimiterDbStorage (same hits table shape, same semantics).
  *
  * Core's class needs a PDO connection and an unprefixed `rate_limits` table;
  * WordPress only hands out `$wpdb` and keeps every plugin table under
  * `$wpdb->prefix`, so this adapter implements the same RateLimiterStorageInterface
- * on `{prefix}fluxfiles_rate_limits`. In json mode the plugin uses
- * RateLimiterFactory::makeFile() instead — this class exists only so the limiter
- * lives in the database (not on disk) when fluxfiles_storage_backend = 'db'.
+ * on `{prefix}fluxfiles_rate_limits`. It is the plugin's only limiter, in both
+ * storage modes, and core's own limiters are routed here through
+ * RateLimiterFactory::useHost(): rate state never touches the filesystem
+ * (WordPress.org review). When the table cannot be used even after a self-heal,
+ * FluxFilesTransientRateLimiter (options table / object cache) takes over.
  */
 class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
 {
@@ -26,6 +28,12 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
     private ?RateLimiterStorageInterface $fallback;
     private static bool $healTried = false;
     private static int $lastLogged = 0;
+
+    /** The plugin's limiter: this table, degrading to transients. */
+    public static function make(int $readLimit, int $writeLimit, int $windowSeconds = 60): self
+    {
+        return new self($readLimit, $writeLimit, $windowSeconds, new FluxFilesTransientRateLimiter($readLimit, $writeLimit, $windowSeconds));
+    }
 
     /**
      * @param ?RateLimiterStorageInterface $fallback Used when the table can't be
@@ -46,7 +54,7 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
     public function check(string $identifier, string $actionType): void
     {
         $r = $this->attempt($identifier, $actionType);
-        if ($r === null && !self::$healTried && class_exists('FluxFilesDbSchema')) {
+        if ($r === null && !self::$healTried && class_exists('FluxFilesDbSchema') && get_transient('fluxfiles_db_retry') === false) {
             // The table is gone although the schema version says it exists
             // (dropped, restored from a partial backup): recreate it once and retry.
             self::$healTried = true;
@@ -63,7 +71,7 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
             }
             if (time() - self::$lastLogged >= 60) {
                 self::$lastLogged = time();
-                FluxFilesPlugin::debugLog('FluxFiles: DB rate limiter unavailable (' . $this->table . '), using the file limiter: ' . $this->wpdb->last_error);
+                FluxFilesPlugin::debugLog('FluxFiles: DB rate limiter unavailable (' . $this->table . '), using transients: ' . $this->wpdb->last_error);
             }
             $this->fallback->check($identifier, $actionType);
             return;
@@ -74,10 +82,12 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
             }
             throw new ApiException('Too many requests. Please try again later.', 429, 'rate_limited');
         }
-        // 1%-probabilistic global sweep, best-effort.
+        // 1%-probabilistic sweep of this bucket, best-effort. Scoped by bucket: buckets
+        // with a longer window (the daily notice cap) share the table and must not be
+        // swept by a 60 s limiter.
         if (random_int(1, 100) === 1) {
             $db = $this->wpdb;
-            $db->query($db->prepare('DELETE FROM %i WHERE ts < %d', $this->table, time() - $this->windowSeconds));
+            $db->query($db->prepare('DELETE FROM %i WHERE bucket = %s AND ts < %d', $this->table, $actionType, time() - $this->windowSeconds));
         }
     }
 
@@ -122,7 +132,8 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
         // commit. Inside a transaction InnoDB would turn it into a shared gap lock under
         // SERIALIZABLE and distinct-key first hits would deadlock.
         $rows = $db->get_results($db->prepare(
-            "SELECT id, ts FROM {$this->table} WHERE identifier = %s AND bucket = %s",
+            'SELECT id, ts FROM %i WHERE identifier = %s AND bucket = %s',
+            $this->table,
             $identifier,
             $actionType
         ), ARRAY_A);
@@ -143,15 +154,27 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
         $limited = false;
         $ok = true;
         if ($expired) {
-            // Expired rows go by primary key, never by range (no gap locks).
-            $ok = $db->query("DELETE FROM {$this->table} WHERE id IN (" . implode(',', $expired) . ')') !== false;
+            // Expired rows go by primary key, never by range (no gap locks), 50 per query
+            // through a fixed literal IN list (the last chunk is padded with its first id).
+            foreach (array_chunk($expired, 50) as $ids) {
+                $ids = array_pad($ids, 50, $ids[0]);
+                if ($db->query($db->prepare(
+                    'DELETE FROM %i WHERE id IN (%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d)',
+                    $this->table,
+                    ...$ids
+                )) === false) {
+                    $ok = false;
+                    break;
+                }
+            }
         }
         if ($ok) {
             if ($count >= $limit) {
                 $limited = true;
             } else {
                 $ok = $db->query($db->prepare(
-                    "INSERT INTO {$this->table} (identifier, bucket, ts) VALUES (%s, %s, %d)",
+                    'INSERT INTO %i (identifier, bucket, ts) VALUES (%s, %s, %d)',
+                    $this->table,
                     $identifier,
                     $actionType,
                     $now

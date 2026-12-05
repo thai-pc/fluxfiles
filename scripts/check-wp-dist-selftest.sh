@@ -44,6 +44,7 @@ plant curl-init        api/FileManager.php '<?php $c = curl_init("http://x");'
 plant curl-setopt      includes/FluxFilesPlugin.php '<?php curl_setopt($h, 1, 2);'
 plant curl-transport   api/CurlTransport.php '<?php'
 plant curl-fetcher     api/CurlUrlFetcher.php '<?php'
+plant file-limiter     api/RateLimiterFileStorage.php '<?php'
 plant socket           includes/FluxFilesPlugin.php '<?php fsockopen("x", 80);'
 plant script-cdn       templates/ui-index.php '<script src="https://cdn.example/x.js"></script>'
 plant script-protocol  templates/ui-index.php '<script src="//cdn.example/x.js"></script>'
@@ -73,6 +74,40 @@ plant php-literal-link   includes/FluxFilesPlugin.php "\$x = '<link rel=\"styles
 plant lang-ext-bad      lang/x.pot 'x'
 plant ui-literal-script templates/ui-index.php '<script>alert(1)</script>'
 plant ui-literal-style  templates/ui-index.php '<link rel="stylesheet" href="x.css">'
+
+plant proc-open         includes/FluxFilesPlugin.php '<?php $p = proc_open($c, [], $pipes);'
+plant shell-exec        api/FileManager.php '<?php $o = shell_exec("ls");'
+plant popen             includes/FluxFilesPlugin.php '<?php $h = popen("ls", "r");'
+plant exec-call         includes/FluxFilesPlugin.php '<?php exec("ls");'
+plant system-call       api/FileManager.php '<?php \system("ls");'
+plant backtick          includes/FluxFilesPlugin.php '<?php $o = `ls`;'
+plant external-process-real api/ExternalProcess.php '<?php $p = proc_open($a, [], $pipes);'
+plant pdo-connection    api/Db/Connection.php '<?php'
+plant pdo-dialect       api/Db/MysqlDialect.php '<?php'
+plant migration-runner  api/Db/MigrationRunner.php '<?php'
+plant env-bootstrap     api/EnvBootstrap.php '<?php'
+plant disk-config       api/DiskConfig.php '<?php'
+plant core-overrides    core-overrides/ExternalProcess.php '<?php'
+plant dist-config       vendor/maennchen/zipstream-php/phpdoc.dist.xml '<phpdoc/>'
+plant no-abspath-new    api/NewClass.php '<?php namespace FluxFiles; final class NewClass {}'
+
+# Strip the ABSPATH guard from a shipped core file (the build inserts it into every api/*.php).
+dir="$WORK/strip-api-guard"; mkdir -p "$dir"
+(cd "$dir" && unzip -q "$ZIP" && grep -v "^defined('ABSPATH') || exit;$" fluxfiles/api/Log.php > x && mv x fluxfiles/api/Log.php && zip -qr bad.zip fluxfiles)
+if php "$ROOT/scripts/check-wp-dist.php" "$dir/bad.zip" >/dev/null 2>&1; then
+    echo "FAIL strip-api-guard: the guard accepted a core file without the ABSPATH line"; fails=$((fails + 1))
+else
+    echo "ok   strip-api-guard rejected"
+fi
+
+# An executable bit on a shipped file.
+dir="$WORK/exec-bit"; mkdir -p "$dir"
+(cd "$dir" && unzip -q "$ZIP" && chmod 755 fluxfiles/api/Log.php && zip -qr bad.zip fluxfiles)
+if php "$ROOT/scripts/check-wp-dist.php" "$dir/bad.zip" >/dev/null 2>&1; then
+    echo "FAIL exec-bit: the guard accepted an executable file"; fails=$((fails + 1))
+else
+    echo "ok   exec-bit rejected"
+fi
 
 # Strip the ABSPATH guard line from the UI template: the page would become directly openable.
 dir="$WORK/strip-guard"; mkdir -p "$dir"

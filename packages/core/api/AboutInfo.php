@@ -33,7 +33,7 @@ final class AboutInfo
      *   bundled_with?: string|null
      * } $opts  env: defaults to $_ENV · disks: the configured disks (null = DiskConfig::load()) ·
      *          license: defaults to ModuleRegistry::license() · probe_tools: false skips all subprocesses ·
-     *          proc_available: null = detect (proc_open & co. present and not disabled), tests may force false ·
+     *          proc_available: null = detect (process functions present and not disabled), tests may force false ·
      *          bundled_with: label (e.g. "plugin 1.0.4") for an embedder that ships core inside itself;
      *          used instead of the FLUXFILES_CORE_VERSION hint when the core version is unknown
      * @return array<string,mixed>
@@ -256,9 +256,9 @@ final class AboutInfo
         if (!$probe) {
             return $tools;
         }
-        if (!($procAvailable ?? self::procAvailable())) {
+        if (!($procAvailable ?? ExternalProcess::supported())) {
             // A function in disable_functions throws an Error on PHP 8 (@ does not help).
-            $tools['probe_skipped'] = 'proc_open disabled';
+            $tools['probe_skipped'] = 'process execution unavailable';
             return $tools;
         }
         if (($bin = self::locate('ffmpeg')) !== null) {
@@ -285,17 +285,6 @@ final class AboutInfo
         return $tools;
     }
 
-    /** True when every process function the probes need exists and is not disabled. */
-    private static function procAvailable(): bool
-    {
-        foreach (['proc_open', 'proc_get_status', 'proc_terminate', 'proc_close'] as $fn) {
-            if (!function_exists($fn)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /** Version strings end up in a UI/clipboard: allow only a conservative charset. */
     private static function clean(string $v): ?string
     {
@@ -304,17 +293,7 @@ final class AboutInfo
 
     private static function locate(string $name): ?string
     {
-        foreach (["/usr/bin/{$name}", "/usr/local/bin/{$name}", "/opt/homebrew/bin/{$name}", "/bin/{$name}"] as $cand) {
-            if (@is_executable($cand)) {
-                return $cand;
-            }
-        }
-        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $dir) {
-            if ($dir !== '' && @is_executable($dir . '/' . $name)) {
-                return $dir . '/' . $name;
-            }
-        }
-        return null;
+        return ExternalProcess::find($name);
     }
 
     /**
@@ -334,31 +313,7 @@ final class AboutInfo
     /** @param list<string> $cmd */
     private static function runUnsafe(array $cmd): ?string
     {
-        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- argument-array proc_open (no shell) with ProcessEnv::minimal(): no environment or secrets reach the tool; there is no WordPress API for running a binary
-        $proc = @proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, null, ProcessEnv::minimal());
-        if (!is_resource($proc)) {
-            return null;
-        }
-        stream_set_blocking($pipes[1], false);
-        $out = '';
-        $deadline = microtime(true) + self::PROBE_TIMEOUT;
-        while (microtime(true) < $deadline) {
-            $chunk = fread($pipes[1], 8192);
-            if ($chunk !== false && $chunk !== '') {
-                $out .= $chunk;
-            }
-            $st = proc_get_status($proc);
-            if (!$st['running']) {
-                $out .= (string) stream_get_contents($pipes[1]);
-                fclose($pipes[1]);
-                proc_close($proc);
-                return $st['exitcode'] === 0 ? $out : null;
-            }
-            usleep(20000);
-        }
-        proc_terminate($proc, 9);
-        fclose($pipes[1]);
-        proc_close($proc);
-        return null;
+        $res = ExternalProcess::run($cmd, self::PROBE_TIMEOUT, ExternalProcess::CAPTURE_MERGED);
+        return $res !== null && !$res['timed_out'] && $res['exit'] === 0 ? $res['output'] : null;
     }
 }

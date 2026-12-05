@@ -64,10 +64,14 @@ class JwtMiddleware
         }
     }
 
-    public static function extractToken(): string
+    /**
+     * The bearer token inside an Authorization header value. The caller reads the
+     * header (api/index.php for standalone): this class never touches superglobals.
+     *
+     * @param mixed $header
+     */
+    public static function tokenFromHeader($header): string
     {
-        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Bearer JWT, authenticated by its HMAC signature and never output; core is a WordPress-independent library (no wp_unslash)
-        $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
         if (!is_string($header)) {
             $header = '';
         }

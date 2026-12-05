@@ -456,7 +456,7 @@ class ImageOptimizer
      */
     public function writePosterThumb(Filesystem $fs, string $filePath, string $rasterBytes): ?array
     {
-        $tmp = tempnam(sys_get_temp_dir(), 'ffpt_');
+        $tmp = TempDir::file('ffpt_');
         if ($tmp === false) {
             return null;
         }

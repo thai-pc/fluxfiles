@@ -85,12 +85,22 @@ cp -r "$CORE_DIR/lang"   "$PLUGIN_DIR/lang"
 
 # Core files the plugin never runs. The standalone entry point and the code behind
 # it (helpers.php is only required by index.php; licence/update client + key refresh (the free plugin makes no licence calls), SSO, demo mode, tus) are left out rather than guarded
-# with ABSPATH checks. api/Db/ stays: FluxFilesDbMetadataHandler and FluxFilesCli use it.
+# with ABSPATH checks. Of api/Db/ only what FluxFilesDbMetadataHandler and FluxFilesCli use
+# stays (JsonToDbMigrator, MetadataRowLogic, MigrationImportInterface); see below.
 # The share/intake pages are redirect stubs in core and are served by the paid modules.
 for f in index helpers LicenseManager LicenseKeyFile LicenseRefresh UpdateClient OidcDiscovery SsoStateToken SsoBootToken DemoMode TusServer; do
     rm -f "$PLUGIN_DIR/api/$f.php"
 done
 rm -f "$PLUGIN_DIR/public/share.html" "$PLUGIN_DIR/public/intake.html"
+# The standalone env/disk loaders (Dotenv, a require of an env-named path): the plugin builds
+# its disks from its own settings (FluxFilesPlugin::diskConfigs()) and sets $_ENV itself.
+rm -f "$PLUGIN_DIR/api/EnvBootstrap.php" "$PLUGIN_DIR/api/DiskConfig.php"
+# The PDO side of the DB backend (new PDO, schema migrations, export/import, S3 repair,
+# the PDO rate limiter): the plugin keeps its own state in $wpdb tables (FluxFilesDbMetadataHandler,
+# FluxFilesRateLimiterStorage) and only uses the migrator + row logic from api/Db/.
+for f in Connection DbMetadataHandler Dialect MysqlDialect PgsqlDialect SqliteDialect MigrationRunner MetadataExporter MetadataImporter S3MetadataRepairer RateLimiterDbStorage; do
+    rm -f "$PLUGIN_DIR/api/Db/$f.php"
+done
 # The raw SMTP client: on WordPress, notice mail goes through wp_mail (the site's SMTP
 # plugin); MailTransportFactory turns `smtp` off with a reason when the class is absent.
 rm -f "$PLUGIN_DIR/api/Mail/SmtpTransport.php"
@@ -98,6 +108,44 @@ rm -f "$PLUGIN_DIR/api/Mail/SmtpTransport.php"
 # (includes/FluxFilesHttpTransport.php, includes/FluxFilesUrlFetcher.php); core's defaults go
 # through HttpTransports, which tolerates these classes being absent.
 rm -f "$PLUGIN_DIR/api/CurlTransport.php" "$PLUGIN_DIR/api/CurlUrlFetcher.php"
+# The JSON-file rate limiter: the plugin keeps rate state in {prefix}fluxfiles_rate_limits
+# (FluxFilesRateLimiterStorage) and hands core that limiter via RateLimiterFactory::useHost(),
+# so nothing in the plugin writes counters under the storage directory.
+rm -f "$PLUGIN_DIR/api/RateLimiterFileStorage.php"
+
+# Host-specific replacements for core classes: the plugin starts no external program
+# (ExternalProcess finds and runs nothing, so Ghostscript/ffmpeg features degrade as when the
+# tools are missing) and sanitizes request variables with WordPress's own functions
+# (RequestInput). Same class names and public API; copied over the core files.
+for f in "$PLUGIN_DIR"/core-overrides/*.php; do
+    [ -f "$PLUGIN_DIR/api/$(basename "$f")" ] || { echo "ERROR: core override $(basename "$f") has no core class to replace" >&2; exit 1; }
+    cp "$f" "$PLUGIN_DIR/api/$(basename "$f")"
+done
+rm -rf "$PLUGIN_DIR/core-overrides"
+
+# Every shipped core file must refuse to run outside WordPress: insert the ABSPATH guard right
+# after the namespace declaration (after declare()/the opening tag when there is none).
+python3 - "$PLUGIN_DIR/api" <<'PY'
+import os, re, sys
+guard = "defined('ABSPATH') || exit;"
+for dirpath, _, names in os.walk(sys.argv[1]):
+    for name in names:
+        if not name.endswith('.php'):
+            continue
+        path = os.path.join(dirpath, name)
+        src = open(path, 'rb').read().decode('utf-8')
+        if guard in src:
+            continue
+        if re.search(r'^namespace\s+[^;{]*\{', src, re.M):
+            sys.exit(path + ': braced namespace: the ABSPATH insertion does not handle it')
+        m = re.search(r'^namespace\s+[^;{]+;[ \t]*\n', src, re.M) \
+            or re.search(r'^declare\s*\([^)]*\)\s*;[ \t]*\n', src, re.M) \
+            or re.match(r'<\?php[ \t]*\n', src)
+        if m is None:
+            sys.exit(path + ': no namespace/declare/opening tag to anchor the ABSPATH guard')
+        src = src[:m.end()] + guard + "\n" + src[m.end():]
+        open(path, 'wb').write(src.encode('utf-8'))
+PY
 
 # The UI page is read from disk by the REST route and served through it with a CSP +
 # frame protection; it must never be openable directly under wp-content/plugins/. No
@@ -273,7 +321,7 @@ find "$PLUGIN_DIR/vendor" \( -name "docs" -o -name "doc" -o -name "examples" -o 
 # Markdown is documentation, except the licence/notice files, which must ship.
 find "$PLUGIN_DIR/vendor" -type f -iname "*.md" ! -iname "LICENSE*" ! -iname "NOTICE*" -delete 2>/dev/null || true
 find "$PLUGIN_DIR/api" -type f -iname "*.md" -delete 2>/dev/null || true
-find "$PLUGIN_DIR/vendor" -type f \( -name ".git*" -o -name "phpunit*" -o -name ".editorconfig" -o -name ".php-cs-fixer*" -o -name "phpcs.xml*" -o -name "psalm*.xml*" -o -name "phpstan*" \) -delete 2>/dev/null || true
+find "$PLUGIN_DIR/vendor" -type f \( -name ".git*" -o -name "phpunit*" -o -name "phpdoc*" -o -name "*.dist" -o -name "*.dist.xml" -o -name ".editorconfig" -o -name ".php-cs-fixer*" -o -name "phpcs.xml*" -o -name "psalm*.xml*" -o -name "phpstan*" \) -delete 2>/dev/null || true
 # WordPress.org rejects executables/archives and hidden files anywhere in the plugin
 # (application_detected, hidden_files). Library helper scripts and bin/ launchers are never
 # run by the plugin. paragonie/random_compat v9.99.x is an empty polyfill stub for PHP < 7
@@ -301,6 +349,10 @@ find "$PLUGIN_DIR/vendor" -type f \
        "${NAME_ARGS[@]}" \) -delete
 # Any leftover dot-file or dot-directory (.travis.yml, .gitkeep, .github, ...).
 find "$PLUGIN_DIR" -mindepth 1 -name ".*" -prune -exec rm -rf {} + 2>/dev/null || true
+
+# WordPress.org rejects executable files: files 0644, directories 0755 (the zip carries the modes).
+find "$PLUGIN_DIR" -type f -exec chmod 644 {} +
+find "$PLUGIN_DIR" -type d -exec chmod 755 {} +
 
 echo "==> Creating ZIP archive..."
 cd "$BUILD_DIR"

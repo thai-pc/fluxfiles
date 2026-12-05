@@ -172,7 +172,7 @@ class ExistingFileIndexer
             return 0;
         }
 
-        $tmpFile = tempnam(sys_get_temp_dir(), 'ffindex_');
+        $tmpFile = TempDir::file('ffindex_');
         if ($tmpFile === false) {
             fclose($stream);
             return 0;

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace FluxFiles;
 
 /**
- * Validated reads of request-controlled server variables.
+ * Validated reads of request-controlled server variables (REMOTE_ADDR, User-Agent).
  *
  * Core is WordPress-independent, so this validates with plain PHP: type-check,
  * then a format check (IP) or a control-character strip + length cap (UA).
@@ -47,12 +47,5 @@ final class RequestInput
         $value = (string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $value);
         $value = trim($value);
         return function_exists('mb_strcut') ? mb_strcut($value, 0, self::USER_AGENT_MAX, 'UTF-8') : substr($value, 0, self::USER_AGENT_MAX);
-    }
-
-    /** A scalar-string query value, or null when absent or an array. */
-    public static function queryString(string $key): ?string
-    {
-        $v = $_GET[$key] ?? null; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- read-only display option (e.g. ?lang); string-only here, callers allow-list the value
-        return is_string($v) ? $v : null;
     }
 }

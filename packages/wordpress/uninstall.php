@@ -50,6 +50,8 @@ require_once __DIR__ . '/includes/FluxFilesStorage.php';
         'fluxfiles_sftp_private_key', 'fluxfiles_sftp_private_key_passphrase', 'fluxfiles_sftp_root',
         'fluxfiles_sftp_host_fingerprint', 'fluxfiles_sftp_require_host_key', 'fluxfiles_sftp_strict_algorithms',
         'fluxfiles_ai_provider', 'fluxfiles_ai_api_key', 'fluxfiles_ai_model', 'fluxfiles_ai_base_url', 'fluxfiles_ai_auto_tag',
+        'fluxfiles_db_error',
+        'fluxfiles_db_installing',
     ];
 
     // Options tied to the stored data: removed only with the opt-in, otherwise a

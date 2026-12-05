@@ -29,6 +29,19 @@ class FluxFilesPlugin
         // AboutInfo) through this; the free plugin answers NoLicense unless an add-on
         // supplies one via the `fluxfiles_license` filter.
         \FluxFiles\ModuleRegistry::setLicenseResolver([self::class, 'license']);
+        // Every limiter core builds on its own (share/intake public routes, notice caps)
+        // uses the plugin's table too: rate state never lands in the storage directory.
+        if (method_exists(\FluxFiles\RateLimiterFactory::class, 'useHost')) {   // core >= 1.8.4
+            \FluxFiles\RateLimiterFactory::useHost(static function (int $read, int $write, int $window): \FluxFiles\RateLimiterStorageInterface {
+                FluxFilesDbSchema::maybeUpgrade();
+                return FluxFilesRateLimiterStorage::make($read, $write, $window);
+            });
+        }
+        // Core's scratch files (archive extraction, image work, scans) go to WordPress's own
+        // temp directory, never a path the plugin resolves itself.
+        if (class_exists(\FluxFiles\TempDir::class)) {
+            \FluxFiles\TempDir::useHost(static fn (): string => untrailingslashit(get_temp_dir()));
+        }
         // Add-ons boot here: after every plugin file is loaded, before anything else.
         add_action('plugins_loaded', [self::class, 'loaded'], 1);
         // Core's warnings (Log::warn) go to the same WP_DEBUG-gated log as the plugin's own.
@@ -253,6 +266,34 @@ class FluxFilesPlugin
         $base = FluxFilesStorage::base();
         $site = self::multisiteSegment();
         return $site === '' ? $base : $base . '/' . $site;
+    }
+
+    /**
+     * Remove the counters the JSON-file rate limiter kept in the storage root up to
+     * plugin 1.3.7 (`rate_limit.json`, `rate_limit.d/<shard>.json`). The limiter now
+     * lives in the database; this runs once, on the schema upgrade. Only those exact
+     * names are touched.
+     */
+    public static function removeLegacyRateLimitFiles(): void
+    {
+        $root = self::storagePath();
+        if ($root === '' || !is_dir($root)) {
+            return;
+        }
+        if (is_file($root . '/rate_limit.json')) {
+            wp_delete_file($root . '/rate_limit.json');
+        }
+        $shards = $root . '/rate_limit.d';
+        if (is_dir($shards) && !is_link($shards)) {
+            foreach ((array) glob($shards . '/*') as $f) {
+                if (is_string($f) && is_file($f) && !is_link($f)) {
+                    wp_delete_file($f);
+                }
+            }
+            if (count((array) scandir($shards)) === 2) {
+                rmdir($shards); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- removes the plugin's own now-empty legacy directory; WP_Filesystem may need credentials outside wp-admin
+            }
+        }
     }
 
     /**
@@ -573,7 +614,7 @@ HTACCESS;
             header('Cache-Control: private, no-store');
             header('Referrer-Policy: no-referrer');
             header('X-Content-Type-Options: nosniff');
-            echo wp_json_encode($body);
+            self::emitRaw((string) wp_json_encode($body));
             return;
         }
 
@@ -590,8 +631,20 @@ HTACCESS;
                 header($h);
             }
         }
-        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a complete static HTML page from the module; the only dynamic value (the API base) is attribute-escaped by PublicRoutes::injectApiBase().
-        echo $html;
+        // A complete static HTML page from the module; the only dynamic value (the API
+        // base) is attribute-escaped by PublicRoutes::injectApiBase().
+        self::emitRaw($html);
+    }
+
+    /**
+     * Write a complete, already-final response body (a bundled UI page/asset or a module's
+     * static page) to the output stream. Callers have sent the real Content-Type and
+     * nosniff first; HTML-escaping would corrupt the document.
+     */
+    public static function emitRaw(string $body): void
+    {
+        // Plain output, no stream handles (the WordPress.org scanner flags those).
+        echo $body; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a complete, final document (bundled UI page/asset, a module's static page, or JSON) sent after its real Content-Type and nosniff; escaping would corrupt it
     }
 
     /**
@@ -716,8 +769,13 @@ HTACCESS;
         $storagePath = self::storagePath();
         $localUrl = FluxFilesStorage::url($storagePath . '/uploads');
 
-        $disks = [
-            'local' => [
+        $disks = [];
+        // No local disk at all while the storage base is the unusable-uploads fallback
+        // (stream-wrapper uploads such as S3 Uploads / WP-Stateless): it would create
+        // directories there without the storage protection files. A request for `local`
+        // then fails with core's disk-not-configured error.
+        if (!FluxFilesStorage::onFallback()) {
+            $disks['local'] = [
                 'driver' => 'local',
                 'root'   => $storagePath . '/uploads',
                 // '' = the base is outside uploads/ and wp-content/ (custom
@@ -731,8 +789,8 @@ HTACCESS;
                 // the signed `/api/fm/stream` route instead. Off by default (the WP
                 // content dir is normally web-served).
                 'private' => (bool) get_option('fluxfiles_local_private', false) || $localUrl === '',
-            ],
-        ];
+            ];
+        }
 
         // S3
         $s3Bucket = get_option('fluxfiles_s3_bucket', '');
@@ -810,7 +868,7 @@ HTACCESS;
         }
 
         $defaultPerms  = get_option('fluxfiles_default_perms', ['read', 'write', 'delete']);
-        $defaultDisks  = get_option('fluxfiles_disks', ['local']);
+        $defaultDisks  = self::withoutUnusableLocal((array) get_option('fluxfiles_disks', ['local']));
         $maxUpload     = (int) get_option('fluxfiles_max_upload', 10);
         $maxStorage    = (int) get_option('fluxfiles_max_storage', 0);
         $maxFiles      = (int) get_option('fluxfiles_max_files', 0);
@@ -829,7 +887,7 @@ HTACCESS;
             'exp'         => $now + ($overrides['ttl'] ?? $ttl),
             'jti'         => bin2hex(random_bytes(12)),
             'perms'       => $overrides['perms'] ?? ($roleDefaults['perms'] ?? $defaultPerms),
-            'disks'       => $overrides['disks'] ?? $defaultDisks,
+            'disks'       => isset($overrides['disks']) ? self::withoutUnusableLocal((array) $overrides['disks']) : $defaultDisks,
             'prefix'      => $overrides['prefix'] ?? '',
             'max_upload'  => $overrides['max_upload'] ?? $maxUpload,
             'allowed_ext' => $overrides['allowed_ext'] ?? null,
@@ -1435,7 +1493,7 @@ HTACCESS;
         }
 
         $defaultPerms = get_option('fluxfiles_default_perms', ['read', 'write', 'delete']);
-        $defaultDisks = get_option('fluxfiles_disks', ['local']);
+        $defaultDisks = self::withoutUnusableLocal((array) get_option('fluxfiles_disks', ['local']));
         $maxUpload    = (int) get_option('fluxfiles_max_upload', 10);
         $maxStorage   = (int) get_option('fluxfiles_max_storage', 0);
         $ttl          = (int) get_option('fluxfiles_ttl', 3600);
@@ -1449,7 +1507,7 @@ HTACCESS;
             $encryptedDisks[$name] = \FluxFiles\CredentialEncryptor::encrypt($config, $secret);
         }
 
-        $serverDisks = $overrides['disks'] ?? $defaultDisks;
+        $serverDisks = self::withoutUnusableLocal((array) ($overrides['disks'] ?? $defaultDisks));
         $allDisks = array_merge($serverDisks, array_keys($byobDisks));
 
         // Role preset — see the identical early-resolution note in generateToken() above.
@@ -1578,7 +1636,23 @@ HTACCESS;
             array_map('strval', (array) get_option('fluxfiles_disks', ['local'])),
             static function ($d) { return in_array($d, self::DISKS, true); }
         ));
-        return $disks ?: ['local'];
+        $disks = self::withoutUnusableLocal($disks);
+        return $disks ?: (FluxFilesStorage::onFallback() ? [] : ['local']);
+    }
+
+    /**
+     * Drop `local` from a disk list while local storage is switched off (the uploads
+     * location is a stream wrapper or unavailable, FluxFilesStorage::onFallback()).
+     *
+     * @param array<int|string, mixed> $disks
+     * @return array<int, mixed>
+     */
+    public static function withoutUnusableLocal(array $disks): array
+    {
+        if (!FluxFilesStorage::onFallback()) {
+            return array_values($disks);
+        }
+        return array_values(array_filter($disks, static function ($d) { return $d !== 'local'; }));
     }
 
     /**

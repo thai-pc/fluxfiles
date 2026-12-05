@@ -36,10 +36,9 @@ $check('ua control chars stripped', RequestInput::cleanUserAgent("Mozilla\r\n\x0
 $check('ua array dropped', RequestInput::cleanUserAgent(['x']) === '');
 $check('ua capped', strlen(RequestInput::cleanUserAgent(str_repeat('a', 5000))) === 512);
 
-$_GET['lang'] = ['vi'];
-$check('array ?lang falls back to en', (new I18n(__DIR__ . '/../../lang'))->locale() === 'en');
-$_GET['lang'] = 'vi';
-$check('string ?lang honoured', (new I18n(__DIR__ . '/../../lang'))->locale() === 'vi');
-unset($_GET['lang']);
+$check('no ?lang falls back to en', (new I18n(__DIR__ . '/../../lang'))->locale() === 'en');
+$check('unsupported ?lang falls back to en', (new I18n(__DIR__ . '/../../lang', null, 'xx'))->locale() === 'en');
+$check('string ?lang honoured', (new I18n(__DIR__ . '/../../lang', null, 'vi'))->locale() === 'vi');
+$check('forced locale wins over ?lang', (new I18n(__DIR__ . '/../../lang', 'de', 'vi'))->locale() === 'de');
 
 exit($fail ? 1 : 0);

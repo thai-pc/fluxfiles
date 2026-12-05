@@ -57,6 +57,9 @@ $multi = !empty($FXT['multisite']);
 function get_option($k, $d = false) { return $GLOBALS['OPT'][$GLOBALS['CUR']][$k] ?? $d; }
 function update_option($k, $v) { $GLOBALS['OPT'][$GLOBALS['CUR']][$k] = $v; return true; }
 function delete_option($k) { $GLOBALS['LOG']['delete_option'][$GLOBALS['CUR']][] = $k; unset($GLOBALS['OPT'][$GLOBALS['CUR']][$k]); return true; }
+function get_transient($k) { return $GLOBALS['TRANSIENTS'][$GLOBALS['CUR']][$k] ?? false; }
+function set_transient($k, $v, $ttl = 0) { $GLOBALS['TRANSIENTS'][$GLOBALS['CUR']][$k] = $v; return true; }
+function delete_transient($k) { unset($GLOBALS['TRANSIENTS'][$GLOBALS['CUR']][$k]); return true; }
 function get_site_option($k, $d = false) { return $GLOBALS['SOPT'][$k] ?? $d; }
 function update_site_option($k, $v) { $GLOBALS['SOPT'][$k] = $v; return true; }
 function delete_site_option($k) { $GLOBALS['LOG']['delete_site_option'][] = $k; unset($GLOBALS['SOPT'][$k]); return true; }
@@ -104,6 +107,11 @@ class FxWpdb {
     public function esc_like($s) { return addcslashes($s, '_%\\'); }
     public function prepare($q, ...$a) { return vsprintf(str_replace(['%s', '%i'], ["'%s'", '`%s`'], $q), $a); }
     public function query($q) { $GLOBALS['LOG']['queries'][] = ['blog' => $GLOBALS['CUR'], 'sql' => $q]; return 1; }
+    public $charset = 'utf8mb4';
+    public $last_error = '';
+    public function suppress_errors($on = true) { return false; }
+    /** FluxFilesDbSchema::install() checks each table afterwards: every one "exists". */
+    public function get_var($q) { return preg_match("/^SHOW TABLES LIKE '(.*)'$/", $q, $m) ? stripslashes($m[1]) : null; }
 }
 $wpdb = new FxWpdb();
 function fx_out($v) { echo "\n@@" . json_encode($v) . "@@\n"; }
@@ -572,8 +580,31 @@ test('a non-token, non-absolute stored value is junk: decided again', function (
     rrm($t);
 });
 
-test('a stream-wrapper uploads basedir (s3://...) selects the content location', function () use ($probe) {
+test('a stream-wrapper uploads basedir (s3://...) on a fresh install never selects wp-content: nothing is persisted or created', function () use ($probe) {
     $t = tmpTree();
+    $r = scenario(['content' => $t . '/wp-content', 'stream_uploads' => true], $probe);
+    assertTrue(strpos($r['path'], '/wp-content/fluxfiles') === false, 'not the content location: ' . json_encode($r));
+    assertTrue(($r['opt'] ?? '') === '' || $r['opt'] === false || $r['opt'] === null, 'no token persisted: ' . json_encode($r));
+    assertTrue(!is_dir($t . '/wp-content/fluxfiles'), 'no folder created');
+    rrm($t);
+});
+
+test('stream-wrapper uploads: no local disk is registered, minted or created (B1)', function () {
+    $t = tmpTree();
+    $r = scenario(['content' => $t . '/wp-content', 'stream_uploads' => true],
+        '$fb = FluxFilesStorage::onFallback(); $cfg = FluxFilesPlugin::diskConfigs(); $err = ""; try { (new \\FluxFiles\\DiskManager($cfg))->disk("local")->listContents("", false); } catch (\\Throwable $e) { $err = get_class($e); }'
+        . ' fx_out(["fb" => $fb, "keys" => array_keys($cfg), "en" => FluxFilesPlugin::enabledDisks(), "strip" => FluxFilesPlugin::withoutUnusableLocal(["local", "s3"]), "err" => $err, "up" => is_dir($t . "/wp-content/uploads/fluxfiles"), "fl" => is_dir($t . "/wp-content/fluxfiles")]);', true);
+    assertTrue($r['fb'] === true, 'on fallback: ' . json_encode($r));
+    assertTrue(!in_array('local', $r['keys'], true), 'diskConfigs has no local: ' . json_encode($r));
+    assertTrue(!in_array('local', $r['en'], true) && $r['strip'] === ['s3'], 'no local in the token/UI disk list: ' . json_encode($r));
+    assertTrue($r['err'] !== '', 'a request for local fails: ' . json_encode($r));
+    assertTrue($r['up'] === false && $r['fl'] === false, 'no folder created: ' . json_encode($r));
+    rrm($t);
+});
+
+test('a stream-wrapper uploads basedir keeps an EXISTING wp-content/fluxfiles (legacy install)', function () use ($probe) {
+    $t = tmpTree();
+    mkdir($t . '/wp-content/fluxfiles', 0777, true);
     $r = scenario(['content' => $t . '/wp-content', 'stream_uploads' => true], $probe);
     assertEqual($t . '/wp-content/fluxfiles', $r['path']);
     assertEqual('content', $r['opt']);

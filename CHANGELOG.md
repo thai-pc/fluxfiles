@@ -8,7 +8,16 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.65] — 2026-12-05
+
+> Released: `core-v1.8.4`, then `wordpress-v1.3.8` (bundles core 1.8.4, floor `^1.8.4`) and `laravel-v1.1.3` once the core split is on Packagist: the WordPress.org review round 3 fixes, plus every other instance of the same kinds of pattern in the plugin zip, and the adapter forwarding from PR 369.
+
+### Fixed
+- WordPress: activation on older MySQL/MariaDB (WordPress.org review). The plugin's tables use `LONGTEXT` instead of `JSON`, the binary collation follows the site charset, and every index fits InnoDB's 767-byte key limit (MySQL 5.6 / MariaDB 10.1). `FluxFilesDbSchema::install()` suppresses dbDelta errors (no activation output) and records the schema version only after every table exists; otherwise it stores the reason for an admin notice and retries, throttled to once every 5 minutes. Schema 1.6.0 rebuilds the re-prefixed indexes on upgrade. Verified by activating on MySQL 5.6, MariaDB 10.1 and MySQL 8, and by upgrading from 1.3.7.
+
 ### Changed
+- WordPress: rate limits live only in `{prefix}fluxfiles_rate_limits` in both storage modes (transients as fallback), and core's own limiters reach that table through the new `RateLimiterFactory::useHost()`. The plugin zip no longer ships the file limiter, external-process code (`ExternalProcess` is replaced by a no-op override, so PDF compression and posters are off in WordPress), PDO/env-loading core files, or any superglobal read in REST paths. Every bundled `api/` file has an ABSPATH guard; `check-wp-dist.php` enforces all of these. Settings sanitizers verify the options nonce. SQL goes through `$wpdb->prepare()` with `%i`. Site Health connection tests no longer run from cron. Boot refuses with a notice on 32-bit PHP or a missing gd/openssl/mbstring/fileinfo/json extension. Fresh installs never fall back to `wp-content/fluxfiles`.
+- Core: `TempDir` (host-overridable temp directory, used by every temp file and lock dir) and `ExternalProcess` (finds tools on PATH without a shell and runs argv arrays with `ProcessEnv::minimal()`) replace the scattered `sys_get_temp_dir()` / `proc_open` / `shell_exec` calls. `I18n` takes the `?lang` value from its caller instead of reading `$_GET`. `JwtMiddleware::tokenFromHeader()` replaces `extractToken()`. `RequestInput::queryString()` is removed (no remaining callers). **Breaking change to core's public PHP API:** removing `JwtMiddleware::extractToken()` and `RequestInput::queryString()` breaks any third-party code that calls them (nothing in this repo, the paid modules or WP Pro does). The Laravel controller passes `?lang` explicitly.
 - Laravel and WordPress proxies forward core's `dirs_only` and `compact_srcset` list options (folder tree and lighter listings), and the WordPress `/img` route passes `If-None-Match` so it can answer `304` (Laravel already did through `MediaEndpoint::headersFromServer`). Needs core >= 1.8.0 to take effect; an older core ignores the extra arguments. WordPress code change waits on master for the next plugin release.
 
 ## [1.0.64] — 2026-11-28

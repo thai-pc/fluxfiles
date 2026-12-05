@@ -6,7 +6,7 @@ namespace FluxFiles;
 
 /**
  * The environment handed to every external tool FluxFiles runs (Ghostscript,
- * ffmpeg, …). proc_open() with a null $env passes the WHOLE parent
+ * ffmpeg, …). A child process started with a null $env passes the WHOLE parent
  * environment through — and in a container or 12-factor deploy that is where
  * FLUXFILES_SECRET, cloud keys and database passwords live. Several of those
  * tools parse untrusted uploads, so one exploited parser would read every secret.
@@ -17,7 +17,7 @@ final class ProcessEnv
     /** @return array<string,string> */
     public static function minimal(): array
     {
-        $tmp = sys_get_temp_dir();
+        $tmp = TempDir::path();
         $path = getenv('PATH');
         $home = getenv('HOME');
         return [

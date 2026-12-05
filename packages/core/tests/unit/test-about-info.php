@@ -121,10 +121,10 @@ test('tool probing returns the documented shape', function () {
 
 test('proc functions unavailable: probes skipped with a reason, never throws', function () {
     $i = AboutInfo::collect(['env' => [], 'disks' => [], 'license' => new \FluxFiles\NoLicense(), 'probe_tools' => true, 'proc_available' => false]);
-    assertEqual('proc_open disabled', $i['tools']['probe_skipped']);
+    assertEqual('process execution unavailable', $i['tools']['probe_skipped']);
     assertEqual(false, $i['tools']['ffmpeg']['available']);
     $row = array_values(array_filter(AboutInfo::rows($i), static fn ($r) => $r['label'] === 'External tools'));
-    assertEqual('unavailable: proc_open disabled', $row[0]['value'] ?? null);
+    assertEqual('unavailable: process execution unavailable', $row[0]['value'] ?? null);
 });
 
 test('unknown core version: CLI hint by default, "bundled with" for an embedder', function () {

@@ -64,7 +64,7 @@ class FluxFilesShortcode
 
         // Offer every enabled disk; start on the one the shortcode names when it is enabled.
         $disks = FluxFilesPlugin::enabledDisks();
-        $startDisk = in_array((string) $atts['disk'], $disks, true) ? (string) $atts['disk'] : $disks[0];
+        $startDisk = in_array((string) $atts['disk'], $disks, true) ? (string) $atts['disk'] : ($disks[0] ?? '');
         $configJson = wp_json_encode([
             'endpoint'  => $endpoint,
             'token'     => $token,

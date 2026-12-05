@@ -13,7 +13,6 @@ use FluxFiles\JwtMiddleware;
 use FluxFiles\MediaEndpoint;
 use FluxFiles\MetadataRepositoryInterface;
 use FluxFiles\QuotaManager;
-use FluxFiles\RateLimiterFactory;
 use FluxFiles\RateLimiterStorageInterface;
 use FluxFiles\StorageMetadataHandler;
 use FluxFiles\UrlImporter;
@@ -103,23 +102,28 @@ class FluxFilesApi
     /**
      * The raw Authorization header from the server vars, for hosts that strip it from
      * the request headers (Apache + suexec) but keep the (REDIRECT_)HTTP_AUTHORIZATION
-     * variable mod_rewrite preserves. Unslashed only: the value is a Bearer JWT, which is
-     * verified by its signature, and sanitize_text_field() could alter a valid token.
+     * variable mod_rewrite preserves. Only used where no WP_REST_Request exists yet
+     * (the rest_authentication_errors filter) or as the fallback after
+     * `$request->get_header()`. A Bearer JWT is [A-Za-z0-9-_.], so sanitizing is lossless.
      */
     public static function serverAuthorization(): string
     {
-        // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Bearer JWT: authenticated by its HMAC signature, never output or stored; sanitizing could corrupt a valid token
-        $raw = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-        // phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-        return is_string($raw) ? wp_unslash($raw) : '';
+        if (isset($_SERVER['HTTP_AUTHORIZATION']) && is_string($_SERVER['HTTP_AUTHORIZATION'])) {
+            return sanitize_text_field(wp_unslash($_SERVER['HTTP_AUTHORIZATION']));
+        }
+        if (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) && is_string($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+            return sanitize_text_field(wp_unslash($_SERVER['REDIRECT_HTTP_AUTHORIZATION']));
+        }
+        return '';
     }
 
     /**
      * The REST route WordPress is about to dispatch — the same value
      * rest_api_loaded() hands to serve_request(), never a substring of the
-     * raw URI. WP::parse_request() lets `?rest_route=` in $_GET win over the
-     * pretty-permalink match, so the query var is authoritative; $_GET and
-     * then the path after the REST prefix are fallbacks for an early call.
+     * raw URI. WP::parse_request() lets `?rest_route=` win over the
+     * pretty-permalink match, so the query var is authoritative. This runs only from
+     * rest_authentication_errors, which fires after that, so the query var is always set;
+     * an empty string means "not a REST dispatch".
      */
     public static function restRoute(): string
     {
@@ -127,19 +131,7 @@ class FluxFilesApi
         if (is_object($wp) && isset($wp->query_vars['rest_route']) && is_string($wp->query_vars['rest_route'])) {
             return '/' . ltrim($wp->query_vars['rest_route'], '/');
         }
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- routing only: this picks which REST route is being dispatched; the route's own permission callback authenticates (Bearer JWT or cookie + nonce)
-        if (isset($_GET['rest_route']) && is_string($_GET['rest_route'])) {
-            return '/' . ltrim(wp_unslash($_GET['rest_route']), '/'); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- routing read compared against fixed route patterns only, never stored or output; sanitize_text_field would mangle %xx and whitespace in the route
-        }
-        $uri = isset($_SERVER['REQUEST_URI']) ? sanitize_text_field(wp_unslash($_SERVER['REQUEST_URI'])) : '';
-        $path = (string) (wp_parse_url($uri, PHP_URL_PATH) ?: '');
-        $prefix = '/' . trim(function_exists('rest_get_url_prefix') ? rest_get_url_prefix() : 'wp-json', '/') . '/';
-        $homePath = rtrim((string) (wp_parse_url(function_exists('home_url') ? home_url('/') : '/', PHP_URL_PATH) ?: ''), '/');
-        $base = $homePath . $prefix;
-        if (strncmp($path, $base, strlen($base)) !== 0) {
-            return '';
-        }
-        return '/' . substr($path, strlen($base));
+        return '';
     }
 
     /** True for `/fluxfiles/v1` and anything under it (WP matches routes case-insensitively). */
@@ -580,48 +572,55 @@ class FluxFilesApi
         // What that means in practice: an unauthenticated caller reaches core code, so
         // the gate is the token, not this callback. Do not "tighten" this to checkAuth
         // — that would make every share link 401 for the people it is for.
-        register_rest_route($ns, $p . '/share/info', [
-            'methods'             => 'GET',
-            // public: a share recipient has no WordPress account; authenticated by the share token inside the shared core handler
-            'permission_callback' => '__return_true',
-            'callback'            => [$api, 'handleSharePublicRoute'],
-        ]);
-        register_rest_route($ns, $p . '/share/unlock', [
-            'methods'             => 'POST',
-            // public: a share recipient has no WordPress account; authenticated by the share token inside the shared core handler
-            'permission_callback' => '__return_true',
-            'callback'            => [$api, 'handleSharePublicRoute'],
-        ]);
-        register_rest_route($ns, $p . '/share/file', [
-            'methods'             => 'GET',
-            // public: a share recipient has no WordPress account; authenticated by the share token inside the shared core handler
-            'permission_callback' => '__return_true',
-            'callback'            => [$api, 'handleSharePublicRoute'],
-        ]);
-        register_rest_route($ns, $p . '/share/page', [
-            'methods'             => 'GET',
-            // public: a share recipient has no WordPress account; authenticated by the share token inside the shared core handler
-            'permission_callback' => '__return_true',
-            'callback'            => [$api, 'handleSharePublicRoute'],
-        ]);
-        register_rest_route($ns, $p . '/intake/info', [
-            'methods'             => 'GET',
-            // public: an intake uploader has no WordPress account; authenticated by the intake token inside the shared core handler
-            'permission_callback' => '__return_true',
-            'callback'            => [$api, 'handleIntakePublicRoute'],
-        ]);
-        register_rest_route($ns, $p . '/intake/upload', [
-            'methods'             => 'POST',
-            // public: an intake uploader has no WordPress account; authenticated by the intake token inside the shared core handler
-            'permission_callback' => '__return_true',
-            'callback'            => [$api, 'handleIntakePublicRoute'],
-        ]);
-        register_rest_route($ns, $p . '/intake/page', [
-            'methods'             => 'GET',
-            // public: an intake uploader has no WordPress account; authenticated by the intake token inside the shared core handler
-            'permission_callback' => '__return_true',
-            'callback'            => [$api, 'handleIntakePublicRoute'],
-        ]);
+        // Registered only when the module's code is installed (the same test the 501
+        // module_not_installed answer uses): a site without Share/Intake exposes no
+        // public, unauthenticated route for it at all.
+        if (\FluxFiles\ModuleRegistry::installed('share')) {
+            register_rest_route($ns, $p . '/share/info', [
+                'methods'             => 'GET',
+                // public: a share recipient has no WordPress account; authenticated by the share token inside the shared core handler
+                'permission_callback' => '__return_true',
+                'callback'            => [$api, 'handleSharePublicRoute'],
+            ]);
+            register_rest_route($ns, $p . '/share/unlock', [
+                'methods'             => 'POST',
+                // public: a share recipient has no WordPress account; authenticated by the share token inside the shared core handler
+                'permission_callback' => '__return_true',
+                'callback'            => [$api, 'handleSharePublicRoute'],
+            ]);
+            register_rest_route($ns, $p . '/share/file', [
+                'methods'             => 'GET',
+                // public: a share recipient has no WordPress account; authenticated by the share token inside the shared core handler
+                'permission_callback' => '__return_true',
+                'callback'            => [$api, 'handleSharePublicRoute'],
+            ]);
+            register_rest_route($ns, $p . '/share/page', [
+                'methods'             => 'GET',
+                // public: a share recipient has no WordPress account; authenticated by the share token inside the shared core handler
+                'permission_callback' => '__return_true',
+                'callback'            => [$api, 'handleSharePublicRoute'],
+            ]);
+        }
+        if (\FluxFiles\ModuleRegistry::installed('intake')) {
+            register_rest_route($ns, $p . '/intake/info', [
+                'methods'             => 'GET',
+                // public: an intake uploader has no WordPress account; authenticated by the intake token inside the shared core handler
+                'permission_callback' => '__return_true',
+                'callback'            => [$api, 'handleIntakePublicRoute'],
+            ]);
+            register_rest_route($ns, $p . '/intake/upload', [
+                'methods'             => 'POST',
+                // public: an intake uploader has no WordPress account; authenticated by the intake token inside the shared core handler
+                'permission_callback' => '__return_true',
+                'callback'            => [$api, 'handleIntakePublicRoute'],
+            ]);
+            register_rest_route($ns, $p . '/intake/page', [
+                'methods'             => 'GET',
+                // public: an intake uploader has no WordPress account; authenticated by the intake token inside the shared core handler
+                'permission_callback' => '__return_true',
+                'callback'            => [$api, 'handleIntakePublicRoute'],
+            ]);
+        }
 
         // Gated media stream/img — reached with a per-file signed token in the
         // query string (an <img>/<video> element can't send an Authorization
@@ -822,6 +821,7 @@ class FluxFilesApi
             // The WP session user's token — the same one the shortcode/block/media
             // button minted for the iframe this pick came from. Deliberately NOT the
             // Bearer: this route is cookie + nonce authenticated (checkCanUpload).
+            $this->lastRequest = $request;
             $claims = $this->lastClaims = JwtMiddleware::handle(
                 FluxFilesPlugin::tokenForCurrentUser(),
                 (string) get_option('fluxfiles_secret', '')
@@ -939,6 +939,7 @@ class FluxFilesApi
     public function deleteAttachmentStorage(string $disk, string $key, int $postId): bool
     {
         try {
+            $this->lastRequest = null; // no REST request here: auditRefusal() records nothing
             $claims = $this->lastClaims = JwtMiddleware::handle(
                 FluxFilesPlugin::tokenForCurrentUser(),
                 (string) get_option('fluxfiles_secret', '')
@@ -999,14 +1000,15 @@ class FluxFilesApi
      * the logged-in WP user when no Bearer is present (REST consumers using
      * cookie+nonce).
      */
-    private function claims(): \FluxFiles\Claims
+    private function claims(?\WP_REST_Request $request = null): \FluxFiles\Claims
     {
         // Reset FIRST: one FluxFilesApi instance serves every request of a REST batch,
         // and a 403 thrown below (token_not_access) must not be audited under the
         // PREVIOUS request's identity.
         $this->lastClaims = null;
         $secret = get_option('fluxfiles_secret', '');
-        $auth   = self::serverAuthorization();
+        $this->lastRequest = $request;
+        $auth   = ($request !== null ? (string) $request->get_header('authorization') : '') ?: self::serverAuthorization();
         // Remembered so error() can audit a refused (403) request — see auditRefusal().
         $token = preg_match('/^Bearer\s+(.+)$/i', $auth, $m) ? $m[1] : FluxFilesPlugin::tokenForCurrentUser();
         $claims = $this->lastClaims = JwtMiddleware::handle($token, $secret);
@@ -1026,6 +1028,9 @@ class FluxFilesApi
 
     /** Claims of the current request once authenticated (null before / on 401). */
     private ?\FluxFiles\Claims $lastClaims = null;
+
+    /** The request those claims belong to, for auditRefusal(). */
+    private ?\WP_REST_Request $lastRequest = null;
 
     private function fileManager(\FluxFiles\Claims $claims): FileManager
     {
@@ -1101,22 +1106,17 @@ class FluxFilesApi
     }
 
     /**
-     * The limiter for this install: the JSON file under the storage path, or — in db
-     * mode — the plugin's own table, so rate state lives with the rest of the
-     * bookkeeping instead of on disk (core: RateLimiterFactory::make()). Core's DB
-     * limiter needs PDO + an unprefixed table; WordPress has `$wpdb` and prefixed
-     * tables, hence FluxFilesRateLimiterStorage behind the same interface.
+     * The limiter for this install, in both storage modes: the plugin's own
+     * `{prefix}fluxfiles_rate_limits` table (transients if it cannot be used). Rate
+     * state is never written to the filesystem; core's own limiters reach the same
+     * table through RateLimiterFactory::useHost() (set in FluxFilesPlugin's constructor).
      */
     private static function limiter(int $readLimit, int $writeLimit): RateLimiterStorageInterface
     {
-        if (get_option('fluxfiles_storage_backend', 'json') === 'db') {
-            // An auto-update does not reliably re-fire activation; make sure the
-            // rate_limits table exists before the first request that needs it.
-            FluxFilesDbSchema::maybeUpgrade();
-            // A table that cannot be used (even after a self-heal) degrades to the file limiter.
-            return new FluxFilesRateLimiterStorage($readLimit, $writeLimit, 60, RateLimiterFactory::makeFile(FluxFilesPlugin::storagePath(), $readLimit, $writeLimit, 60));
-        }
-        return RateLimiterFactory::makeFile(FluxFilesPlugin::storagePath(), $readLimit, $writeLimit, 60);
+        // An auto-update does not reliably re-fire activation; make sure the
+        // rate_limits table exists before the first request that needs it.
+        FluxFilesDbSchema::maybeUpgrade();
+        return FluxFilesRateLimiterStorage::make($readLimit, $writeLimit, 60);
     }
 
     private function rateLimit(\FluxFiles\Claims $claims, bool $isWrite): void
@@ -1244,18 +1244,16 @@ class FluxFilesApi
     private function auditRefusal(\FluxFiles\Claims $claims, ApiException $e): void
     {
         try {
-            $body = self::sanitizeAuditInput(AuditPolicy::decodeBody((string) file_get_contents('php://input')));
+            $req = $this->lastRequest;
+            if ($req === null) {
+                return;
+            }
+            $body = self::sanitizeAuditInput(AuditPolicy::decodeBody((string) $req->get_body()));
             $log = new AuditLogStorage($this->metaRepo, $claims->allowedDisks);
-            // phpcs:disable WordPress.Security.NonceVerification -- audit of a request that was REFUSED: the values are sanitized and only recorded, never acted on
-            $post = self::sanitizeAuditInput(wp_unslash($_POST)); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized key by key in sanitizeAuditInput()
-            $get = self::sanitizeAuditInput(wp_unslash($_GET)); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized key by key in sanitizeAuditInput()
+            $post = self::sanitizeAuditInput((array) $req->get_body_params());
+            $get = self::sanitizeAuditInput((array) $req->get_query_params());
             AuditPolicy::recordRefusedWrite($log, $claims, $e, $body, $post);
-            $route = isset($_GET['rest_route']) && is_string($_GET['rest_route'])
-                ? sanitize_text_field(wp_unslash($_GET['rest_route']))
-                : (string) (wp_parse_url(isset($_SERVER['REQUEST_URI']) ? sanitize_text_field(wp_unslash($_SERVER['REQUEST_URI'])) : '', PHP_URL_PATH) ?: '');
-            $method = isset($_SERVER['REQUEST_METHOD']) ? sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'])) : '';
-            AuditPolicy::recordDenied($log, $claims, $e, $method, $route, $body, $post, $get);
-            // phpcs:enable WordPress.Security.NonceVerification
+            AuditPolicy::recordDenied($log, $claims, $e, $req->get_method(), $req->get_route(), $body, $post, $get);
         } catch (\Throwable $ignored) {
             // Auditing must never turn a clean 4xx into a 500.
         }
@@ -1379,7 +1377,7 @@ class FluxFilesApi
     public function handleList(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             $fm = $this->fileManager($claims);
 
@@ -1406,7 +1404,7 @@ class FluxFilesApi
     public function handleUpload(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1443,7 +1441,7 @@ class FluxFilesApi
     public function handleDelete(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1468,7 +1466,7 @@ class FluxFilesApi
     public function handleRename(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1494,7 +1492,7 @@ class FluxFilesApi
     public function handleMove(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1520,7 +1518,7 @@ class FluxFilesApi
     public function handleCopy(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1546,7 +1544,7 @@ class FluxFilesApi
     public function handleMkdir(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1571,7 +1569,7 @@ class FluxFilesApi
     public function handleImportUrl(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             // Before ANY outbound fetch, as core does (index.php): a read-only token
             // must not be able to make the server request URLs at all, and the fetch
@@ -1612,7 +1610,7 @@ class FluxFilesApi
     public function handleCrossCopy(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1639,7 +1637,7 @@ class FluxFilesApi
     public function handleCrossMove(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1666,7 +1664,7 @@ class FluxFilesApi
     public function handleCrop(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1703,7 +1701,7 @@ class FluxFilesApi
     public function handleWatermark(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1744,7 +1742,7 @@ class FluxFilesApi
     public function handleWatermarkRemove(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1767,7 +1765,7 @@ class FluxFilesApi
     public function handleAiTag(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -1803,7 +1801,7 @@ class FluxFilesApi
     public function handleAiTest(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $this->bucketLimit($claims, 'ai_test', 2);
             $body = $this->body($request);
@@ -1823,7 +1821,7 @@ class FluxFilesApi
     public function handlePresign(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             // A POST — core counts every POST as a write (index.php $isWriteAction): a
             // PUT/POST presign mints an upload URL, and verify reads + hashes the whole file.
             $this->rateLimit($claims, true);
@@ -1880,7 +1878,7 @@ class FluxFilesApi
     public function handleMeta(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             $fm = $this->fileManager($claims);
 
@@ -1900,7 +1898,7 @@ class FluxFilesApi
     public function handleGetMetadata(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
 
             $disk = $request->get_param('disk');
@@ -1929,7 +1927,7 @@ class FluxFilesApi
     public function handleSaveMetadata(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
             $body = $this->body($request);
@@ -1972,7 +1970,7 @@ class FluxFilesApi
     public function handleDeleteMetadata(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
             $body = $this->body($request);
@@ -2007,7 +2005,7 @@ class FluxFilesApi
     public function handleSearch(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
 
             $disk  = $request->get_param('disk') ?? 'local';
@@ -2037,7 +2035,7 @@ class FluxFilesApi
     public function handleSearchFolders(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
 
             $disk  = $request->get_param('disk') ?? 'local';
@@ -2070,7 +2068,7 @@ class FluxFilesApi
     public function handleGetContent(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             $fm = $this->fileManager($claims);
 
@@ -2104,7 +2102,7 @@ class FluxFilesApi
     public function handleExtract(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2140,7 +2138,7 @@ class FluxFilesApi
     public function handleZip(\WP_REST_Request $request): void
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2185,7 +2183,7 @@ class FluxFilesApi
     public function handleGetChmod(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             $fm = $this->fileManager($claims);
 
@@ -2213,7 +2211,7 @@ class FluxFilesApi
     public function handleTrash(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2237,7 +2235,7 @@ class FluxFilesApi
     public function handleTrashRestore(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2261,7 +2259,7 @@ class FluxFilesApi
     public function handleTrashList(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             $fm = $this->fileManager($claims);
 
@@ -2274,7 +2272,7 @@ class FluxFilesApi
     public function handleTrashPurge(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2298,7 +2296,7 @@ class FluxFilesApi
     public function handleTrashEmpty(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2324,7 +2322,7 @@ class FluxFilesApi
     public function handleDiskDoctor(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $disk = (string) ($request->get_param('disk') ?: 'local');
             if (!$claims->hasDisk($disk)) {
@@ -2360,7 +2358,7 @@ class FluxFilesApi
     public function handleDuplicates(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             // Hashes/lists the whole prefix: core's dedicated 2/min bucket, not the
             // generic 60/min read one (index.php `usage_refresh`).
@@ -2378,7 +2376,7 @@ class FluxFilesApi
     public function handleUsage(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
 
             $disk = (string) ($request->get_param('disk') ?? 'local');
@@ -2428,7 +2426,7 @@ class FluxFilesApi
     public function handleLicense(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $this->rateLimit($this->claims(), false);
+            $this->rateLimit($this->claims($request), false);
 
             return $this->ok(FluxFilesPlugin::license()->info());
         } catch (ApiException $e) {
@@ -2446,7 +2444,7 @@ class FluxFilesApi
     private function shareIntake(\WP_REST_Request $request, string $module, string $op): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, !in_array($op, ['list', 'analytics'], true));
             $mod = \FluxFiles\ModuleRegistry::require($module, FluxFilesPlugin::license(), $claims);
             $secret = (string) get_option('fluxfiles_secret', '');
@@ -2528,7 +2526,7 @@ class FluxFilesApi
      *
      * The core handler writes its own response and exits, which is why this returns
      * nothing meaningful: WP's REST envelope must not wrap a 302 redirect or a byte
-     * stream. `$_GET`/`$_POST` are already populated by PHP for these requests.
+     * stream. The query string and form body are already in PHP's request state for these requests.
      *
      * The `<module>/page` routes do NOT go through PublicRoutes::dispatch(): its page
      * branch hard-codes the standalone API base (`/api/fm`), which is wrong under
@@ -2547,11 +2545,14 @@ class FluxFilesApi
             }
             // A link minted on another blog (an old link may carry a `blog` hint):
             // hop to that blog's own REST page, where its secret and licence apply.
-            // phpcs:disable WordPress.Security.NonceVerification.Recommended -- a public recipient page opened from a link in an e-mail: there is no WP session to bind a nonce to; the one-shot token is checked by the module
-            $token = isset($_GET['token']) && is_string($_GET['token']) ? sanitize_text_field(wp_unslash($_GET['token'])) : '';
+            // A public recipient page opened from a link in an e-mail: no WP session exists
+            // to bind a nonce to. The link's own signed, expiring token is the credential,
+            // verified by the module; the values come from the REST request object.
+            $rawToken = $request->get_param('token');
+            $token = is_string($rawToken) ? sanitize_text_field($rawToken) : '';
             // A non-string hint (?blog[]=1) is a malformed link: the empty-array stand-in makes it a 404.
-            $blogHint = isset($_GET['blog']) ? (is_string($_GET['blog']) ? sanitize_text_field(wp_unslash($_GET['blog'])) : []) : null;
-            // phpcs:enable WordPress.Security.NonceVerification.Recommended
+            $rawBlog = $request->get_param('blog');
+            $blogHint = $rawBlog === null ? null : (is_string($rawBlog) ? sanitize_text_field($rawBlog) : []);
             [$code, $location] = FluxFilesPlugin::publicPageRedirect($which, $blogHint, $token);
             if ($code === 404) {
                 status_header(404);
@@ -2563,7 +2564,18 @@ class FluxFilesApi
                 status_header(302);
                 header('Referrer-Policy: no-referrer');
                 header('Cache-Control: private, no-store');
-                header('Location: ' . $location);
+                // $location is built from get_rest_url() of a live public blog of this
+                // network (publicLinkRestBase()), so its host may differ from this site's.
+                $host = (string) wp_parse_url($location, PHP_URL_HOST);
+                $allow = static function ($hosts) use ($host) {
+                    $hosts = is_array($hosts) ? $hosts : [];
+                    if ($host !== '') {
+                        $hosts[] = $host;
+                    }
+                    return $hosts;
+                };
+                add_filter('allowed_redirect_hosts', $allow);
+                wp_safe_redirect($location, 302);
                 exit;
             }
             $here = rtrim(rest_url('fluxfiles/v1/api/fm'), '/');
@@ -2608,7 +2620,7 @@ class FluxFilesApi
     public function handleOptimize(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2638,7 +2650,7 @@ class FluxFilesApi
     public function handleWebhooksTest(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
             $module = \FluxFiles\ModuleRegistry::require('webhooks', FluxFilesPlugin::license(), $claims);
@@ -2730,7 +2742,7 @@ class FluxFilesApi
     private function notify(\WP_REST_Request $request, string $op): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             if (!class_exists(\FluxFiles\NotifyEndpoint::class)) {
                 throw new ApiException('E-mail notices need a newer FluxFiles core', 501, 'module_update_required', ['module' => 'notify']);
@@ -2767,7 +2779,7 @@ class FluxFilesApi
     public function handleVersions(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
 
             $module = \FluxFiles\ModuleRegistry::require('versioning', FluxFilesPlugin::license(), $claims);
@@ -2790,7 +2802,7 @@ class FluxFilesApi
     public function handleVersionsRestore(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
             $module = \FluxFiles\ModuleRegistry::require('versioning', FluxFilesPlugin::license(), $claims);
@@ -2816,7 +2828,7 @@ class FluxFilesApi
     public function handleAiVision(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2843,7 +2855,7 @@ class FluxFilesApi
     public function handleVirusScan(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
             $virus = \FluxFiles\ModuleRegistry::require('virus', FluxFilesPlugin::license(), $claims);
@@ -2863,7 +2875,7 @@ class FluxFilesApi
     public function handleOcr(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2889,7 +2901,7 @@ class FluxFilesApi
     public function handleBackup(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -2915,7 +2927,7 @@ class FluxFilesApi
     public function handleC2pa(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             // A POST — core counts every POST as a write (index.php $isWriteAction): a
             // PUT/POST presign mints an upload URL, and verify reads + hashes the whole file.
             $this->rateLimit($claims, true);
@@ -2939,7 +2951,7 @@ class FluxFilesApi
     public function handleC2paSign(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -3014,7 +3026,7 @@ class FluxFilesApi
     public function handleQuota(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
 
             $disk = (string) ($request->get_param('disk') ?? 'local');
@@ -3040,7 +3052,7 @@ class FluxFilesApi
     public function handleAudit(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
 
             // Same gate as core's /api/fm/audit: reading the activity log needs an
@@ -3082,7 +3094,7 @@ class FluxFilesApi
     public function handleComplianceScorecard(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             if (!$claims->hasPerm('audit')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3108,7 +3120,7 @@ class FluxFilesApi
     public function handleRetentionRun(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $body = $this->body($request);
             $this->rateLimit($claims, true);
             if (!$claims->hasPerm('audit')) {
@@ -3151,7 +3163,7 @@ class FluxFilesApi
     public function handleFixityCheck(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             if (!$claims->hasPerm('audit')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3199,7 +3211,7 @@ class FluxFilesApi
     public function handleAuditVerify(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             if (!$claims->hasPerm('audit')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3228,7 +3240,7 @@ class FluxFilesApi
     public function handleAuditExport(\WP_REST_Request $request): void
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             if (!$claims->hasPerm('audit')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3259,7 +3271,7 @@ class FluxFilesApi
     public function handleAuditPurge(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             if (!$claims->hasPerm('audit')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3306,7 +3318,7 @@ class FluxFilesApi
     public function handleHoldStatus(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             if (!$claims->hasPerm('read')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3342,7 +3354,7 @@ class FluxFilesApi
     public function handleHold(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             if (!$claims->hasPerm('audit')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3375,7 +3387,7 @@ class FluxFilesApi
     public function handleHoldRelease(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             if (!$claims->hasPerm('audit')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3408,7 +3420,7 @@ class FluxFilesApi
     public function handleHoldList(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, false);
             if (!$claims->hasPerm('audit')) {
                 throw new ApiException('Permission denied', 403, 'forbidden');
@@ -3434,7 +3446,7 @@ class FluxFilesApi
     public function handleChunkInit(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
             // S3 multipart sends bytes browser→S3 on presigned URLs, so they never
@@ -3488,7 +3500,7 @@ class FluxFilesApi
     public function handleChunkPresign(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
             if ($claims->allowVirusScan) {
@@ -3534,7 +3546,7 @@ class FluxFilesApi
     public function handleChunkComplete(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
@@ -3601,7 +3613,7 @@ class FluxFilesApi
     public function handleChunkAbort(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
-            $claims = $this->claims();
+            $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
             if ($claims->allowVirusScan) {
@@ -3930,7 +3942,7 @@ class FluxFilesApi
             }
             exit;
         }
-        $this->sendRaw(file_get_contents($real), $mime . '; charset=utf-8', $headers);
+        $this->sendRaw((string) file_get_contents($real), $mime . '; charset=utf-8', $headers);
     }
 
     /**
@@ -4044,7 +4056,9 @@ class FluxFilesApi
         foreach ($extraHeaders as $h) {
             header($h);
         }
-        echo $body; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the plugin's own bundled UI HTML/JS/CSS (or a JSON document), sent with its real Content-Type and nosniff; escaping would corrupt it
+        // The plugin's own bundled UI HTML/JS/CSS (or a JSON document), sent with its real
+        // Content-Type and nosniff; HTML-escaping it would corrupt it.
+        FluxFilesPlugin::emitRaw($body);
         exit;
     }
 

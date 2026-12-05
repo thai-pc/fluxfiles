@@ -107,7 +107,7 @@ final class AuditPolicy
      * and detail.
      *
      * @param array<string,mixed> $body  decoded JSON body ([] when none)
-     * @param array<string,mixed> $post  $_POST (multipart uploads carry disk there)
+     * @param array<string,mixed> $post  the POST body (multipart uploads carry disk there)
      * @param mixed               $data  the operation result
      * @return array{action:string,disk:string,key:string,detail:?string}
      */
@@ -240,7 +240,7 @@ final class AuditPolicy
      *
      * @param array<string,mixed> $body
      * @param array<string,mixed> $params ApiException error params
-     * @param array<string,mixed> $post   $_POST
+     * @param array<string,mixed> $post   the POST body
      */
     public static function blockedWriteKey(Claims $claims, array $body, array $params, array $post = []): string
     {
@@ -294,7 +294,7 @@ final class AuditPolicy
             ];
         }
 
-        // The disk lands in $_POST for a multipart upload and in the JSON body for
+        // The disk lands in the POST body for a multipart upload and in the JSON body for
         // the editor/extract paths — resolve both, like successEntry() does.
         return [
             'action' => $action,
@@ -339,8 +339,8 @@ final class AuditPolicy
      * `legal_hold_active` is skipped: it already has its own `legal_hold_blocked` entry.
      *
      * @param array<string,mixed> $body decoded JSON body
-     * @param array<string,mixed> $post $_POST
-     * @param array<string,mixed> $get  $_GET
+     * @param array<string,mixed> $post the POST body
+     * @param array<string,mixed> $get  the query string
      */
     public static function recordDenied(
         AuditLogStorage $auditLog,

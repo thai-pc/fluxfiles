@@ -163,7 +163,7 @@ final class OidcDiscovery
             return; // Cache is best-effort; a fresh fetch next call is fine.
         }
         // Without a dedicated FLUXFILES_STORAGE_PATH, this directory lives under
-        // the shared sys_get_temp_dir() at a fixed, predictable name — another
+        // the shared system temp dir at a fixed, predictable name — another
         // local user/process could have pre-created it. Since this cache holds
         // the JWKS used to verify id_token signatures, trusting a directory we
         // don't own would let a local attacker plant a forged key and bypass

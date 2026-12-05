@@ -473,7 +473,7 @@ class BucketDoctor
             parse_url($url, PHP_URL_PORT)
         ) ? [$pinnedIp] : null;
 
-        $tmp = tempnam(sys_get_temp_dir(), 'ffdoc_');
+        $tmp = TempDir::file('ffdoc_');
         if ($tmp === false) {
             return [0, ''];
         }
