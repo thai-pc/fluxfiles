@@ -925,7 +925,8 @@ class FluxFilesAdmin
     private static function fetchStatusCodes(array $urls): array
     {
         $out = [];
-        $verify = apply_filters('https_local_ssl_verify', false);
+        // WordPress core's own filter for loopback requests (as in WP_Site_Health), not a plugin hook.
+        $verify = apply_filters('https_local_ssl_verify', false); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core hook
         foreach ($urls as $k => $u) {
             $res = wp_remote_get($u, ['timeout' => 4, 'redirection' => 0, 'sslverify' => $verify, 'headers' => ['Cache-Control' => 'no-cache']]);
             $out[$k] = is_wp_error($res) ? null : (int) wp_remote_retrieve_response_code($res);

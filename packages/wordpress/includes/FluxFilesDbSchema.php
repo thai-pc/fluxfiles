@@ -204,6 +204,7 @@ CREATE TABLE {$tRate} (
 
         $missing = [];
         foreach (self::tableNames() as $table) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- schema check right after dbDelta; must not be cached
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
                 $missing[] = $table;
             }
@@ -229,6 +230,7 @@ CREATE TABLE {$tRate} (
         global $wpdb;
         foreach (self::REBUILT_INDEXES as $name => $indexes) {
             $table = $wpdb->prefix . 'fluxfiles_' . $name;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- schema inspection during install
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
                 continue;
             }

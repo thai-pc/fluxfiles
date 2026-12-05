@@ -108,8 +108,13 @@ class FluxFilesApi
      */
     public static function serverAuthorization(): string
     {
-        $raw = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-        return is_string($raw) ? sanitize_text_field(wp_unslash($raw)) : '';
+        if (isset($_SERVER['HTTP_AUTHORIZATION']) && is_string($_SERVER['HTTP_AUTHORIZATION'])) {
+            return sanitize_text_field(wp_unslash($_SERVER['HTTP_AUTHORIZATION']));
+        }
+        if (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) && is_string($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+            return sanitize_text_field(wp_unslash($_SERVER['REDIRECT_HTTP_AUTHORIZATION']));
+        }
+        return '';
     }
 
     /**
@@ -3937,14 +3942,7 @@ class FluxFilesApi
             }
             exit;
         }
-        // A bundled asset file: streamed from disk, never echoed through a variable.
-        status_header(200);
-        header('Content-Type: ' . $mime . '; charset=utf-8');
-        foreach ($headers as $h) {
-            header($h);
-        }
-        readfile($real);
-        exit;
+        $this->sendRaw((string) file_get_contents($real), $mime . '; charset=utf-8', $headers);
     }
 
     /**
