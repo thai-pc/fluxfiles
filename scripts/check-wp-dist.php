@@ -113,6 +113,7 @@ foreach ($files as $rel => $_) {
         '#^config/#' => 'standalone disk config',
         '#^public/(share|intake)\.html$#' => 'recipient pages belong to the paid modules',
         '#^api/helpers\.php$#' => 'only the standalone api/index.php requires it',
+        '#^api/RateLimiterFileStorage\.php$#' => 'file-backed rate limiter: the plugin keeps rate state in its own table (WordPress.org: no private state written to files)',
         '#^api/Curl(Transport|UrlFetcher)\.php$#' => 'raw cURL: the plugin fetches through the WordPress HTTP API',
         '#^api/(LicenseManager|LicenseKeyFile|LicenseRefresh|UpdateClient|OidcDiscovery|SsoStateToken|SsoBootToken|DemoMode|TusServer)\.php$#' => 'core file the plugin never runs',
         '#^assets/vendor/codemirror/#' => 'WordPress ships CodeMirror (guideline 13)',

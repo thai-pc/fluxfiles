@@ -70,6 +70,7 @@ require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesPlugin.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesAdmin.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesDbMetadataHandler.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesRateLimiterStorage.php';
+require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesTransientRateLimiter.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesHttpTransport.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesUrlFetcher.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesAiTransport.php';

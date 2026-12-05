@@ -29,6 +29,12 @@ class FluxFilesPlugin
         // AboutInfo) through this; the free plugin answers NoLicense unless an add-on
         // supplies one via the `fluxfiles_license` filter.
         \FluxFiles\ModuleRegistry::setLicenseResolver([self::class, 'license']);
+        // Every limiter core builds on its own (share/intake public routes, notice caps)
+        // uses the plugin's table too: rate state never lands in the storage directory.
+        \FluxFiles\RateLimiterFactory::useHost(static function (int $read, int $write, int $window): \FluxFiles\RateLimiterStorageInterface {
+            FluxFilesDbSchema::maybeUpgrade();
+            return FluxFilesRateLimiterStorage::make($read, $write, $window);
+        });
         // Add-ons boot here: after every plugin file is loaded, before anything else.
         add_action('plugins_loaded', [self::class, 'loaded'], 1);
         // Core's warnings (Log::warn) go to the same WP_DEBUG-gated log as the plugin's own.
@@ -253,6 +259,34 @@ class FluxFilesPlugin
         $base = FluxFilesStorage::base();
         $site = self::multisiteSegment();
         return $site === '' ? $base : $base . '/' . $site;
+    }
+
+    /**
+     * Remove the counters the JSON-file rate limiter kept in the storage root up to
+     * plugin 1.3.7 (`rate_limit.json`, `rate_limit.d/<shard>.json`). The limiter now
+     * lives in the database; this runs once, on the schema upgrade. Only those exact
+     * names are touched.
+     */
+    public static function removeLegacyRateLimitFiles(): void
+    {
+        $root = self::storagePath();
+        if ($root === '' || !is_dir($root)) {
+            return;
+        }
+        if (is_file($root . '/rate_limit.json')) {
+            wp_delete_file($root . '/rate_limit.json');
+        }
+        $shards = $root . '/rate_limit.d';
+        if (is_dir($shards) && !is_link($shards)) {
+            foreach ((array) glob($shards . '/*') as $f) {
+                if (is_string($f) && is_file($f) && !is_link($f)) {
+                    wp_delete_file($f);
+                }
+            }
+            if (count((array) scandir($shards)) === 2) {
+                rmdir($shards); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- removes the plugin's own now-empty legacy directory; WP_Filesystem may need credentials outside wp-admin
+            }
+        }
     }
 
     /**

@@ -22,6 +22,39 @@ class FluxFilesAdmin
         add_action('wp_ajax_fluxfiles_test_ai', [$this, 'ajaxTestAi']);
         add_action('wp_ajax_fluxfiles_dismiss_notice', [$this, 'ajaxDismissNotice']);
         add_action('admin_notices', [$this, 'renderUnconfiguredNotice']);
+        add_action('admin_notices', [$this, 'renderDbErrorNotice']);
+    }
+
+    /** 'fluxfiles' on Settings → FluxFiles, else '' (from the screen object, not the query string). */
+    private static function currentSettingsPage(): string
+    {
+        $current = function_exists('get_current_screen') ? get_current_screen() : null;
+        return is_object($current) && ($current->id ?? '') === 'settings_page_fluxfiles' ? 'fluxfiles' : '';
+    }
+
+    /**
+     * The plugin's tables could not be created (FluxFilesDbSchema::install() recorded
+     * why): say so on the Plugins screen and the settings page instead of failing
+     * quietly. Rate limits fall back to transients meanwhile; the install is retried.
+     */
+    public function renderDbErrorNotice(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $error = (string) get_option('fluxfiles_db_error', '');
+        if ($error === '') {
+            return;
+        }
+        $page = (string) ($GLOBALS['pagenow'] ?? '');
+        if ($page !== 'plugins.php' && !($page === 'options-general.php' && self::currentSettingsPage() === 'fluxfiles')) {
+            return;
+        }
+        printf(
+            '<div class="notice notice-error"><p><strong>FluxFiles:</strong> %s</p><p><code>%s</code></p></div>',
+            esc_html__('The plugin could not create its database tables, so the database storage mode and the rate-limit table are unavailable. Check that the database user may create tables; FluxFiles tries again automatically.', 'fluxfiles'),
+            esc_html($error)
+        );
     }
 
     public function addMenuPage(): void
@@ -678,8 +711,7 @@ class FluxFilesAdmin
             return;
         }
         $page = (string) ($GLOBALS['pagenow'] ?? '');
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the current admin screen slug to decide where to show a notice; nothing is processed
-        $screen = isset($_GET['page']) ? sanitize_text_field(wp_unslash($_GET['page'])) : '';
+        $screen = self::currentSettingsPage();
         if ($page !== 'plugins.php' && !($page === 'options-general.php' && $screen === 'fluxfiles')) {
             return;
         }
@@ -969,8 +1001,7 @@ class FluxFilesAdmin
             return;
         }
         $page = (string) ($GLOBALS['pagenow'] ?? '');
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the current admin screen slug to decide where to show a notice; nothing is processed
-        $screen = isset($_GET['page']) ? sanitize_text_field(wp_unslash($_GET['page'])) : '';
+        $screen = self::currentSettingsPage();
         $onSettings = ($page === 'options-general.php' && $screen === 'fluxfiles');
         if ($page !== 'plugins.php' && !$onSettings) {
             return;

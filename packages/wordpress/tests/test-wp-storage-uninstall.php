@@ -57,6 +57,9 @@ $multi = !empty($FXT['multisite']);
 function get_option($k, $d = false) { return $GLOBALS['OPT'][$GLOBALS['CUR']][$k] ?? $d; }
 function update_option($k, $v) { $GLOBALS['OPT'][$GLOBALS['CUR']][$k] = $v; return true; }
 function delete_option($k) { $GLOBALS['LOG']['delete_option'][$GLOBALS['CUR']][] = $k; unset($GLOBALS['OPT'][$GLOBALS['CUR']][$k]); return true; }
+function get_transient($k) { return $GLOBALS['TRANSIENTS'][$GLOBALS['CUR']][$k] ?? false; }
+function set_transient($k, $v, $ttl = 0) { $GLOBALS['TRANSIENTS'][$GLOBALS['CUR']][$k] = $v; return true; }
+function delete_transient($k) { unset($GLOBALS['TRANSIENTS'][$GLOBALS['CUR']][$k]); return true; }
 function get_site_option($k, $d = false) { return $GLOBALS['SOPT'][$k] ?? $d; }
 function update_site_option($k, $v) { $GLOBALS['SOPT'][$k] = $v; return true; }
 function delete_site_option($k) { $GLOBALS['LOG']['delete_site_option'][] = $k; unset($GLOBALS['SOPT'][$k]); return true; }
@@ -104,6 +107,11 @@ class FxWpdb {
     public function esc_like($s) { return addcslashes($s, '_%\\'); }
     public function prepare($q, ...$a) { return vsprintf(str_replace(['%s', '%i'], ["'%s'", '`%s`'], $q), $a); }
     public function query($q) { $GLOBALS['LOG']['queries'][] = ['blog' => $GLOBALS['CUR'], 'sql' => $q]; return 1; }
+    public $charset = 'utf8mb4';
+    public $last_error = '';
+    public function suppress_errors($on = true) { return false; }
+    /** FluxFilesDbSchema::install() checks each table afterwards: every one "exists". */
+    public function get_var($q) { return preg_match("/^SHOW TABLES LIKE '(.*)'$/", $q, $m) ? stripslashes($m[1]) : null; }
 }
 $wpdb = new FxWpdb();
 function fx_out($v) { echo "\n@@" . json_encode($v) . "@@\n"; }

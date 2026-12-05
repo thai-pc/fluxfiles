@@ -98,6 +98,10 @@ rm -f "$PLUGIN_DIR/api/Mail/SmtpTransport.php"
 # (includes/FluxFilesHttpTransport.php, includes/FluxFilesUrlFetcher.php); core's defaults go
 # through HttpTransports, which tolerates these classes being absent.
 rm -f "$PLUGIN_DIR/api/CurlTransport.php" "$PLUGIN_DIR/api/CurlUrlFetcher.php"
+# The JSON-file rate limiter: the plugin keeps rate state in {prefix}fluxfiles_rate_limits
+# (FluxFilesRateLimiterStorage) and hands core that limiter via RateLimiterFactory::useHost(),
+# so nothing in the plugin writes counters under the storage directory.
+rm -f "$PLUGIN_DIR/api/RateLimiterFileStorage.php"
 
 # The UI page is read from disk by the REST route and served through it with a CSP +
 # frame protection; it must never be openable directly under wp-content/plugins/. No

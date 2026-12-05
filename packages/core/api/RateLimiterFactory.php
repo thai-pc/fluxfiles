@@ -8,9 +8,26 @@ namespace FluxFiles;
 
 final class RateLimiterFactory
 {
+    /** @var null|callable(int, int, int): RateLimiterStorageInterface */
+    private static $host = null;
+
     /**
-     * The limiter the env selects: DB-backed when FLUXFILES_STORAGE_BACKEND=db
-     * (over $dbConn, or one built from FLUXFILES_DB_*), else the JSON-file one.
+     * Let the embedding host own every limiter make() hands out, including the ones
+     * core builds on its own (public share/intake routes, notice caps, media). The
+     * WordPress plugin keeps rate state in its own `$wpdb` table this way, so nothing
+     * is written under the plugin's storage directory. Null restores the env choice.
+     *
+     * @param null|callable(int $readLimit, int $writeLimit, int $windowSeconds): RateLimiterStorageInterface $factory
+     */
+    public static function useHost(?callable $factory): void
+    {
+        self::$host = $factory;
+    }
+
+    /**
+     * The limiter the host registered (useHost()), else the one the env selects:
+     * DB-backed when FLUXFILES_STORAGE_BACKEND=db (over $dbConn, or one built from
+     * FLUXFILES_DB_*), else the JSON-file one.
      */
     public static function make(
         int $readLimit,
@@ -18,6 +35,9 @@ final class RateLimiterFactory
         int $windowSeconds = 60,
         ?\FluxFiles\Db\Connection $dbConn = null
     ): RateLimiterStorageInterface {
+        if (self::$host !== null) {
+            return (self::$host)($readLimit, $writeLimit, $windowSeconds);
+        }
         $backend = $_ENV['FLUXFILES_STORAGE_BACKEND'] ?? 'json';
         if ($backend === 'db') {
             return self::makeDb($dbConn ?? \FluxFiles\Db\Connection::fromEnv(), $readLimit, $writeLimit, $windowSeconds);

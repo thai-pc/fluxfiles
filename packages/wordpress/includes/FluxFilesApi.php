@@ -13,7 +13,6 @@ use FluxFiles\JwtMiddleware;
 use FluxFiles\MediaEndpoint;
 use FluxFiles\MetadataRepositoryInterface;
 use FluxFiles\QuotaManager;
-use FluxFiles\RateLimiterFactory;
 use FluxFiles\RateLimiterStorageInterface;
 use FluxFiles\StorageMetadataHandler;
 use FluxFiles\UrlImporter;
@@ -1101,22 +1100,17 @@ class FluxFilesApi
     }
 
     /**
-     * The limiter for this install: the JSON file under the storage path, or — in db
-     * mode — the plugin's own table, so rate state lives with the rest of the
-     * bookkeeping instead of on disk (core: RateLimiterFactory::make()). Core's DB
-     * limiter needs PDO + an unprefixed table; WordPress has `$wpdb` and prefixed
-     * tables, hence FluxFilesRateLimiterStorage behind the same interface.
+     * The limiter for this install, in both storage modes: the plugin's own
+     * `{prefix}fluxfiles_rate_limits` table (transients if it cannot be used). Rate
+     * state is never written to the filesystem; core's own limiters reach the same
+     * table through RateLimiterFactory::useHost() (set in FluxFilesPlugin's constructor).
      */
     private static function limiter(int $readLimit, int $writeLimit): RateLimiterStorageInterface
     {
-        if (get_option('fluxfiles_storage_backend', 'json') === 'db') {
-            // An auto-update does not reliably re-fire activation; make sure the
-            // rate_limits table exists before the first request that needs it.
-            FluxFilesDbSchema::maybeUpgrade();
-            // A table that cannot be used (even after a self-heal) degrades to the file limiter.
-            return new FluxFilesRateLimiterStorage($readLimit, $writeLimit, 60, RateLimiterFactory::makeFile(FluxFilesPlugin::storagePath(), $readLimit, $writeLimit, 60));
-        }
-        return RateLimiterFactory::makeFile(FluxFilesPlugin::storagePath(), $readLimit, $writeLimit, 60);
+        // An auto-update does not reliably re-fire activation; make sure the
+        // rate_limits table exists before the first request that needs it.
+        FluxFilesDbSchema::maybeUpgrade();
+        return FluxFilesRateLimiterStorage::make($readLimit, $writeLimit, 60);
     }
 
     private function rateLimit(\FluxFiles\Claims $claims, bool $isWrite): void
@@ -2547,11 +2541,14 @@ class FluxFilesApi
             }
             // A link minted on another blog (an old link may carry a `blog` hint):
             // hop to that blog's own REST page, where its secret and licence apply.
-            // phpcs:disable WordPress.Security.NonceVerification.Recommended -- a public recipient page opened from a link in an e-mail: there is no WP session to bind a nonce to; the one-shot token is checked by the module
-            $token = isset($_GET['token']) && is_string($_GET['token']) ? sanitize_text_field(wp_unslash($_GET['token'])) : '';
+            // A public recipient page opened from a link in an e-mail: no WP session exists
+            // to bind a nonce to. The link's own signed, expiring token is the credential,
+            // verified by the module; the values come from the REST request object.
+            $rawToken = $request->get_param('token');
+            $token = is_string($rawToken) ? sanitize_text_field($rawToken) : '';
             // A non-string hint (?blog[]=1) is a malformed link: the empty-array stand-in makes it a 404.
-            $blogHint = isset($_GET['blog']) ? (is_string($_GET['blog']) ? sanitize_text_field(wp_unslash($_GET['blog'])) : []) : null;
-            // phpcs:enable WordPress.Security.NonceVerification.Recommended
+            $rawBlog = $request->get_param('blog');
+            $blogHint = $rawBlog === null ? null : (is_string($rawBlog) ? sanitize_text_field($rawBlog) : []);
             [$code, $location] = FluxFilesPlugin::publicPageRedirect($which, $blogHint, $token);
             if ($code === 404) {
                 status_header(404);
