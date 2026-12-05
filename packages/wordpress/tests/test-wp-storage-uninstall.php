@@ -589,6 +589,19 @@ test('a stream-wrapper uploads basedir (s3://...) on a fresh install never selec
     rrm($t);
 });
 
+test('stream-wrapper uploads: no local disk is registered, minted or created (B1)', function () {
+    $t = tmpTree();
+    $r = scenario(['content' => $t . '/wp-content', 'stream_uploads' => true],
+        '$fb = FluxFilesStorage::onFallback(); $cfg = FluxFilesPlugin::diskConfigs(); $err = ""; try { (new \\FluxFiles\\DiskManager($cfg))->disk("local")->listContents("", false); } catch (\\Throwable $e) { $err = get_class($e); }'
+        . ' fx_out(["fb" => $fb, "keys" => array_keys($cfg), "en" => FluxFilesPlugin::enabledDisks(), "strip" => FluxFilesPlugin::withoutUnusableLocal(["local", "s3"]), "err" => $err, "up" => is_dir($t . "/wp-content/uploads/fluxfiles"), "fl" => is_dir($t . "/wp-content/fluxfiles")]);', true);
+    assertTrue($r['fb'] === true, 'on fallback: ' . json_encode($r));
+    assertTrue(!in_array('local', $r['keys'], true), 'diskConfigs has no local: ' . json_encode($r));
+    assertTrue(!in_array('local', $r['en'], true) && $r['strip'] === ['s3'], 'no local in the token/UI disk list: ' . json_encode($r));
+    assertTrue($r['err'] !== '', 'a request for local fails: ' . json_encode($r));
+    assertTrue($r['up'] === false && $r['fl'] === false, 'no folder created: ' . json_encode($r));
+    rrm($t);
+});
+
 test('a stream-wrapper uploads basedir keeps an EXISTING wp-content/fluxfiles (legacy install)', function () use ($probe) {
     $t = tmpTree();
     mkdir($t . '/wp-content/fluxfiles', 0777, true);

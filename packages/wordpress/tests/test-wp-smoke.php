@@ -36,6 +36,10 @@ if (!defined('ABSPATH')) {
 if (!defined('WP_CONTENT_DIR')) {
     define('WP_CONTENT_DIR', sys_get_temp_dir() . '/wp-content-' . uniqid());
 }
+if (!function_exists('wp_upload_dir')) {
+    // A real local uploads dir: without it FluxFilesStorage is on its no-local-disk fallback.
+    function wp_upload_dir($t = null, $c = true) { return ['basedir' => WP_CONTENT_DIR . '/uploads', 'baseurl' => 'http://wp.test/wp-content/uploads', 'error' => false]; }
+}
 if (!function_exists('get_option')) {
     function get_option($key, $default = false) { return $GLOBALS['WP_OPTIONS'][$key] ?? $default; }
 }
@@ -1322,6 +1326,7 @@ class FxRateWpdb
     }
 }
 if (!function_exists('update_option')) { function update_option($k, $v, $autoload = null) { $GLOBALS['WP_OPTIONS'][$k] = $v; return true; } }
+if (!function_exists('add_option')) { function add_option($k, $v = '', $dep = '', $autoload = null) { if (array_key_exists($k, $GLOBALS['WP_OPTIONS'])) { return false; } $GLOBALS['WP_OPTIONS'][$k] = $v; return true; } }
 if (!function_exists('delete_option')) { function delete_option($k) { unset($GLOBALS['WP_OPTIONS'][$k]); return true; } }
 if (!function_exists('dbDelta')) { function dbDelta($sql) { $GLOBALS['FX_DBDELTA'][] = $sql; return []; } }
 $GLOBALS['wpdb'] = new FxRateWpdb();
@@ -1713,10 +1718,10 @@ test('FluxFilesDbMetadataHandler: every statement is a literal handed to $wpdb->
     $spy = new WpdbSpy();
     $spy->resultsQueue[] = [];
     makeWpDbHandler($spy)->getBulk('local', ['a', 'b', 'c']);
-    assertEqual(1, count($spy->queries), 'getBulk() is one IN query for up to 16 keys');
+    assertEqual(1, count($spy->queries), 'getBulk() is one IN query for up to 128 keys');
     $slots = 0;
     foreach (['a', 'b', 'c'] as $k) { $slots += substr_count($spy->queries[0], "'" . hash('sha256', $k) . "'"); }
-    assertEqual(16, $slots, 'padded to 16 slots');
+    assertEqual(128, $slots, 'padded to 128 slots');
 
     $spy = new WpdbSpy();
     makeWpDbHandler($spy)->readAuditWindow('local', 100, 5, 'u1');
@@ -4355,7 +4360,7 @@ test('the rate limiter lives in the database in BOTH storage modes (GET_LOCK, ST
         $wpdb->varQueue = [1];
         $wpdb->resultsQueue = [[['id' => 7, 'ts' => $live - 500], ['id' => 8, 'ts' => $live]]];
         $lim->check('u1', 'write');
-        assertTrue(count(array_filter($wpdb->queries, fn ($x) => str_contains($x, 'DELETE FROM `wp_fluxfiles_rate_limits` WHERE id = 7'))) === 1, 'expired row deleted by id');
+        assertTrue(count(array_filter($wpdb->queries, fn ($x) => str_contains($x, 'DELETE FROM `wp_fluxfiles_rate_limits` WHERE id IN (7, 7, 7') && substr_count($x, '7') >= 50)) === 1, 'expired rows deleted by id in one chunked IN query');
 
         $wpdb->varQueue = [1];   // already at the write limit (2)
         $wpdb->resultsQueue = [[['id' => 1, 'ts' => $live], ['id' => 2, 'ts' => $live]]];
@@ -4521,6 +4526,18 @@ test('the schema is portable to every MySQL/MariaDB WordPress supports, and reco
         $GLOBALS['FX_DBDELTA'] = [];
         FluxFilesDbSchema::maybeUpgrade();
         assertEqual([], $GLOBALS['FX_DBDELTA'], 'no dbDelta on every request while the retry throttle is set');
+
+        // The install mutex: a fresh lock makes a concurrent request skip; a stale one is taken over; it is always released.
+        $GLOBALS['WP_TRANSIENTS'] = [];
+        unset($GLOBALS['WP_OPTIONS']['fluxfiles_db_version']);
+        $GLOBALS['WP_OPTIONS']['fluxfiles_db_installing'] = time();
+        $GLOBALS['FX_DBDELTA'] = [];
+        FluxFilesDbSchema::maybeUpgrade();
+        assertEqual([], $GLOBALS['FX_DBDELTA'], 'a fresh install lock: no second dbDelta');
+        $GLOBALS['WP_OPTIONS']['fluxfiles_db_installing'] = time() - 300;
+        FluxFilesDbSchema::maybeUpgrade();
+        assertTrue($GLOBALS['FX_DBDELTA'] !== [], 'a stale lock is taken over');
+        assertTrue(!isset($GLOBALS['WP_OPTIONS']['fluxfiles_db_installing']), 'the lock is released');
     } finally {
         $wpdb = $keepDb;
         $GLOBALS['WP_OPTIONS'] = $keepOpt;

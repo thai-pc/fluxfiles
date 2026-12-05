@@ -42,7 +42,8 @@ final class ExternalProcess
             }
         }
         foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $dir) {
-            if ($dir !== '' && @is_executable($dir . '/' . $name)) {
+            // A relative entry ('.', 'bin') would resolve against the CWD: skip it.
+            if ($dir !== '' && $dir[0] === '/' && @is_executable($dir . '/' . $name)) {
                 return $dir . '/' . $name;
             }
         }

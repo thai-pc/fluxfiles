@@ -339,12 +339,12 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         foreach (array_keys($result) as $key) {
             $byHash[$this->pathHash((string) $key)][] = $key;
         }
-        // A literal IN (...) of 16 slots; the last chunk is padded by repeating its first hash.
+        // A literal IN (...) of 128 slots; the last chunk is padded by repeating its first hash.
         $db = $this->wpdb;
-        foreach (array_chunk(array_keys($byHash), 16) as $hashes) {
-            $hashes = array_pad($hashes, 16, $hashes[0]);
+        foreach (array_chunk(array_keys($byHash), 128) as $hashes) {
+            $hashes = array_pad($hashes, 128, $hashes[0]);
             $rows = $db->get_results($db->prepare(
-                'SELECT * FROM %i WHERE disk = %s AND path_hash IN (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
+                'SELECT * FROM %i WHERE disk = %s AND path_hash IN (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
                 $this->tFileMeta,
                 $disk,
                 ...$hashes

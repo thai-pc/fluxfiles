@@ -17,7 +17,8 @@ defined('ABSPATH') || exit;
  *   'uploads' => <main-site uploads>/fluxfiles (fresh installs; managed hosts back it up)
  * A fresh install never starts writing under wp-content: when uploads is not a local
  * directory (a stream wrapper such as s3://) or has no usable API, nothing is decided or
- * created (onFallback()) until FLUXFILES_STORAGE_DIR / the filter names a location.
+ * created (onFallback()) and the plugin registers no `local` disk at all (no token, UI
+ * or request can reach it) until FLUXFILES_STORAGE_DIR / the filter names a location.
  * The token is decided ONCE (activation, or the first request that needs it).
  * A pre-release build stored an absolute path; a real absolute path (`/...` or
  * `C:\...`) is still honoured as-is as source 'legacy', but uninstall never

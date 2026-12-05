@@ -154,9 +154,15 @@ class FluxFilesRateLimiterStorage implements RateLimiterStorageInterface
         $limited = false;
         $ok = true;
         if ($expired) {
-            // Expired rows go by primary key, never by range (no gap locks).
-            foreach ($expired as $id) {
-                if ($db->query($db->prepare('DELETE FROM %i WHERE id = %d', $this->table, $id)) === false) {
+            // Expired rows go by primary key, never by range (no gap locks), 50 per query
+            // through a fixed literal IN list (the last chunk is padded with its first id).
+            foreach (array_chunk($expired, 50) as $ids) {
+                $ids = array_pad($ids, 50, $ids[0]);
+                if ($db->query($db->prepare(
+                    'DELETE FROM %i WHERE id IN (%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d)',
+                    $this->table,
+                    ...$ids
+                )) === false) {
                     $ok = false;
                     break;
                 }

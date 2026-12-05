@@ -767,8 +767,13 @@ HTACCESS;
         $storagePath = self::storagePath();
         $localUrl = FluxFilesStorage::url($storagePath . '/uploads');
 
-        $disks = [
-            'local' => [
+        $disks = [];
+        // No local disk at all while the storage base is the unusable-uploads fallback
+        // (stream-wrapper uploads such as S3 Uploads / WP-Stateless): it would create
+        // directories there without the storage protection files. A request for `local`
+        // then fails with core's disk-not-configured error.
+        if (!FluxFilesStorage::onFallback()) {
+            $disks['local'] = [
                 'driver' => 'local',
                 'root'   => $storagePath . '/uploads',
                 // '' = the base is outside uploads/ and wp-content/ (custom
@@ -782,8 +787,8 @@ HTACCESS;
                 // the signed `/api/fm/stream` route instead. Off by default (the WP
                 // content dir is normally web-served).
                 'private' => (bool) get_option('fluxfiles_local_private', false) || $localUrl === '',
-            ],
-        ];
+            ];
+        }
 
         // S3
         $s3Bucket = get_option('fluxfiles_s3_bucket', '');
@@ -861,7 +866,7 @@ HTACCESS;
         }
 
         $defaultPerms  = get_option('fluxfiles_default_perms', ['read', 'write', 'delete']);
-        $defaultDisks  = get_option('fluxfiles_disks', ['local']);
+        $defaultDisks  = self::withoutUnusableLocal((array) get_option('fluxfiles_disks', ['local']));
         $maxUpload     = (int) get_option('fluxfiles_max_upload', 10);
         $maxStorage    = (int) get_option('fluxfiles_max_storage', 0);
         $maxFiles      = (int) get_option('fluxfiles_max_files', 0);
@@ -880,7 +885,7 @@ HTACCESS;
             'exp'         => $now + ($overrides['ttl'] ?? $ttl),
             'jti'         => bin2hex(random_bytes(12)),
             'perms'       => $overrides['perms'] ?? ($roleDefaults['perms'] ?? $defaultPerms),
-            'disks'       => $overrides['disks'] ?? $defaultDisks,
+            'disks'       => isset($overrides['disks']) ? self::withoutUnusableLocal((array) $overrides['disks']) : $defaultDisks,
             'prefix'      => $overrides['prefix'] ?? '',
             'max_upload'  => $overrides['max_upload'] ?? $maxUpload,
             'allowed_ext' => $overrides['allowed_ext'] ?? null,
@@ -1486,7 +1491,7 @@ HTACCESS;
         }
 
         $defaultPerms = get_option('fluxfiles_default_perms', ['read', 'write', 'delete']);
-        $defaultDisks = get_option('fluxfiles_disks', ['local']);
+        $defaultDisks = self::withoutUnusableLocal((array) get_option('fluxfiles_disks', ['local']));
         $maxUpload    = (int) get_option('fluxfiles_max_upload', 10);
         $maxStorage   = (int) get_option('fluxfiles_max_storage', 0);
         $ttl          = (int) get_option('fluxfiles_ttl', 3600);
@@ -1500,7 +1505,7 @@ HTACCESS;
             $encryptedDisks[$name] = \FluxFiles\CredentialEncryptor::encrypt($config, $secret);
         }
 
-        $serverDisks = $overrides['disks'] ?? $defaultDisks;
+        $serverDisks = self::withoutUnusableLocal((array) ($overrides['disks'] ?? $defaultDisks));
         $allDisks = array_merge($serverDisks, array_keys($byobDisks));
 
         // Role preset — see the identical early-resolution note in generateToken() above.
@@ -1629,7 +1634,23 @@ HTACCESS;
             array_map('strval', (array) get_option('fluxfiles_disks', ['local'])),
             static function ($d) { return in_array($d, self::DISKS, true); }
         ));
-        return $disks ?: ['local'];
+        $disks = self::withoutUnusableLocal($disks);
+        return $disks ?: (FluxFilesStorage::onFallback() ? [] : ['local']);
+    }
+
+    /**
+     * Drop `local` from a disk list while local storage is switched off (the uploads
+     * location is a stream wrapper or unavailable, FluxFilesStorage::onFallback()).
+     *
+     * @param array<int|string, mixed> $disks
+     * @return array<int, mixed>
+     */
+    public static function withoutUnusableLocal(array $disks): array
+    {
+        if (!FluxFilesStorage::onFallback()) {
+            return array_values($disks);
+        }
+        return array_values(array_filter($disks, static function ($d) { return $d !== 'local'; }));
     }
 
     /**

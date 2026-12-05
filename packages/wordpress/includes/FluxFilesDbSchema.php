@@ -251,7 +251,21 @@ CREATE TABLE {$tRate} (
     public static function maybeUpgrade(): void
     {
         if (get_option('fluxfiles_db_version') !== self::VERSION && get_transient('fluxfiles_db_retry') === false) {
-            self::install();
+            // Front-end requests can arrive in parallel right after an update: one
+            // runs the install (dbDelta, index rebuilds), the others skip it.
+            $now = time();
+            if (!add_option('fluxfiles_db_installing', $now, '', false)) {
+                if ((int) get_option('fluxfiles_db_installing', 0) > $now - 120) {
+                    return;
+                }
+                // Stale lock (a crashed install): take it over.
+                update_option('fluxfiles_db_installing', $now, false);
+            }
+            try {
+                self::install();
+            } finally {
+                delete_option('fluxfiles_db_installing');
+            }
         }
     }
 }

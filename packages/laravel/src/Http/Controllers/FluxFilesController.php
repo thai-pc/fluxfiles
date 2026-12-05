@@ -2734,9 +2734,9 @@ class FluxFilesController
         if (!is_dir($langDir)) {
             return $html;
         }
-        // core's I18n no longer reads ?lang= itself: the configured locale wins, else the query value.
+        // core's I18n no longer reads ?lang= itself: a configured (supported) locale forces, else the query value.
         $query = isset($_GET['lang']) && is_string($_GET['lang']) ? $_GET['lang'] : null;
-        $i18n = new \FluxFiles\I18n($langDir, $locale !== '' ? $locale : $query);
+        $i18n = new \FluxFiles\I18n($langDir, $locale !== '' ? $locale : null, $query);
         $flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
         $injection = 'window.__FM_LOCALE__ = { locale: ' . json_encode($i18n->locale(), $flags)
             . ', dir: ' . json_encode($i18n->direction(), $flags)
