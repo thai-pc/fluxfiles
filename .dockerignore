@@ -14,6 +14,9 @@ packages/core/storage/tus
 **/storage/rate_limit.d
 **/storage/demo_ip.json
 **/.env
+# .env backups the e2e global-setup scripts write (full copies, secret included)
+**/.env.*
+!**/.env.example
 # the license server's customer DB (emails + every issued key) from a dev checkout
 services/license-server/data
 **/test-results
@@ -52,7 +55,8 @@ packages/wordpress-pro
 # Refreshed licence key, lock files, local databases, build output, agent notes.
 **/storage/license
 **/storage/locks
-*.sqlite
-*.sqlite-*
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
 build
 .claude/work

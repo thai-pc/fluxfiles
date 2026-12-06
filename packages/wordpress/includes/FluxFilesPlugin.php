@@ -461,10 +461,9 @@ RemoveHandler .php .php3 .php4 .php5 .php7 .php8 .pht .phtml .phar .cgi .pl .py 
     ForceType application/octet-stream
 </FilesMatch>
 <IfModule !mod_headers.c>
-    # No CSP sandbox available: an SVG must not render as a document either.
-    <FilesMatch "\.(?i:svgz?)(\.|$)">
-        ForceType application/octet-stream
-    </FilesMatch>
+    # No CSP sandbox available: no upload may render as a document (SVG, RDF,
+    # MathML, any +xml type), so every file is served as plain bytes.
+    ForceType application/octet-stream
 </IfModule>
 
 <IfModule mod_headers.c>

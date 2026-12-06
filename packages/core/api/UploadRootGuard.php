@@ -16,7 +16,7 @@ namespace FluxFiles;
  * (CSP sandbox, nosniff, attachment for the active-content types, no script
  * execution), exactly like FluxDirGuard does for `_fluxfiles/`:
  *   - never overwrites an operator's `.htaccess` (or the WordPress plugin's);
- *     only an older copy of OUR guard (marker line) is refreshed;
+ *     only an unmodified older copy of OUR guard is refreshed;
  *   - skipped when the root has an `index.php` (it is then a site docroot, where
  *     "no PHP" would break the site);
  *   - best-effort, a failure is logged and never thrown.
@@ -46,10 +46,9 @@ final class UploadRootGuard
     ForceType application/octet-stream
 </FilesMatch>
 <IfModule !mod_headers.c>
-    # No CSP sandbox available: an SVG must not render as a document either.
-    <FilesMatch "\.(?i:svgz?)(\.|$)">
-        ForceType application/octet-stream
-    </FilesMatch>
+    # No CSP sandbox available: no upload may render as a document (SVG, RDF,
+    # MathML, any +xml type), so every file is served as plain bytes.
+    ForceType application/octet-stream
 </IfModule>
 <FilesMatch "\.(?i:php[0-9]?|phtml|phar|pht|phps)(\.|$)">
     <IfModule mod_authz_core.c>
@@ -64,6 +63,15 @@ final class UploadRootGuard
 HTACCESS;
 
     private const MARKER = '# FluxFiles upload-root guard';
+
+    /**
+     * sha256 of every earlier guard body core wrote. Only an exact match is
+     * refreshed: an operator who edited the generated file keeps their edits
+     * (a warning is logged instead).
+     */
+    private const PREVIOUS_SHA256 = [
+        'da0c4af8bff16029e6b1931bd286fb0d1a2d628859084a472cb51e3a88bb5823', // v1 (core <= 1.8.5)
+    ];
 
     /** @var array<string,true> */
     private static array $done = [];
@@ -84,10 +92,18 @@ HTACCESS;
                 return;
             }
             if (file_exists($path)) {
-                // Only OUR older guard is refreshed (it was too narrow before v2);
-                // an operator's own .htaccess (no marker) is never touched.
+                // Only an unmodified older copy of OUR guard is refreshed (it was too
+                // narrow before v2); an operator's own or edited file is never touched.
                 $current = (string) @file_get_contents($path);
-                if (!str_starts_with($current, self::MARKER) || $current === self::HTACCESS) {
+                if ($current === self::HTACCESS || !str_starts_with($current, self::MARKER)) {
+                    return;
+                }
+                if (!in_array(hash('sha256', $current), self::PREVIOUS_SHA256, true)) {
+                    if (WarnThrottle::due('upload-root-guard-edited|' . $root, 86400)) {
+                        Log::warn('FluxFiles: ' . $path . ' is an edited copy of an older upload-root guard and'
+                            . ' was left alone. Compare it with UploadRootGuard::HTACCESS: the old one does not'
+                            . ' sandbox names such as a.html.zz.');
+                    }
                     return;
                 }
             }

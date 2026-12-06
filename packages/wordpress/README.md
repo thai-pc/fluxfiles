@@ -167,7 +167,9 @@ safe list.
 
 **The secret signs every token.** Whoever knows it can sign a token for any user.
 On multisite only a Super Admin can change it (Settings › FluxFiles shows a note
-to site administrators instead of the field).
+to site administrators instead of the field). Before plugin 1.3.10 a site
+administrator could change it, so after upgrading a network, have a Super Admin
+generate a new secret on each site.
 
 An unknown `role` override (e.g. a typo like `'veiwer'`) throws
 `InvalidArgumentException` instead of silently minting the site-wide default perms.

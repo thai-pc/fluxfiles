@@ -187,7 +187,7 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 == Changelog ==
 
 = 1.3.10 =
-* Security: on a multisite network, only a super admin can change the FluxFiles secret. A site administrator could otherwise choose the secret, sign their own token, and upload an SVG or HTML file containing script under the main site's address.
+* Security: on a multisite network, only a super admin can change the FluxFiles secret. A site administrator could otherwise choose the secret, sign their own token, and upload an SVG or HTML file containing script under the main site's address. On a network where site administrators could have changed it before, a super admin should save a new secret on each site after updating (Settings > FluxFiles > Generate).
 * Security: the block on uploading active content (HTML, SVG, XML, JavaScript) for users without the "unfiltered_html" capability is now checked on every request, not only when the token is issued. A token issued before a user was demoted, or signed outside the plugin, can no longer upload these types.
 * Security: Editors no longer receive the "Audit" permission (activity log with IP addresses, legal holds, retention). As the settings page says, it is given to administrators only.
 * Security: the uploads folder's .htaccess also forces file names with more than one extension (such as file.html.txt), .xht and .xsl files to download, and stops SVG files rendering as documents when the server lacks mod_headers. It is updated automatically.
@@ -385,7 +385,7 @@ First public release. WordPress adapter for the FluxFiles file manager:
 == Upgrade Notice ==
 
 = 1.3.10 =
-Security update: on multisite only a super admin can change the secret, active-content upload limits are checked on every request, and Editors no longer get the Audit permission.
+Security update: on multisite only a super admin can change the secret, active-content upload limits are checked on every request, and Editors no longer get the Audit permission. Multisite: generate a new secret on each site after updating.
 
 = 1.3.9 =
 Hidden files stay hidden on every route, and lock files move into the plugin's uploads folder. No change to your files or settings.

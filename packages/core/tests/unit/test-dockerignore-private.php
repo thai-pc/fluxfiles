@@ -41,7 +41,7 @@ foreach (explode("\n", $git) as $line) {
         $failed++;
     }
 }
-foreach (['docs/*.key', 'docs/*.SECRET.txt', 'packages/wordpress-pro', '**/.env'] as $must) {
+foreach (['docs/*.key', 'docs/*.SECRET.txt', 'packages/wordpress-pro', '**/.env', '**/.env.*', '**/*.sqlite', '**/*.sqlite3', '**/*.sqlite-*', '**/storage/license'] as $must) {
     $checked++;
     if (!in_array($must, $dockerLines, true)) {
         echo "  FAIL .dockerignore lacks '{$must}'\n";

@@ -92,14 +92,51 @@ test('guard v2: CSP sandbox on every file; multi-extension and xht/xsl names mat
     assertTrue(str_contains($h, 'ForceType application/octet-stream'), 'ForceType fallback');
 });
 
-test('an older copy of OUR guard is refreshed; an operator file still is not', function () {
+test('an unmodified v1 guard is refreshed; an edited copy and an operator file are not', function () {
     UploadRootGuard::reset();
     $root = tmpRoot();
-    $old = "# FluxFiles upload-root guard: uploaded files are data, never code.\n<FilesMatch \"\\.(?i:html?)$\">\n</FilesMatch>\n";
-    file_put_contents($root . '/.htaccess', $old);
-    localFs($root)->write('a.txt', 'x');
-    assertTrue(file_get_contents($root . '/.htaccess') === UploadRootGuard::HTACCESS, 'old guard not refreshed');
+    $v1 = <<<'V1'
+# FluxFiles upload-root guard: uploaded files are data, never code.
+# (Only FileInfo/AuthConfig-level directives: no php_flag/Options, which a stricter
+# AllowOverride would turn into a 500 for every upload.)
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    <FilesMatch "\.(?i:html?|xhtml|shtml|xml|svgz?)$">
+        Header always set Content-Security-Policy "sandbox"
+        Header always set Content-Disposition "attachment"
+    </FilesMatch>
+</IfModule>
+<FilesMatch "\.(?i:php[0-9]?|phtml|phar|pht|phps)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+V1;
+    {
+        assertTrue(hash('sha256', $v1) === 'da0c4af8bff16029e6b1931bd286fb0d1a2d628859084a472cb51e3a88bb5823', 'v1 hash pinned');
+        file_put_contents($root . '/.htaccess', $v1);
+        localFs($root)->write('a.txt', 'x');
+        assertTrue(file_get_contents($root . '/.htaccess') === UploadRootGuard::HTACCESS, 'v1 not refreshed');
+    }
+    UploadRootGuard::reset();
+    $edited = "# FluxFiles upload-root guard: uploaded files are data, never code.\n# my own rule\n";
+    file_put_contents($root . '/.htaccess', $edited);
+    localFs($root)->write('b.txt', 'x');
+    assertTrue(file_get_contents($root . '/.htaccess') === $edited, 'an edited copy was overwritten');
     rmrf($root);
+});
+
+test('without mod_headers every upload is served as plain bytes', function () {
+    $h = UploadRootGuard::HTACCESS;
+    $p = strpos($h, '<IfModule !mod_headers.c>');
+    assertTrue($p !== false, 'no-mod_headers block');
+    $block = substr($h, $p, strpos($h, '</IfModule>', $p) - $p);
+    assertTrue(str_contains($block, 'ForceType application/octet-stream') && !str_contains($block, 'FilesMatch'), 'applies to every file');
 });
 
 test('a root with index.php (a site docroot) is left alone', function () {

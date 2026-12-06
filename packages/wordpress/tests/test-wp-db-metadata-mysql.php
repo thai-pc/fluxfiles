@@ -443,6 +443,24 @@ test('search() respects the limit', function () use ($repo, $disk) {
 echo "\n{$yellow}► renameChildren() — source wins on collision{$reset}\n";
 // ═══════════════════════════════════════════════════════════════
 
+test('audit 2026-12-06: prefix delete/search are byte-exact (DOCS vs docs)', function () use ($repo) {
+    $d = 'casecheck';
+    $repo->save($d, 'docs/report.txt', ['title' => 'Bob report', 'uploaded_by' => 'bob']);
+    $repo->save($d, 'DOCS/a.txt', ['title' => 'Alice report', 'uploaded_by' => 'alice']);
+    $repo->save($d, 'ảnh/x.txt', ['title' => 'one report']);
+    $repo->save($d, 'ẢNH/y.txt', ['title' => 'two report']);
+    $repo->deleteChildren($d, 'DOCS');
+    assertTrue($repo->get($d, 'docs/report.txt') !== null, 'docs/ rows survive deleting DOCS/');
+    assertTrue($repo->get($d, 'DOCS/a.txt') === null, 'DOCS/ rows deleted');
+    assertEqual(['ảnh/x.txt'], array_column($repo->search($d, 'report', 50, 'ảnh'), 'file_key'), 'multibyte prefix exact');
+    $repo->trackDir($d, 'shared/inner');
+    $repo->trackDir($d, 'SHARED/inner');
+    $repo->deleteDirPrefix($d, 'SHARED');
+    $dirs = $repo->dirsCreated($d);
+    assertTrue(isset($dirs['shared/inner']) && !isset($dirs['SHARED/inner']), 'deleteDirPrefix exact');
+    assertEqual(['shared/inner'], array_column($repo->searchFolders($d, 'inner', 50, 'shared'), 'dir_key'), 'searchFolders exact');
+});
+
 test('renameChildren() moves a whole subtree', function () use ($repo, $disk) {
     $repo->save($disk, 'movefrom/a.txt', ['title' => 'A', 'uploaded_by' => 'u']);
     $repo->save($disk, 'movefrom/b.txt', ['title' => 'B', 'uploaded_by' => 'u']);
