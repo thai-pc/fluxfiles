@@ -191,6 +191,10 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 * Security: the block on uploading active content (HTML, SVG, XML, JavaScript) for users without the "unfiltered_html" capability is now checked on every request, not only when the token is issued. A token issued before a user was demoted, or signed outside the plugin, can no longer upload these types.
 * Security: Editors no longer receive the "Audit" permission (activity log with IP addresses, legal holds, retention). As the settings page says, it is given to administrators only.
 * Security: the uploads folder's .htaccess also forces file names with more than one extension (such as file.html.txt), .xht and .xsl files to download, and stops SVG files rendering as documents when the server lacks mod_headers. It is updated automatically.
+* Security: with "Only own files" on, the plugin's database tables now compare user and storage names exactly (letter case included), so one user's records can no longer match another user whose name differs only in case. Existing tables are converted once on update.
+* Security: chunked uploads to cloud storage are bounded by the declared file size; extra parts are refused and the unfinished upload is cleaned up.
+* Security: files uploaded to cloud storage are stored with the type that matches their extension, and types that could run script are stored as downloads.
+* Security: the uploads folder's protection files can no longer be deleted, renamed or replaced through the file manager.
 * Updates the bundled FluxFiles core to 1.8.6.
 
 = 1.3.9 =
@@ -385,7 +389,7 @@ First public release. WordPress adapter for the FluxFiles file manager:
 == Upgrade Notice ==
 
 = 1.3.10 =
-Security update: on multisite only a super admin can change the secret, active-content upload limits are checked on every request, and Editors no longer get the Audit permission. Multisite: generate a new secret on each site after updating.
+Security update: on multisite only a super admin can change the secret, active-content upload limits are checked on every request, Editors no longer get the Audit permission, and database owner checks are case-exact. Multisite: generate a new secret on each site after updating.
 
 = 1.3.9 =
 Hidden files stay hidden on every route, and lock files move into the plugin's uploads folder. No change to your files or settings.
