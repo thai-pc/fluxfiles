@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1.0
-Stable tag: 1.3.9
+Stable tag: 1.3.10
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -185,6 +185,13 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.10 =
+* Security: on a multisite network, only a super admin can change the FluxFiles secret. A site administrator could otherwise choose the secret, sign their own token, and upload an SVG or HTML file containing script under the main site's address.
+* Security: the block on uploading active content (HTML, SVG, XML, JavaScript) for users without the "unfiltered_html" capability is now checked on every request, not only when the token is issued. A token issued before a user was demoted, or signed outside the plugin, can no longer upload these types.
+* Security: Editors no longer receive the "Audit" permission (activity log with IP addresses, legal holds, retention). As the settings page says, it is given to administrators only.
+* Security: the uploads folder's .htaccess also forces file names with more than one extension (such as file.html.txt), .xht and .xsl files to download, and stops SVG files rendering as documents when the server lacks mod_headers. It is updated automatically.
+* Updates the bundled FluxFiles core to 1.8.6.
 
 = 1.3.9 =
 * Security: a token that cannot see hidden files (names starting with a dot) can no longer read their metadata or legal-hold status, delete, trash or create them, remove a watermark from them, see them in the trash list, or see hidden folder names in the storage usage breakdown.
@@ -376,6 +383,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.10 =
+Security update: on multisite only a super admin can change the secret, active-content upload limits are checked on every request, and Editors no longer get the Audit permission.
 
 = 1.3.9 =
 Hidden files stay hidden on every route, and lock files move into the plugin's uploads folder. No change to your files or settings.

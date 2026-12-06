@@ -1012,6 +1012,13 @@ class FluxFilesApi
         // Remembered so error() can audit a refused (403) request — see auditRefusal().
         $token = preg_match('/^Bearer\s+(.+)$/i', $auth, $m) ? $m[1] : FluxFilesPlugin::tokenForCurrentUser();
         $claims = $this->lastClaims = JwtMiddleware::handle($token, $secret);
+        // Active content (html/svg/js…) is withheld from users without unfiltered_html
+        // at mint time; enforce it again here, for the token's own user, so a token
+        // that outlived a demotion (or was signed elsewhere) cannot upload it either.
+        $ext = FluxFilesPlugin::activeContentExtensions($claims->allowedExt, ctype_digit((string) $claims->userId) ? (int) $claims->userId : 0);
+        if ($ext !== false) {
+            $claims->allowedExt = $ext;
+        }
 
         // Here rather than in fileManager(): search, quota and usage never build one.
         $this->registerByobDisks($claims);

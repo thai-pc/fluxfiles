@@ -58,7 +58,7 @@ test('first write into a local disk root drops the guard .htaccess', function ()
     assertTrue(str_contains($h, 'X-Content-Type-Options "nosniff"'), 'nosniff');
     assertTrue(str_contains($h, 'Content-Security-Policy "sandbox"'), 'CSP sandbox');
     assertTrue(str_contains($h, 'Content-Disposition "attachment"'), 'attachment');
-    assertTrue(str_contains($h, 'svgz?') && str_contains($h, 'xhtml') && str_contains($h, 'html?') && str_contains($h, 'xml'), 'types');
+    assertTrue(str_contains($h, 'svgz?') && str_contains($h, 'xht(ml)?') && str_contains($h, 'html?') && str_contains($h, 'xml'), 'types');
     assertTrue(str_contains($h, 'Require all denied') && str_contains($h, 'phtml'), 'no php');
     rmrf($root);
 });
@@ -69,6 +69,36 @@ test('an existing .htaccess is never overwritten', function () {
     file_put_contents($root . '/.htaccess', "# mine\n");
     localFs($root)->write('a.txt', 'x');
     assertTrue(file_get_contents($root . '/.htaccess') === "# mine\n", 'overwritten');
+    rmrf($root);
+});
+
+test('guard v2: CSP sandbox on every file; multi-extension and xht/xsl names match', function () {
+    $h = UploadRootGuard::HTACCESS;
+    // The sandbox header must not sit inside a FilesMatch (it applies to all files).
+    $headers = substr($h, strpos($h, '<IfModule mod_headers.c>'));
+    $headers = substr($headers, 0, strpos($headers, '</IfModule>'));
+    $beforeFiles = substr($headers, 0, (int) strpos($headers, '<FilesMatch'));
+    assertTrue(str_contains($beforeFiles, 'Content-Security-Policy "sandbox"'), 'sandbox is not global');
+    preg_match_all('/<FilesMatch "([^"]+)">/', $h, $m);
+    $active = '/' . str_replace('/', '\/', $m[1][0]) . '/';
+    foreach (['a.html', 'a.HTM', 'b.html.zz', 'c.xht', 'c.xhtml', 'd.svg.zz', 'e.xsl', 'e.xslt', 'f.xml', 'g.svgz', 'h.shtm'] as $n) {
+        assertTrue(preg_match($active, $n) === 1, "attachment misses $n");
+    }
+    foreach (['photo.jpg', 'report.pdf', 'htmlnotes.txt', 'x.svgfoo'] as $n) {
+        assertTrue(preg_match($active, $n) !== 1, "attachment over-matches $n");
+    }
+    $php = '/' . end($m[1]) . '/';
+    assertTrue(preg_match($php, 'a.php.zz') === 1 && preg_match($php, 'a.phtml') === 1, 'php family');
+    assertTrue(str_contains($h, 'ForceType application/octet-stream'), 'ForceType fallback');
+});
+
+test('an older copy of OUR guard is refreshed; an operator file still is not', function () {
+    UploadRootGuard::reset();
+    $root = tmpRoot();
+    $old = "# FluxFiles upload-root guard: uploaded files are data, never code.\n<FilesMatch \"\\.(?i:html?)$\">\n</FilesMatch>\n";
+    file_put_contents($root . '/.htaccess', $old);
+    localFs($root)->write('a.txt', 'x');
+    assertTrue(file_get_contents($root . '/.htaccess') === UploadRootGuard::HTACCESS, 'old guard not refreshed');
     rmrf($root);
 });
 

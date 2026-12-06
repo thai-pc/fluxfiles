@@ -614,6 +614,36 @@ test('DB backend: the disk root is blocked by ANY active hold (bidirectional) bu
     }
 });
 
+test('audit 2026-12-06: prefix matches are byte-exact (SQLite LIKE ignores case)', function () use ($repo, $conn) {
+    $d = 'casecheck';
+    $repo->save($d, 'docs/report.txt', ['title' => 'Bob report', 'uploaded_by' => 'bob']);
+    $repo->save($d, 'DOCS/a.txt', ['title' => 'Alice report', 'uploaded_by' => 'alice']);
+    $repo->save($d, 'acme/x.txt', ['title' => 'tenant one report']);
+    $repo->save($d, 'ACME/y.txt', ['title' => 'tenant two report']);
+    $repo->save($d, 'a_b/z.txt', ['title' => 'underscore report']);
+    $repo->save($d, 'aXb/w.txt', ['title' => 'wildcard report']);
+
+    $repo->deleteChildren($d, 'DOCS');
+    assertTrue($repo->get($d, 'docs/report.txt') !== null, "deleting DOCS/ must not wipe docs/ rows (owner_only bypass)");
+    assertEqual(null, $repo->get($d, 'DOCS/a.txt'), 'DOCS/ rows are deleted');
+
+    $paths = array_column($repo->search($d, 'report', 50, 'acme'), 'file_key');
+    assertTrue(in_array('acme/x.txt', $paths, true) && !in_array('ACME/y.txt', $paths, true), 'search scoped to acme never returns ACME rows: ' . json_encode($paths));
+    $paths = array_column($repo->search($d, 'report', 50, 'a_b'), 'file_key');
+    assertTrue($paths === ['a_b/z.txt'], 'underscore stays literal: ' . json_encode($paths));
+
+    $repo->trackDir($d, 'shared/inner');
+    $repo->trackDir($d, 'SHARED/inner');
+    $repo->deleteDirPrefix($d, 'SHARED');
+    $dirs = array_keys($repo->dirsCreated($d));
+    assertTrue(in_array('shared/inner', $dirs, true) && !in_array('SHARED/inner', $dirs, true), 'deleteDirPrefix is exact: ' . json_encode($dirs));
+    $folders = array_column($repo->searchFolders($d, 'inner', 50, 'shared'), 'dir_key');
+    assertTrue($folders === ['shared/inner'], 'searchFolders is exact: ' . json_encode($folders));
+
+    $rows = iterator_to_array((new \FluxFiles\Db\MetadataExporter($conn))->rows($d, 'acme'), false);
+    assertEqual(['acme/x.txt'], array_column($rows, 'path'), 'export is exact');
+});
+
 @unlink($dbFile);
 @unlink($dbFile . '-wal');
 @unlink($dbFile . '-shm');
