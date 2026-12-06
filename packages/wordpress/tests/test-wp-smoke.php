@@ -5471,25 +5471,32 @@ test('notify/test has its own 5/min bucket on top of the write bucket, as core d
     });
 });
 
-test('Bearer JWT: a deleted or demoted WordPress user no longer authenticates', function () {
+test('Bearer JWT: a deleted or demoted WordPress user no longer authenticates (wp_cap tokens only)', function () {
     $GLOBALS['WP_USERS'] = [8101 => true, 8102 => true];
     if (!function_exists('get_userdata')) {
         function get_userdata($id) { return !empty($GLOBALS['WP_USERS'][$id]) ? (object) ['ID' => $id] : false; }
     }
     $prevCaps = $GLOBALS['WP_CAPS'];
     $GLOBALS['WP_CAPS']['upload_files'] = true;
-    $as = static function ($sub): mixed {
-        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . (is_int($sub)
-            ? FluxFilesPlugin::generateToken($sub)
-            : \FluxFiles\JwtCompat::encode(['sub' => $sub, 'iat' => time(), 'exp' => time() + 300, 'jti' => bin2hex(random_bytes(4)),
-                'disks' => ['local'], 'perms' => ['read']], (string) get_option('fluxfiles_secret', '')));
+    $check = static function (string $token): mixed {
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
         return FluxFilesApi::checkAuth(new WP_REST_Request());
     };
-    assertTrue($as(8101) === true, 'existing user with the capability passes');
-    assertEqual('fluxfiles_user_gone', $as(8999)->get_error_code(), 'deleted user -> fluxfiles_user_gone');
+    $capped = static fn (int $sub): string => FluxFilesPlugin::generateToken($sub, ['claims' => ['wp_cap' => 'upload_files']]);
+    assertTrue($check($capped(8101)) === true, 'existing user with the capability passes');
+    assertEqual('fluxfiles_user_gone', $check($capped(8999))->get_error_code(), 'deleted user -> fluxfiles_user_gone');
+    // An explicit role/perms or BYOB token (no wp_cap) was never tied to the
+    // capability: a Subscriber's viewer token, or an external numeric id, keeps working.
+    assertTrue($check(FluxFilesPlugin::generateToken(8999, ['role' => 'viewer'])) === true, 'no wp_cap: unknown numeric sub is not re-checked');
     $GLOBALS['WP_CAPS']['upload_files'] = false;
-    assertEqual('fluxfiles_user_forbidden', $as(8102)->get_error_code(), 'demoted user -> fluxfiles_user_forbidden');
-    assertTrue($as('headless-app') === true, 'a non-numeric sub (headless token) is left alone');
+    assertEqual('fluxfiles_user_forbidden', $check($capped(8102))->get_error_code(), 'demoted user -> fluxfiles_user_forbidden');
+    assertTrue($check(FluxFilesPlugin::generateToken(8102, ['role' => 'viewer'])) === true, 'no wp_cap: explicit-role token is not re-checked');
+    assertTrue($check(\FluxFiles\JwtCompat::encode(['sub' => 'headless-app', 'iat' => time(), 'exp' => time() + 300, 'jti' => bin2hex(random_bytes(4)),
+        'disks' => ['local'], 'perms' => ['read']], (string) get_option('fluxfiles_secret', ''))) === true, 'a non-numeric sub (headless token) is left alone');
+    $GLOBALS['WP_CAPS']['upload_files'] = true;
+    $GLOBALS['WP_CURRENT_USER'] = $GLOBALS['WP_CURRENT_USER'] ?? null;
+    $payload = json_decode(base64_decode(strtr(explode('.', FluxFilesPlugin::tokenForCurrentUser())[1], '-_', '+/')), true);
+    assertEqual('upload_files', $payload['wp_cap'] ?? null, 'the implicit (shortcode/editor) token carries wp_cap');
     $GLOBALS['WP_CAPS'] = $prevCaps;
     unset($_SERVER['HTTP_AUTHORIZATION']);
 });

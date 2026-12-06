@@ -214,8 +214,12 @@ CREATE TABLE {$tRate} (
             set_transient('fluxfiles_db_retry', 1, self::RETRY_AFTER);
             return false;
         }
-        if (is_string($previous) && $previous !== '' && version_compare($previous, '1.7.0', '<') && $bin !== '') {
-            self::binaryKeyColumns($bin);
+        if (is_string($previous) && $previous !== '' && version_compare($previous, '1.7.0', '<') && $bin !== ''
+            && !self::binaryKeyColumns($bin)) {
+            // Leave the old version recorded so the conversion is tried again.
+            update_option('fluxfiles_db_error', 'binary collation upgrade' . ($wpdb->last_error ? ' — ' . $wpdb->last_error : ''), false);
+            set_transient('fluxfiles_db_retry', 1, self::RETRY_AFTER);
+            return false;
         }
         update_option('fluxfiles_db_version', self::VERSION);
         delete_option('fluxfiles_db_error');
@@ -233,7 +237,7 @@ CREATE TABLE {$tRate} (
      * trash and audit filters). dbDelta compares column types only, never collations, so
      * switch them to the binary collation here, once.
      */
-    private static function binaryKeyColumns(string $bin): void
+    private static function binaryKeyColumns(string $bin): bool
     {
         global $wpdb;
         $columns = [
@@ -255,11 +259,14 @@ CREATE TABLE {$tRate} (
                     $parts[] = "MODIFY {$col} {$type}{$bin} {$null}";
                 }
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- one-off collation upgrade; $table is the plugin's own table, the rest are constants above
-                $wpdb->query("ALTER TABLE `{$table}` " . implode(', ', $parts));
+                if ($wpdb->query("ALTER TABLE `{$table}` " . implode(', ', $parts)) === false) {
+                    return false;
+                }
             }
         } finally {
             $wpdb->suppress_errors($suppressed);
         }
+        return true;
     }
 
     /** Drop the pre-1.6.0 indexes REBUILT_INDEXES lists, where they exist. */

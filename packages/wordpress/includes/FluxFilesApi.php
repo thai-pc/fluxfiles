@@ -749,6 +749,23 @@ class FluxFilesApi
     }
 
     /**
+     * One claim from a Bearer JWT whose signature JwtMiddleware::handle() has just
+     * verified (read from the payload segment; null when absent).
+     *
+     * @return mixed
+     */
+    private static function bearerClaim(string $jwt, string $name)
+    {
+        $parts = explode('.', $jwt);
+        if (count($parts) !== 3) {
+            return null;
+        }
+        $json = base64_decode(strtr($parts[1], '-_', '+/'), true);
+        $payload = is_string($json) ? json_decode($json, true) : null;
+        return is_array($payload) ? ($payload[$name] ?? null) : null;
+    }
+
+    /**
      * Permission callback — accept either:
      *   1. A valid Bearer JWT (signed with FLUXFILES_SECRET), used by fm.js
      *      from inside the iframe.
@@ -774,17 +791,19 @@ class FluxFilesApi
                 FluxFilesPlugin::debugLog('FluxFiles: Bearer rejected — ' . $e->getMessage());
                 return false;
             }
-            // A token minted for a WordPress user (numeric `sub`) must not outlive that
-            // user: re-check, on every request, that the account still exists and still
-            // holds the capability the token was issued under. A deleted or demoted user
-            // would otherwise keep the full token until it expires. A non-numeric `sub`
-            // is a headless token minted outside WordPress and is left alone.
+            // A token the plugin minted for the logged-in user under its capability bar
+            // (claim `wp_cap`, set only by tokenForCurrentUser()'s implicit path) must
+            // not outlive that user: re-check, on every request, that the account still
+            // exists and still holds that capability. Tokens minted with an explicit
+            // role/perms, BYOB tokens and tokens minted outside WordPress carry no
+            // `wp_cap` and are left alone (they were never tied to the capability).
             $sub = (string) $claims->userId;
-            if ($sub !== '' && ctype_digit($sub) && (int) $sub > 0) {
+            $wpCap = self::bearerClaim($m[1], 'wp_cap');
+            if (is_string($wpCap) && $wpCap !== '' && ctype_digit($sub) && (int) $sub > 0) {
                 if (!get_userdata((int) $sub)) {
                     return new \WP_Error('fluxfiles_user_gone', 'The WordPress user this token was issued to no longer exists.', ['status' => 401]);
                 }
-                if (!user_can((int) $sub, self::requiredCapability())) {
+                if (!user_can((int) $sub, $wpCap)) {
                     return new \WP_Error('fluxfiles_user_forbidden', 'The WordPress user this token was issued to no longer has access to FluxFiles.', ['status' => 403]);
                 }
             }
@@ -3591,8 +3610,11 @@ class FluxFilesApi
             }
             // The size declared at init bounds the part numbers and the stored bytes
             // (a part PUT cannot bind its own size).
-            $size = (int) ($body['size'] ?? 0);
-            if ($size <= 0 || ($claims->maxUploadMb > 0 && $size > $claims->maxUploadMb * 1024 * 1024)) {
+            // No size (an older client): bounded by max_upload itself.
+            $cap = $claims->maxUploadMb > 0 ? $claims->maxUploadMb * 1024 * 1024 : null;
+            $rawSize = $body['size'] ?? null;
+            $size = ($rawSize === null || $rawSize === '') ? $cap : (int) $rawSize;
+            if ($size !== null && ($size <= 0 || ($cap !== null && $size > $cap))) {
                 throw new ApiException('Invalid size', 413, 'upload_too_large', ['max' => $claims->maxUploadMb . 'MB']);
             }
 

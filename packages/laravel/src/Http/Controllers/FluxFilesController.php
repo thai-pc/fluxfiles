@@ -2518,8 +2518,11 @@ class FluxFilesController
             }
             // The size declared at init bounds the part numbers and the stored bytes
             // (a part PUT cannot bind its own size); core >= 1.8.6 enforces it.
-            $size = (int) $request->input('size', 0);
-            if ($size <= 0 || ($claims->maxUploadMb > 0 && $size > $claims->maxUploadMb * 1024 * 1024)) {
+            // No size (an older core's fm.js, or an SDK): bounded by max_upload itself.
+            $cap = $claims->maxUploadMb > 0 ? $claims->maxUploadMb * 1024 * 1024 : null;
+            $rawSize = $request->input('size');
+            $size = ($rawSize === null || $rawSize === '') ? $cap : (int) $rawSize;
+            if ($size !== null && ($size <= 0 || ($cap !== null && $size > $cap))) {
                 throw new ApiException('Invalid size', 413, 'upload_too_large', ['max' => $claims->maxUploadMb . 'MB']);
             }
             $key = $fm->validateScopedPath($key);

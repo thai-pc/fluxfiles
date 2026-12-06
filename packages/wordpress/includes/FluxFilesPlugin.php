@@ -1618,6 +1618,14 @@ HTACCESS;
                 && !current_user_can(FluxFilesApi::requiredCapability())) {
                 throw new \RuntimeException('The current WordPress user may not use FluxFiles.');
             }
+            // Record the capability this token was issued under, so checkAuth() can
+            // re-check it on every request (a deleted or demoted user loses access at
+            // once). Only this implicit path carries it: a token minted with an explicit
+            // role/perms, a BYOB token, or one minted outside WordPress was never tied
+            // to the capability and is not re-checked.
+            if (class_exists('FluxFilesApi')) {
+                $overrides['claims'] = (array) ($overrides['claims'] ?? []) + ['wp_cap' => FluxFilesApi::requiredCapability()];
+            }
             $role = self::roleForCapabilities();
             if ($role !== null) {
                 $overrides['role']  = $role;

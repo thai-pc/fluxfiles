@@ -36,7 +36,7 @@ return new class extends Migration
     private function apply(string $collation): void
     {
         $conn = DB::connection(config('fluxfiles.db_connection'));
-        if ($conn->getDriverName() !== 'mysql') {
+        if (!in_array($conn->getDriverName(), ['mysql', 'mariadb'], true)) {
             return;
         }
         $schema = $conn->getSchemaBuilder();

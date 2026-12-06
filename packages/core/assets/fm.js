@@ -1974,7 +1974,7 @@ function fluxFilesApp() {
                     };
 
                     let res = null;
-                    if (file.size > 10 * 1024 * 1024 && this.currentDisk !== 'local' && this.diskDriver === 's3') {
+                    if (file.size > 10 * 1024 * 1024 && this.currentDisk !== 'local' && this.diskDriver === 's3' && this.tokenAllows('allow_chunk_upload', true)) {
                         res = await this.chunkUpload(file, this.currentDisk, this.currentPath, onFrac);
                     } else if (file.size > 8 * 1024 * 1024) {
                         // Resumable (tus) for local/SFTP: no PHP post_max_size ceiling and a
@@ -5289,7 +5289,7 @@ function fluxFilesApp() {
                 const data = await this.api('POST', '/api/fm/presign', {
                     disk: this.currentDisk, path: file.key, method: 'GET', ttl: this.previewUrlTtl,
                 });
-                if (data && data.url) file.url = data.url;
+                if (data && data.url) { const u = this._absUrl(data.url); if (u) file.url = u; }
             } catch (e) { /* keep the old URL; the viewer shows its own error */ }
         },
 
@@ -5328,8 +5328,15 @@ function fluxFilesApp() {
                 let saved = data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
                 // A long batch stops at the server's time budget and lists the rest.
                 for (let guard = 0; data.truncated && Array.isArray(data.remaining) && data.remaining.length && guard < 50; guard++) {
-                    data = await this.api('POST', '/api/fm/optimize', { disk: this.currentDisk, paths: data.remaining });
-                    saved += data.total_saved_bytes || 0;
+                    const rest = data.remaining;
+                    try {
+                        data = await this.api('POST', '/api/fm/optimize', rest.length === 1
+                            ? { disk: this.currentDisk, path: rest[0] }
+                            : { disk: this.currentDisk, paths: rest });
+                    } catch (e) {
+                        break; // one bad leftover file must not turn the batch's savings into an error
+                    }
+                    saved += data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
                 }
                 if (saved > 0) {
                     this.showToast(this.t('optimize.saved', { size: this.formatSize(saved), pct: data.saved_pct != null ? data.saved_pct : '' }) || ('Saved ' + this.formatSize(saved)));

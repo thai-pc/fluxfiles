@@ -403,7 +403,9 @@ try {
     // so a scoped token's buckets are keyed on sub + prefix: one tenant cannot use up
     // another tenant's limits. An unscoped token keeps the plain sub key.
     $rlPrefix = trim($claims->pathPrefix, '/');
-    $rlKey = $rlPrefix === '' ? $claims->userId : $claims->userId . '@' . $rlPrefix;
+    // Hashed: the DB limiter stores the key in a VARCHAR(191), and sub + a deep
+    // prefix can be longer than that.
+    $rlKey = $rlPrefix === '' ? $claims->userId : $claims->userId . '@' . substr(hash('sha256', $rlPrefix), 0, 24);
     $isTus = $uri === '/api/fm/tus' || str_starts_with($uri, '/api/fm/tus/');
     if ($isTus && in_array($method, ['PATCH', 'HEAD'], true)) {
         // One large file = hundreds of PATCH chunks: its own roomy bucket, or the
@@ -1487,6 +1489,23 @@ function routeRequest(
 }
 
 /** The full decoded JSON body (for routes with optional fields). */
+/**
+ * The size bound for /chunk/presign: the declared `size`, capped by max_upload, or
+ * max_upload itself when the client sent none (null = no bound at all).
+ */
+function ff_chunk_declared_size($raw, int $maxUploadMb): ?int
+{
+    $cap = $maxUploadMb > 0 ? $maxUploadMb * 1024 * 1024 : null;
+    if ($raw === null || $raw === '') {
+        return $cap;
+    }
+    $size = (int) $raw;
+    if ($size <= 0 || ($cap !== null && $size > $cap)) {
+        throw new ApiException('Invalid size', 413, 'upload_too_large', ['max' => $maxUploadMb . 'MB']);
+    }
+    return $size;
+}
+
 function jsonBodyAll(): array
 {
     $body = json_decode((string) file_get_contents('php://input'), true);
@@ -1966,7 +1985,8 @@ function handleChunkInit(
 function handleChunkPresign(\FluxFiles\ChunkUploader $chunker, \FluxFiles\Claims $claims, FileManager $fm): array
 {
     $claims->requirePerm('write');
-    [$disk, $key, $uploadId, $partNumber, $size] = jsonBody('disk', 'key', 'upload_id', 'part_number', 'size');
+    $presignBody = jsonBodyAll();
+    [$disk, $key, $uploadId, $partNumber] = jsonBody('disk', 'key', 'upload_id', 'part_number');
     $claims->requireDisk($disk);
     if (!$claims->allowChunkUpload) {
         throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
@@ -1975,11 +1995,9 @@ function handleChunkPresign(\FluxFiles\ChunkUploader $chunker, \FluxFiles\Claims
         throw new ApiException('Access denied to path', 403, 'path_denied');
     }
     // The size declared at init bounds the part numbers and the bytes already stored
-    // (a part PUT cannot bind its own size). Never above this token's max_upload.
-    $size = (int) $size;
-    if ($size <= 0 || ($claims->maxUploadMb > 0 && $size > $claims->maxUploadMb * 1024 * 1024)) {
-        throw new ApiException('Invalid size', 413, 'upload_too_large', ['max' => $claims->maxUploadMb . 'MB']);
-    }
+    // (a part PUT cannot bind its own size). Never above this token's max_upload; a
+    // client that sends no size (an older UI or SDK) is bounded by max_upload itself.
+    $size = ff_chunk_declared_size($presignBody['size'] ?? null, $claims->maxUploadMb);
     // Normalize BEFORE building any downstream path — see validateScopedPath().
     $key = $fm->validateScopedPath($key);
     return $chunker->presignPart($disk, $key, $uploadId, (int) $partNumber, 3600, $size);

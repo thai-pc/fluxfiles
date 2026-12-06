@@ -80,6 +80,7 @@ and [CompleteMultipartUpload](https://docs.aws.amazon.com/AmazonS3/latest/API/AP
 | `perms` | string[] | `["read"]` | `read`, `write`, `delete`, `audit`. `audit` (off unless granted — the `admin`/`superadmin` role presets include it) gates the activity log, compliance scorecard, legal-hold management, retention runs, fixity check and audit export/verify/purge. |
 | `disks` | string[] | `["local"]` | Allowed disk names. |
 | `prefix` | string | `""` | Path scope — all access sandboxed under this. |
+| `wp_cap` | string | — | **WordPress plugin only, set by the plugin.** The capability a token minted for the logged-in user (shortcode, block, media button) was issued under; the plugin re-checks on every request that the user still exists and still holds it. Tokens minted with an explicit `role`/`perms`, BYOB tokens and tokens minted outside WordPress carry none and are not re-checked. Core ignores it. |
 
 ### 2.2 Access & permissions
 | Claim | Type | Default | Notes |
