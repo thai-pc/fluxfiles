@@ -8,13 +8,18 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.66] — 2026-12-06
+
+> Released: `core-v1.8.5`, then `wordpress-v1.3.9` (bundles core 1.8.5, floor `^1.8.5`) and `laravel-v1.1.4`: the WordPress.org review round 4 fixes and the same classes found by a follow-up audit.
+
 ### Security
 - Core, Laravel, WordPress: `show_hidden` is enforced on every route that names a path. A token without it could read a dotfile's metadata (`GET /metadata`) and legal-hold status (`GET /hold/status`), delete or trash a dotfile by name, create a dot-folder (`/mkdir`), remove a watermark from one, see trashed dotfiles in `/trash/list` (and purge them), and see dot-folder names in the `/usage` breakdown. New `FileManager::assertCanReadScopedPath()`; `QuotaManager::getUsageBreakdown()` takes `$showHidden` (default `true`, the old behaviour); core caches the two breakdowns apart (`_fluxfiles/usage-v2.json` / `usage-hidden.json`; the old `usage.json` is no longer read). Found by the WordPress.org review (round 4) and a follow-up audit.
+- WordPress: metadata GET and hold status use `assertCanReadScopedPath()` (with the floor bump to core ^1.8.5).
 - WordPress: the `/usage` transient key includes the disk's storage identity (driver, bucket, endpoint, root, …; never credentials) and the `show_hidden` view, so two BYOB tokens with the same disk name and prefix no longer share a cached breakdown.
 
 ### Changed
 - Core: `TempDir::useLockHost()` / `lockDir()` — one host-overridable place for lock files that outlive a request (per-disk metadata host locks, `/img` transform locks, URL-import slots). Standalone behaviour is unchanged. New `WarnThrottle` (marker file in TempDir) for the large-index warning.
-- WordPress: lock files live in `<storage>/locks/` under `wp_upload_dir()` (removed on uninstall), never in the plugin folder (`storage/locks`, where S3/SFTP metadata locks went before) or the temp dir; with no usable uploads dir, locks are skipped. `WarnThrottle` is a transient in the zip (`core-overrides/`). The nginx notice no longer derives a storage URL from `ABSPATH` + `site_url()`. `basePath()` is gone and `corePath()`'s monorepo fallback is stripped from the zip (`@fluxfiles-dev-only`). `check-wp-dist.php` rejects `touch()` and unstripped dev-only lines.
+- WordPress: lock files live in `<storage>/locks/` under `wp_upload_dir()` (removed on uninstall), never in the plugin folder (`storage/locks`, where S3/SFTP metadata locks went before) or the temp dir; with no usable uploads dir, locks are skipped. `WarnThrottle` is a transient and `TempDir` uses `wp_mkdir_p()`/`wp_is_writable()` in the zip (`core-overrides/`). The nginx notice no longer derives a storage URL from `ABSPATH` + `site_url()`. `basePath()` is gone and `corePath()`'s monorepo fallback is stripped from the zip (`@fluxfiles-dev-only`). `check-wp-dist.php` rejects `touch()` and unstripped dev-only lines.
 
 ## [1.0.65] — 2026-12-05
 

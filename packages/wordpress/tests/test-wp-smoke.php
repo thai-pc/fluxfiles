@@ -2288,6 +2288,30 @@ test('A-H2: metadata save/delete/get refuse system paths (_fluxfiles/) like core
     assertEqual(403, $get->get_status(), 'get on _fluxfiles/ refused');
 });
 
+test('round 4: a metadata read of a dotfile path needs show_hidden, like listing it', function () use ($ffAsUser) {
+    $ffAsUser(7871, ['show_hidden' => false], function () {
+        $r = (new FluxFilesApi())->handleGetMetadata(new WP_REST_Request([], ['disk' => 'local', 'key' => '.env']));
+        assertEqual(403, $r->get_status(), 'hidden path refused without show_hidden');
+        $r = (new FluxFilesApi())->handleGetMetadata(new WP_REST_Request([], ['disk' => 'local', 'key' => 'docs/.private/a.txt']));
+        assertEqual(403, $r->get_status(), 'hidden folder segment refused too');
+        $r = (new FluxFilesApi())->handleGetMetadata(new WP_REST_Request([], ['disk' => 'local', 'key' => 'docs/a.txt']));
+        assertEqual(200, $r->get_status(), 'a visible path still reads');
+    });
+    $ffAsUser(7872, ['show_hidden' => true], function () {
+        $r = (new FluxFilesApi())->handleGetMetadata(new WP_REST_Request([], ['disk' => 'local', 'key' => '.env']));
+        assertEqual(200, $r->get_status(), 'show_hidden allows it');
+    });
+});
+
+test('round 4: hold status refuses dotfiles and system paths', function () use ($ffAsUser) {
+    $ffAsUser(7873, ['show_hidden' => false], function () {
+        $api = new FluxFilesApi();
+        assertEqual(403, $api->handleHoldStatus(new WP_REST_Request([], ['disk' => 'local', 'path' => '.env']))->get_status(), 'dotfile refused');
+        assertEqual(403, $api->handleHoldStatus(new WP_REST_Request([], ['disk' => 'local', 'path' => '_fluxfiles/holds.json']))->get_status(), 'system path refused');
+        assertEqual(200, $api->handleHoldStatus(new WP_REST_Request([], ['disk' => 'local', 'path' => 'docs/a.txt']))->get_status(), 'visible path answers');
+    });
+});
+
 test('round 4: the usage cache key names the storage, not only the disk name', function () {
     $a = FluxFilesApi::storageIdentity(['driver' => 's3', 'bucket' => 'tenant-a', 'region' => 'auto', 'key' => 'K1', 'secret' => 'S1']);
     $b = FluxFilesApi::storageIdentity(['driver' => 's3', 'bucket' => 'tenant-b', 'region' => 'auto', 'key' => 'K1', 'secret' => 'S1']);

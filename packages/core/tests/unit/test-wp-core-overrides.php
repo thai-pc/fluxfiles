@@ -75,4 +75,22 @@ $check('WarnThrottle override: transient-backed, once per window per key', $out 
 $wt = (string) file_get_contents($dir . '/WarnThrottle.php');
 $check('WarnThrottle override writes no file', preg_match('/\b(?:touch|file_put_contents|fopen|mkdir)\s*\(/', $wt) !== 1);
 
+// The TempDir override: WordPress helpers, <host>/<purpose>, null when the host has none.
+$root = sys_get_temp_dir() . '/ffov-' . bin2hex(random_bytes(4));
+$code = 'namespace { function untrailingslashit($s) { return rtrim($s, "/\\\\"); } '
+    . 'function get_temp_dir() { return sys_get_temp_dir() . "/"; } '
+    . 'function wp_mkdir_p($d) { return is_dir($d) || mkdir($d, 0777, true); } '
+    . 'function wp_is_writable($d) { return is_writable($d); } } '
+    . 'namespace { require ' . var_export($dir . '/TempDir.php', true) . '; '
+    . '$r = ' . var_export($root, true) . '; '
+    . '\\FluxFiles\\TempDir::useLockHost(fn () => $r . "/"); $a = \\FluxFiles\\TempDir::lockDir("locks"); '
+    . '\\FluxFiles\\TempDir::useLockHost(fn () => null); $b = \\FluxFiles\\TempDir::lockDir("locks"); '
+    . 'echo json_encode([$a === $r . "/locks" && is_dir($a), $b, \\FluxFiles\\TempDir::path() === rtrim(sys_get_temp_dir(), "/")]); }';
+$proc = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+$out = is_resource($proc) ? stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]) : '';
+if (is_resource($proc)) { fclose($pipes[1]); fclose($pipes[2]); proc_close($proc); }
+$check('TempDir override: lock dir under the host, null without one, temp = get_temp_dir()', trim((string) $out) === '[true,null,true]');
+@rmdir($root . '/locks');
+@rmdir($root);
+
 exit($fail ? 1 : 0);
