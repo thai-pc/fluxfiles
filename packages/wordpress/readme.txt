@@ -195,6 +195,8 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 * Security: chunked uploads to cloud storage are bounded by the declared file size; extra parts are refused and the unfinished upload is cleaned up.
 * Security: files uploaded to cloud storage are stored with the type that matches their extension, and types that could run script are stored as downloads.
 * Security: the uploads folder's protection files can no longer be deleted, renamed or replaced through the file manager.
+* Security: a FluxFiles token stops working as soon as its WordPress user is deleted or loses the capability that issued it, instead of at its expiry.
+* Security: the "send test notice" action is limited to 5 per minute.
 * Updates the bundled FluxFiles core to 1.8.6.
 
 = 1.3.9 =

@@ -10,7 +10,7 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [1.0.67] — 2026-12-06
 
-> Released: `core-v1.8.6`, then `laravel-v1.1.5` and `wordpress-v1.3.10` (bundles core 1.8.6; floor stays `^1.8.5`): the findings of a full security audit of core, the paid modules, every adapter and the docs.
+> Released: `core-v1.8.6`, then `laravel-v1.1.5`, `wordpress-v1.3.10` (bundles core 1.8.6; floor stays `^1.8.5`) and `mcp-v1.1.4`: the findings of a full security audit of core, the paid modules, every adapter and the docs.
 
 ### Security
 - Core: the Apache guard that core writes into a local disk root (`UploadRootGuard`) only sandboxed names ending in `.html/.htm/.xhtml/.shtml/.xml/.svg/.svgz`. Apache's mod_mime maps every extension in a name, so `a.html.zz` and `a.svg.zz` were served as `text/html`/`image/svg+xml`, and `.xht`/`.xsl` were not covered at all: stored XSS for any user with `write` on Apache. The guard (v2) now sends `CSP: sandbox` for every file, forces download of the HTML/XML/SVG family including multi-extension names (`(\.|$)`), forces `application/octet-stream` on HTML/XML (and SVG without mod_headers), serves every file as `application/octet-stream` when mod_headers is missing, and replaces an unmodified older copy of its own file (an operator's `.htaccess`, or an edited copy of the guard, is never touched; the latter is logged). The nginx snippets in `docker/nginx.conf`, DEPLOYMENT and the WordPress README/notice add `.xht`/`.xsl`.
@@ -33,6 +33,13 @@ entry's `> Released:` line names the exact tags it shipped.
 - Core: S3/R2 objects were stored with a Content-Type sniffed from their bytes, so a `.png` whose bytes look like HTML could be served from a public bucket as `text/html`. Every write that creates an object (upload, copy, overwrite, chunk init) stores the extension's type and, for a type that is not safe inline, `Content-Disposition: attachment`. A presigned PUT cannot sign Content-Type, so every PUT-uploaded object is stored with a signed `Content-Disposition: attachment` (API clients must send the returned `headers`, which now include `Content-Type` and `Content-Disposition`; the size-enforcing POST form already pins the type).
 - Core: bookkeeping writes on a public S3 disk (watermark originals, the usage cache, optimize stats, the `/img` variant cache) are written private.
 - Core: a batch `POST /optimize` stops starting new files after a wall-clock budget (`FLUXFILES_OPTIMIZE_BUDGET_SECONDS`, default 25) and returns `truncated: true` + `remaining`; the UI sends the rest again.
+
+- UI: the standalone `?token=` boot is dev-only. The page ignores (and still strips) `?token=` unless the new `FLUXFILES_DEV_TOKEN_URL=1` (or `FLUXFILES_DEBUG=1`) is set; embeds and the server-injected boot are unaffected. **Behaviour change** for anyone opening `/public/index.html?token=…` outside local testing: use the SDK or an adapter instead.
+- UI: file URLs from the API (`url`, `permanent_url`, `img_base`, variant URLs, the preview refresh) are accepted only as http(s) or same-origin paths; `office_url`/`esign_url` receive an absolute file URL; downloads open with `rel="noopener noreferrer"`.
+- Core, Laravel, WordPress: `/public` sends `Content-Security-Policy: base-uri 'none'; form-action 'self'` (plus `frame-ancestors` when configured) and the CORS answer carries `Vary: Origin`.
+- Laravel, WordPress: `/notify/test` (an outbound e-mail per call) has the 5/min bucket core already applied.
+- WordPress: a Bearer token whose numeric `sub` names a deleted user is refused (`401 fluxfiles_user_gone`), and one whose user no longer has the required capability is refused (`403 fluxfiles_user_forbidden`), on every request rather than only when the token was issued.
+- MCP (`mcp-v1.1.4`): every tool that is not read-only is annotated `destructiveHint: true`, so clients ask before running it.
 
 ### Docs
 - DEPLOYMENT and GUIDE: storage permissions (`750`/`640`, owner = PHP-FPM user), who may frame the UI, quota versus abandoned multipart uploads, loopback-only port bindings in every Docker example, secrets generated instead of copied, `owner_only` backfill for pre-existing files. `docker/entrypoint.sh` writes `.env` under `umask 077`.
