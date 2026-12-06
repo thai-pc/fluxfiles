@@ -8,8 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.66] — 2026-12-06
+
+> Released: `core-v1.8.5`, then `wordpress-v1.3.9` (bundles core 1.8.5, floor `^1.8.5`) and `laravel-v1.1.4`: the WordPress.org review round 4 fixes and the same classes found by a follow-up audit.
+
 ### Security
 - Core, Laravel, WordPress: `show_hidden` is enforced on every route that names a path. A token without it could read a dotfile's metadata (`GET /metadata`) and legal-hold status (`GET /hold/status`), delete or trash a dotfile by name, create a dot-folder (`/mkdir`), remove a watermark from one, see trashed dotfiles in `/trash/list` (and purge them), and see dot-folder names in the `/usage` breakdown. New `FileManager::assertCanReadScopedPath()`; `QuotaManager::getUsageBreakdown()` takes `$showHidden` (default `true`, the old behaviour); core caches the two breakdowns apart (`_fluxfiles/usage-v2.json` / `usage-hidden.json`; the old `usage.json` is no longer read). Found by the WordPress.org review (round 4) and a follow-up audit.
+- WordPress: metadata GET and hold status use `assertCanReadScopedPath()` (with the floor bump to core ^1.8.5).
 - WordPress: the `/usage` transient key includes the disk's storage identity (driver, bucket, endpoint, root, …; never credentials) and the `show_hidden` view, so two BYOB tokens with the same disk name and prefix no longer share a cached breakdown.
 
 ### Changed

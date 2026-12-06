@@ -1916,7 +1916,8 @@ class FluxFilesApi
             $key = $claims->scopePath((string) $key);
             // Normalize + refuse system paths BEFORE the repo builds any path from it —
             // same as core's handleGetMetadata (isPathInScope() validates, not sanitizes).
-            $key = $this->fileManager($claims)->validateScopedPath($key);
+            // Also refuses a dotfile path the token can't see (show_hidden).
+            $key = $this->fileManager($claims)->assertCanReadScopedPath($key, (string) $disk);
 
             return $this->ok($this->metaRepo->get($disk, $key));
         } catch (ApiException $e) {
@@ -3352,7 +3353,8 @@ class FluxFilesApi
                 throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
             }
             $path = (string) ($request->get_param('path') ?? '');
-            $hold = $this->metaRepo->holdCovering($disk, $claims->scopePath($path));
+            // Same path checks as a metadata read: no system paths, no dotfiles without show_hidden.
+            $hold = $this->metaRepo->holdCovering($disk, $this->fileManager($claims)->assertCanReadScopedPath($claims->scopePath($path), $disk));
             if ($hold === null) {
                 return $this->ok(['on_hold' => false]);
             }
