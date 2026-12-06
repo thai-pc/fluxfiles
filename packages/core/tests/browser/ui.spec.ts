@@ -50,16 +50,16 @@ test('the server sets <html lang/dir> for the requested locale (and keeps transl
   await expect(html).toHaveAttribute('translate', 'no');
 });
 
-test('page loads the minified bundle + vendored Alpine, with no third-party script', async ({ page }) => {
+test('page loads the bundle (readable: the suite runs FLUXFILES_DEBUG=1 so ?token= works) + vendored Alpine, with no third-party script', async ({ page }) => {
   const hosts = new Set<string>();
   page.on('request', (r) => hosts.add(new URL(r.url()).host));
   const token = mintToken();
   await page.goto(`/public/index.html?token=${token}&disk=local`);
   await expect(page.locator('.ff-app')).toBeVisible({ timeout: 10_000 });
   const srcs = await page.evaluate(() => Array.from(document.scripts).map((s) => s.getAttribute('src') || ''));
-  expect(srcs.some((s) => /assets\/fm\.min\.js\?v=/.test(s))).toBe(true);
+  expect(srcs.some((s) => /assets\/fm(\.min)?\.js\?v=/.test(s))).toBe(true);
   expect(srcs.some((s) => /assets\/vendor\/alpine\/alpine\.min\.js\?v=/.test(s))).toBe(true);
   // fm.js is defined before Alpine starts (both deferred, in order).
-  expect(srcs.findIndex((s) => /fm\.min\.js/.test(s))).toBeLessThan(srcs.findIndex((s) => /alpine/.test(s)));
+  expect(srcs.findIndex((s) => /assets\/fm(\.min)?\.js/.test(s))).toBeLessThan(srcs.findIndex((s) => /alpine/.test(s)));
   expect([...hosts].filter((h) => !h.startsWith('127.0.0.1'))).toEqual([]);
 });

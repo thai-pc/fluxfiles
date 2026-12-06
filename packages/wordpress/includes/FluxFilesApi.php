@@ -756,7 +756,7 @@ class FluxFilesApi
      *      used when the wrapping page calls our routes through wp.apiFetch,
      *      AND holding requiredCapability().
      */
-    public static function checkAuth(\WP_REST_Request $request): bool
+    public static function checkAuth(\WP_REST_Request $request): bool|\WP_Error
     {
         // get_header() lowercases names, but some servers strip the
         // Authorization header before PHP sees it (Apache + suexec). Fall back
@@ -769,12 +769,26 @@ class FluxFilesApi
                 return false;
             }
             try {
-                JwtMiddleware::handle($m[1], $secret);
-                return true;
+                $claims = JwtMiddleware::handle($m[1], $secret);
             } catch (\Throwable $e) {
                 FluxFilesPlugin::debugLog('FluxFiles: Bearer rejected — ' . $e->getMessage());
                 return false;
             }
+            // A token minted for a WordPress user (numeric `sub`) must not outlive that
+            // user: re-check, on every request, that the account still exists and still
+            // holds the capability the token was issued under. A deleted or demoted user
+            // would otherwise keep the full token until it expires. A non-numeric `sub`
+            // is a headless token minted outside WordPress and is left alone.
+            $sub = (string) $claims->userId;
+            if ($sub !== '' && ctype_digit($sub) && (int) $sub > 0) {
+                if (!get_userdata((int) $sub)) {
+                    return new \WP_Error('fluxfiles_user_gone', 'The WordPress user this token was issued to no longer exists.', ['status' => 401]);
+                }
+                if (!user_can((int) $sub, self::requiredCapability())) {
+                    return new \WP_Error('fluxfiles_user_forbidden', 'The WordPress user this token was issued to no longer has access to FluxFiles.', ['status' => 403]);
+                }
+            }
+            return true;
         }
         return is_user_logged_in() && current_user_can(self::requiredCapability());
     }
@@ -2775,6 +2789,10 @@ class FluxFilesApi
         try {
             $claims = $this->claims($request);
             $this->rateLimit($claims, true);
+            if ($op === 'test') {
+                // Same dedicated 5/min bucket as core: a test send is one real e-mail.
+                $this->bucketLimit($claims, 'notify_test', 5);
+            }
             if (!class_exists(\FluxFiles\NotifyEndpoint::class)) {
                 throw new ApiException('E-mail notices need a newer FluxFiles core', 501, 'module_update_required', ['module' => 'notify']);
             }
@@ -3913,7 +3931,7 @@ class FluxFilesApi
      *
      * @return list<string>
      */
-    public static function uiHtmlHeaders(string $locale): array
+    public static function uiHtmlHeaders(string $locale, bool $harden = true): array
     {
         $headers = [
             'Content-Language: ' . $locale,
@@ -3935,7 +3953,16 @@ class FluxFilesApi
         // Same character allow-list as core: a filter must not be able to smuggle a
         // second directive (`;`) or a header break into the policy.
         if ($frameAncestors !== '' && preg_match('/^[A-Za-z0-9 :\/\.\*\-\']+$/', $frameAncestors)) {
-            $headers[] = 'Content-Security-Policy: frame-ancestors ' . $frameAncestors;
+            $frameAncestors = 'frame-ancestors ' . $frameAncestors;
+        } else {
+            $frameAncestors = '';
+        }
+        // The UI page also gets base-uri/form-action (same as core's /public route; no
+        // script-src: Alpine needs 'unsafe-eval' and the boot scripts are inline). The
+        // module pages only ask for frame-ancestors ($harden = false).
+        $csp = implode('; ', array_filter([$harden ? "base-uri 'none'; form-action 'self'" : '', $frameAncestors]));
+        if ($csp !== '') {
+            $headers[] = 'Content-Security-Policy: ' . $csp;
         }
         return $headers;
     }

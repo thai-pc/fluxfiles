@@ -42,6 +42,8 @@ $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
 if (in_array($origin, $allowedOrigins, true)) {
     header("Access-Control-Allow-Origin: {$origin}");
+    // The value depends on the request Origin, so shared caches must key on it.
+    header('Vary: Origin', false);
     header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, HEAD, DELETE, OPTIONS');
     header('Access-Control-Allow-Headers: Authorization, Content-Type, Tus-Resumable, Upload-Length, Upload-Metadata, Upload-Offset');
     // Resumable (tus) uploads read these from a cross-origin response.
@@ -129,9 +131,11 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
         \FluxFiles\DemoMode::enabled()
             || (($_ENV['FLUXFILES_SSO_ENABLED'] ?? '') === 'true' && \FluxFiles\ModuleRegistry::installed('sso'))
     );
-    if ($frameAncestors !== null) {
-        header('Content-Security-Policy: ' . $frameAncestors);
-    }
+    // Hardening that never breaks the UI: no <base> hijack, forms only to ourselves.
+    // Sent as ONE header together with frame-ancestors. No script-src (the Alpine
+    // build needs 'unsafe-eval' and the boot/locale scripts are inline) and no
+    // object-src 'none' (the PDF preview is an <embed>, which object-src governs).
+    header('Content-Security-Policy: ' . trim("base-uri 'none'; form-action 'self'; " . ($frameAncestors ?? '')));
     $localeJson = $i18n->toJson();
     $locale = $i18n->locale();
     $dir = $i18n->direction();
@@ -191,6 +195,13 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
         if (random_int(1, 20) === 1) {
             $demoPurge = [$_ENV['FLUXFILES_LOCAL_ROOT'] ?? ($stateDir . '/uploads'), $stateDir];
         }
+    }
+
+    // Dev mode (FLUXFILES_DEBUG): only then may the standalone UI boot from a
+    // `?token=<JWT>` query string, which lands in access/proxy logs. Otherwise the
+    // UI ignores (and strips) it and shows the normal auth screen.
+    if ($debugUi) {
+        $html = str_replace('</head>', "<script>window.__FM_DEV__ = true;</script>\n</head>", $html);
     }
 
     // SSO bridge (paid module): tell the standalone UI whether to show the
