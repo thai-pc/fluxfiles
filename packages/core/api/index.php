@@ -1333,7 +1333,8 @@ function routeRequest(
             throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
         }
         $path = (string) ($_GET['path'] ?? '');
-        $hold = $metaRepo->holdCovering($disk, $claims->scopePath($path));
+        // Same path checks as a metadata read: no system paths, no dotfiles without show_hidden.
+        $hold = $metaRepo->holdCovering($disk, $fm->assertCanReadScopedPath($claims->scopePath($path), $disk));
         if ($hold === null) {
             return ['on_hold' => false];
         }
@@ -1527,7 +1528,8 @@ function handleGetMetadata(MetadataRepositoryInterface $metaRepo, \FluxFiles\Cla
     $key = $claims->scopePath((string) $key);
     // Normalize BEFORE building any downstream path — isPathInScope() only
     // validates, it doesn't sanitize. See validateScopedPath()'s doc-comment.
-    $key = $fm->validateScopedPath($key);
+    // and refuse a dotfile path the token can't see (show_hidden), as fileMeta() does.
+    $key = $fm->assertCanReadScopedPath($key, (string) $disk);
     return $metaRepo->get($disk, $key);
 }
 
@@ -1767,7 +1769,8 @@ function handleUsage(QuotaManager $quotaManager, DiskManager $diskManager, \Flux
     // Cache lives in the tenant's own prefix tree (so each prefix has its own
     // file — no cross-tenant contention) and is excluded from the breakdown.
     $pt = trim($prefix, '/');
-    $cachePath = ($pt !== '' ? $pt . '/' : '') . '_fluxfiles/usage.json';
+    // A show_hidden token gets its own file: only its breakdown names dot-folders.
+    $cachePath = ($pt !== '' ? $pt . '/' : '') . '_fluxfiles/' . ($claims->showHidden ? 'usage-hidden.json' : 'usage.json');
 
     // Cumulative "bytes saved" by the Optimization module — read fresh (cheap, and
     // it changes on every optimize, so it's never cached with the breakdown).
@@ -1784,7 +1787,7 @@ function handleUsage(QuotaManager $quotaManager, DiskManager $diskManager, \Flux
 
     $top = $claims->usageTopFoldersCount > 0 ? $claims->usageTopFoldersCount : 10;
     $depth = $claims->usageFolderDepth > 0 ? $claims->usageFolderDepth : 1;
-    $breakdown = $quotaManager->getUsageBreakdown($disk, $prefix, $top, $depth);
+    $breakdown = $quotaManager->getUsageBreakdown($disk, $prefix, $top, $depth, $claims->showHidden);
     $resp = $quotaManager->usageResponse(
         $breakdown,
         $claims->maxStorageMb,

@@ -865,14 +865,10 @@ class FluxFilesAdmin
         // this site's actual content path.
         $baseUrl = FluxFilesStorage::url(FluxFilesStorage::base());
         if ($baseUrl === '') {
-            // No URL mapping (e.g. uploads/wp-content moved elsewhere), but a base
-            // under ABSPATH is still served by nginx from the document root.
-            $abs = rtrim(str_replace('\\', '/', (string) (defined('ABSPATH') ? ABSPATH : '')), '/');
-            $base = FluxFilesStorage::base();
-            if ($abs === '' || strpos($base . '/', $abs . '/') !== 0) {
-                return null; // outside the web root: nothing is web-served
-            }
-            $baseUrl = rtrim((string) (function_exists('site_url') ? site_url() : ''), '/') . substr($base, strlen($abs));
+            // No verified URL for the storage folder (FluxFilesStorage::url() maps it only
+            // through wp_upload_dir()/content_url()), so there is no location to write a
+            // rule for: show no snippet rather than guess one.
+            return null;
         }
         $root = '/' . trim((string) wp_parse_url($baseUrl, PHP_URL_PATH), '/') . '/';
         // Multisite keeps each site's uploads under sites/<blog_id>/uploads/.

@@ -61,4 +61,18 @@ foreach ($overrides as $file) {
 $stub = (string) file_get_contents($dir . '/ExternalProcess.php');
 $check('stub has no process function', preg_match('/\b(?:proc_open|shell_exec|popen|passthru|exec|system)\s*\(/', $stub) !== 1);
 
+// The WarnThrottle override keeps its state in a transient (no file), once per window.
+$code = 'namespace { $GLOBALS["t"] = []; '
+    . 'function get_transient($k) { return $GLOBALS["t"][$k] ?? false; } '
+    . 'function set_transient($k, $v, $ttl) { $GLOBALS["t"][$k] = $v; return true; } } '
+    . 'namespace { require ' . var_export($dir . '/WarnThrottle.php', true) . '; '
+    . '$a = \\FluxFiles\\WarnThrottle::due("k", 60); $b = \\FluxFiles\\WarnThrottle::due("k", 60); $c = \\FluxFiles\\WarnThrottle::due("other", 60); '
+    . 'echo json_encode([$a, $b, $c, count($GLOBALS["t"])]); }';
+$proc = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+$out = is_resource($proc) ? stream_get_contents($pipes[1]) : '';
+if (is_resource($proc)) { fclose($pipes[1]); fclose($pipes[2]); proc_close($proc); }
+$check('WarnThrottle override: transient-backed, once per window per key', $out === '[true,false,true,2]');
+$wt = (string) file_get_contents($dir . '/WarnThrottle.php');
+$check('WarnThrottle override writes no file', preg_match('/\b(?:touch|file_put_contents|fopen|mkdir)\s*\(/', $wt) !== 1);
+
 exit($fail ? 1 : 0);

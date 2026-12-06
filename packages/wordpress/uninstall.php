@@ -4,7 +4,8 @@
  *
  * Always removed: the plugin's settings options, usage transients, the
  * wp_fluxfiles_rate_limits table and the file-backed rate-limit counters
- * (`rate_limit.json`, `rate_limit.d/`), on every site of a multisite network.
+ * (`rate_limit.json`, `rate_limit.d/`) and lock files (`locks/`), on every site of a
+ * multisite network.
  *
  * Kept unless the site opted in (Settings > FluxFiles > "Delete data on
  * uninstall"): everything that belongs to the stored files, i.e. the metadata,
@@ -179,13 +180,13 @@ require_once __DIR__ . '/includes/FluxFilesStorage.php';
         }
     };
 
-    // Rate-limit counters (file-backed limiter) live in the storage root; plain
-    // runtime state, removed on every uninstall.
+    // Rate-limit counters (file-backed limiter, up to 1.3.7) and lock files (`locks/`,
+    // since 1.3.9) live in the storage root; plain runtime state, removed on every uninstall.
     $deleteRateLimits = static function (string $root) use ($rmTree, $unsafeRoot): void {
         if ($root === '' || $root === '/' || $unsafeRoot($root)) {
             return;
         }
-        foreach (['rate_limit.json', 'rate_limit.d'] as $name) {
+        foreach (['rate_limit.json', 'rate_limit.d', 'locks'] as $name) {
             $rmTree($root . '/' . $name);
         }
     };

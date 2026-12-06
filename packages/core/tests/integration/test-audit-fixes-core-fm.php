@@ -288,7 +288,9 @@ test('B8: a trashed dotfile can\'t be restored under a visible name', function (
     [$fm, $meta, $root, , $dm] = hiddenEnv(true);
     $id = $fm->trash('local', '.env')['trash_id'];
     $fm2 = new FileManager($dm, new Claims('u1', ['read', 'write', 'delete'], ['local'], '', 50, null, 0, false), $meta);
-    expectCode('path_denied', fn () => $fm2->restore('local', $id, 'leak.env'));
+    // Since core 1.8.5 the item is not even in this token's trash (same rule as its
+    // listing), so restore stops at the scope check.
+    expectCode('forbidden', fn () => $fm2->restore('local', $id, 'leak.env'));
     assertTrue(!file_exists($root . '/leak.env'), 'not restored');
 });
 

@@ -116,12 +116,19 @@ rm -f "$PLUGIN_DIR/api/RateLimiterFileStorage.php"
 # Host-specific replacements for core classes: the plugin starts no external program
 # (ExternalProcess finds and runs nothing, so Ghostscript/ffmpeg features degrade as when the
 # tools are missing) and sanitizes request variables with WordPress's own functions
-# (RequestInput). Same class names and public API; copied over the core files.
+# (RequestInput), and keeps warning throttles in transients instead of marker files
+# (WarnThrottle). Same class names and public API; copied over the core files.
 for f in "$PLUGIN_DIR"/core-overrides/*.php; do
     [ -f "$PLUGIN_DIR/api/$(basename "$f")" ] || { echo "ERROR: core override $(basename "$f") has no core class to replace" >&2; exit 1; }
     cp "$f" "$PLUGIN_DIR/api/$(basename "$f")"
 done
 rm -rf "$PLUGIN_DIR/core-overrides"
+
+# Lines marked `@fluxfiles-dev-only` exist for the monorepo checkout only (e.g. corePath()'s
+# fallback to packages/core/, which in a site would point into another plugin's folder).
+grep -rl '@fluxfiles-dev-only' "$PLUGIN_DIR/includes" "$PLUGIN_DIR/fluxfiles.php" 2>/dev/null | while read -r f; do
+    grep -v '@fluxfiles-dev-only' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+done
 
 # Every shipped core file must refuse to run outside WordPress: insert the ABSPATH guard right
 # after the namespace declaration (after declare()/the opening tag when there is none).

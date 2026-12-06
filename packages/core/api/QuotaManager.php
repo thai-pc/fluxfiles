@@ -300,7 +300,7 @@ class QuotaManager
      *
      * @return array{total_size:int,raw_total:int,file_count:int,by_type:array<string,array{size:int,count:int}>,by_folder:list<array{path:string,size:int,count:int}>,supported:bool}
      */
-    public function getUsageBreakdown(string $disk, string $prefix, int $topFolders = 10, int $folderDepth = 1): array
+    public function getUsageBreakdown(string $disk, string $prefix, int $topFolders = 10, int $folderDepth = 1, bool $showHidden = true): array
     {
         // SFTP: skip the recursive remote walk — it would hang on a real tree.
         if ($this->recursiveWalkTooSlow($disk)) {
@@ -351,7 +351,17 @@ class QuotaManager
             }
             $segments = explode('/', $rel);
             array_pop($segments); // drop the filename
-            $folder = $segments === [] ? '/' : '/' . implode('/', array_slice($segments, 0, $folderDepth));
+            $shown = array_slice($segments, 0, $folderDepth);
+            // A token without show_hidden never sees a dot-folder's name (its bytes
+            // still count in the totals and by type, as they do against the quota).
+            if (!$showHidden) {
+                foreach ($shown as $seg) {
+                    if ($seg !== '' && $seg[0] === '.') {
+                        continue 2;
+                    }
+                }
+            }
+            $folder = $segments === [] ? '/' : '/' . implode('/', $shown);
             $byFolder[$folder]['size'] = ($byFolder[$folder]['size'] ?? 0) + $size;
             $byFolder[$folder]['count'] = ($byFolder[$folder]['count'] ?? 0) + 1;
         }

@@ -1671,6 +1671,15 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
         if (strtolower($env('FLUXFILES_LOCK_PATH')) === 'off') {
             return $dir = null;   // operator opt-out: no host locks (the pre-1.6.7 behaviour)
         }
+        if (TempDir::hasLockHost()) {
+            // The host (WordPress) decides where locks live; never fall back to the
+            // install's own folder.
+            $dir = TempDir::lockDir('locks');
+            if ($dir === null) {
+                \FluxFiles\Log::warn('FluxFiles: the host lock directory is not writable; S3/SFTP metadata writes are not serialised');
+            }
+            return $dir;
+        }
         if ($env('FLUXFILES_LOCK_PATH') !== '') {
             $candidates[] = rtrim($env('FLUXFILES_LOCK_PATH'), '/');
         }
@@ -2183,12 +2192,9 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
             return;
         }
         $cfg = $this->diskManager->config($disk);
-        $marker = TempDir::path() . '/fluxfiles-index-warn-' . substr(sha1($disk . '|' . ($cfg['bucket'] ?? '') . '|' . ($cfg['root'] ?? '')), 0, 16);
-        $last = @filemtime($marker);
-        if ($last !== false && time() - $last < 3600) {
+        if (!WarnThrottle::due('index-warn|' . $disk . '|' . ($cfg['bucket'] ?? '') . '|' . ($cfg['root'] ?? ''), 3600)) {
             return;
         }
-        @touch($marker);
         \FluxFiles\Log::warn(sprintf(
             "FluxFiles: the metadata index for disk '%s' is %.1f MB. Every list page reads it in full and every "
             . 'write rewrites it, so lists and uploads slow down as it grows. Switch to the database backend '

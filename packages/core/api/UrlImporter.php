@@ -105,7 +105,7 @@ final class UrlImporter
      * (claim, else FLUXFILES_IMPORT_CONCURRENCY, else 3; at most 50). Each running
      * import holds an exclusive flock on one of N slot files; the OS drops the lock
      * when the request ends, even on a crash, so a slot can never stay taken. The
-     * count is per server (slot files live in the system temp dir). If no slot file
+     * count is per server (slot files live in TempDir::lockDir()). If no slot file
      * can be opened at all, the import is not blocked (logged): the per-minute
      * `import_rate_limit` still applies.
      *
@@ -145,11 +145,9 @@ final class UrlImporter
 
     private static function slotDir(): string
     {
-        $dir = TempDir::path() . '/fluxfiles-import-slots';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0700, true);
-        }
-        return $dir;
+        // No usable directory: slotFile() then points nowhere, fopen() fails and
+        // acquireSlot() logs and lets the import through (rate limit still applies).
+        return TempDir::lockDir('import-slots') ?? (TempDir::path() . '/fluxfiles-import-slots');
     }
 
     /**

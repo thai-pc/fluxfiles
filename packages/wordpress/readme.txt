@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1.0
-Stable tag: 1.3.8
+Stable tag: 1.3.9
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -185,6 +185,13 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.9 =
+* Security: a token that cannot see hidden files (names starting with a dot) can no longer read their metadata or legal-hold status, delete, trash or create them, remove a watermark from them, see them in the trash list, or see hidden folder names in the storage usage breakdown.
+* Fix: the storage usage cache now tells apart different bring-your-own storage buckets that use the same disk name, so one bucket's figures are never shown for another.
+* Lock files for cloud storage, image conversion and URL imports are now kept in the plugin's protected folder in uploads, not in the plugin folder or the temporary directory. A repeated-warning throttle now uses a transient instead of a file.
+* The nginx protection notice no longer guesses the storage URL from the WordPress install path. It is shown only when the storage URL is known.
+* Updates the bundled FluxFiles core to 1.8.5.
 
 = 1.3.8 =
 * Fix: activation works on every MySQL and MariaDB version WordPress supports. The tables no longer use JSON columns, and their indexes fit older servers. If a table cannot be created, an admin notice explains why and the plugin tries again later.
@@ -369,6 +376,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.9 =
+Hidden files stay hidden on every route, and lock files move into the plugin's uploads folder. No change to your files or settings.
 
 = 1.3.8 =
 Database tables now work on older MySQL/MariaDB versions, and rate limits move from files to the database. No change to your files or settings.

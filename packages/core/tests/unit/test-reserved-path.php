@@ -211,5 +211,29 @@ test('N1: .gitignore / .gitattributes (sibling files, not a .git/ segment) stay 
     }
 });
 
+test('metadata read: a dotfile path is refused without show_hidden, allowed with it (WordPress.org review round 4)', function () {
+    [$fm, $meta, $dm] = rpEnv();
+    foreach (['.env', 'a/.secret/x.txt'] as $p) {
+        $denied = false;
+        try { $fm->assertCanReadScopedPath($p, 'local'); } catch (ApiException $e) { $denied = $e->getHttpCode() === 403; }
+        assertTrue($denied, "{$p}: hidden path readable without show_hidden");
+    }
+    assertTrue($fm->assertCanReadScopedPath('a/b.txt', 'local') === 'a/b.txt', 'plain path refused');
+    $claims = new Claims('u', ['read'], ['local'], '', 50, null, 0, false);
+    $claims->showHidden = true;
+    assertTrue((new FileManager($dm, $claims, $meta))->assertCanReadScopedPath('.env', 'local') === '.env', 'show_hidden must allow it');
+    $sys = false;
+    try { $fm->assertCanReadScopedPath('_fluxfiles/trash.json', 'local'); } catch (ApiException $e) { $sys = true; }
+    assertTrue($sys, 'system path must still be refused');
+});
+
+test('WarnThrottle: fires once per window per key', function () {
+    $k = 'rp-test-' . uniqid();
+    assertTrue(\FluxFiles\WarnThrottle::due($k, 3600) === true, 'first call must fire');
+    assertTrue(\FluxFiles\WarnThrottle::due($k, 3600) === false, 'second call inside the window must not');
+    assertTrue(\FluxFiles\WarnThrottle::due($k . 'x', 3600) === true, 'another key fires independently');
+    assertTrue(\FluxFiles\WarnThrottle::due($k, 0) === true, 'an elapsed window fires again');
+});
+
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
 exit($failed > 0 ? 1 : 0);

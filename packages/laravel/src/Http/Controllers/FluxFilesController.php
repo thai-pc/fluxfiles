@@ -83,6 +83,27 @@ class FluxFilesController
      * so virus/DLP stay fail-closed — the module gate runs inside the callbacks —
      * and a hook added to core later reaches this adapter without a change here.
      */
+    /**
+     * A path for a READ of data about it (metadata, hold status): scope, system paths
+     * and show_hidden checked. FileManager::assertCanReadScopedPath() is core >= 1.8.5;
+     * on an older core, the dotfile check is done here.
+     */
+    private static function readableScopedPath(FileManager $fm, \FluxFiles\Claims $claims, string $scoped, string $disk): string
+    {
+        if (method_exists($fm, 'assertCanReadScopedPath')) {
+            return $fm->assertCanReadScopedPath($scoped, $disk);
+        }
+        $scoped = $fm->validateScopedPath($scoped, $disk);
+        if (!$claims->showHidden) {
+            foreach (explode('/', trim($claims->unscopePath($scoped), '/')) as $seg) {
+                if ($seg !== '' && $seg[0] === '.') {
+                    throw new ApiException('Access denied to path', 403, 'path_denied');
+                }
+            }
+        }
+        return $scoped;
+    }
+
     private function fileManager(\FluxFiles\Claims $claims): FileManager
     {
         // The AI tagger is wired only for `ai_auto_tag` (and only when a provider is
@@ -879,7 +900,8 @@ class FluxFilesController
             // metadata read/save/delete. scopePath() prefixes it — idempotent for an
             // already-scoped key — and refuses a sibling tenant's path (403 path_denied).
             $key = $claims->scopePath((string) $key);
-            $key = $fm->validateScopedPath($key);
+            // Refuses a dotfile path the token can't see (show_hidden), as core does.
+            $key = self::readableScopedPath($fm, $claims, $key, (string) $disk);
 
             return $this->ok($this->metaRepo->get($disk, $key));
         } catch (ApiException $e) {
@@ -1106,7 +1128,7 @@ class FluxFilesController
             $top = $claims->usageTopFoldersCount > 0 ? $claims->usageTopFoldersCount : 10;
             $depth = $claims->usageFolderDepth > 0 ? $claims->usageFolderDepth : 1;
 
-            $breakdown = $quotaManager->getUsageBreakdown($disk, $claims->pathPrefix, $top, $depth);
+            $breakdown = $quotaManager->getUsageBreakdown($disk, $claims->pathPrefix, $top, $depth, $claims->showHidden);
             $resp = $quotaManager->usageResponse(
                 $breakdown,
                 $claims->maxStorageMb,
@@ -1840,7 +1862,8 @@ class FluxFilesController
                 throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
             }
             $path = (string) $request->query('path', '');
-            $hold = $this->metaRepo->holdCovering($disk, $claims->scopePath($path));
+            // Same path checks as a metadata read: no system paths, no dotfiles without show_hidden.
+            $hold = $this->metaRepo->holdCovering($disk, self::readableScopedPath($this->fileManager($claims), $claims, $claims->scopePath($path), $disk));
             if ($hold === null) {
                 return $this->ok(['on_hold' => false]);
             }
