@@ -10,7 +10,7 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [1.0.67] — 2026-12-06
 
-> Released: `core-v1.8.6`, then `laravel-v1.1.5` and `wordpress-v1.3.10` (bundles core 1.8.6; floor stays `^1.8.5`): the HIGH findings of a full security audit of core, the paid modules, every adapter and the docs.
+> Released: `core-v1.8.6`, then `laravel-v1.1.5`, `wordpress-v1.3.10` (bundles core 1.8.6; floor stays `^1.8.5`) and `mcp-v1.1.4`: the findings of a full security audit of core, the paid modules, every adapter and the docs.
 
 ### Security
 - Core: the Apache guard that core writes into a local disk root (`UploadRootGuard`) only sandboxed names ending in `.html/.htm/.xhtml/.shtml/.xml/.svg/.svgz`. Apache's mod_mime maps every extension in a name, so `a.html.zz` and `a.svg.zz` were served as `text/html`/`image/svg+xml`, and `.xht`/`.xsl` were not covered at all: stored XSS for any user with `write` on Apache. The guard (v2) now sends `CSP: sandbox` for every file, forces download of the HTML/XML/SVG family including multi-extension names (`(\.|$)`), forces `application/octet-stream` on HTML/XML (and SVG without mod_headers), serves every file as `application/octet-stream` when mod_headers is missing, and replaces an unmodified older copy of its own file (an operator's `.htaccess`, or an edited copy of the guard, is never touched; the latter is logged). The nginx snippets in `docker/nginx.conf`, DEPLOYMENT and the WordPress README/notice add `.xht`/`.xsl`.
@@ -21,6 +21,28 @@ entry's `> Released:` line names the exact tags it shipped.
 - Laravel: the default local disk (`storage/app/public/fluxfiles/uploads`, served after `storage:link`) serves uploads from the app's own origin, so on nginx, Valet, Herd and `artisan serve` an uploaded `.svg`/`.html` runs its script as the app (it can read the CSRF token and request a FluxFiles token). The default stays (picked-file URLs must not expire), but `fluxfiles:doctor` and `disk/doctor` now warn about active content on a web-served root and print the nginx rule, and the README says so up front.
 - WordPress: the DB backend's prefix queries are byte-exact too (`CAST(... AS BINARY)`), for sites whose charset is empty and whose tables therefore use a case-insensitive default collation.
 - Build: `.dockerignore` did not exclude the licence/release signing keys (`docs/*.key`, `docs/*.SECRET.txt`), the private docs or the paid modules, and `docker/Dockerfile` does `COPY . .`, so a local `make test` or `docker compose build` from a dev checkout copied them into the image, along with any `.env.*.bak` copy the e2e setup scripts leave behind and nested SQLite databases (the published images are built from clean CI checkouts and were not affected). They are excluded now, and `tests/unit/test-dockerignore-private.php` fails CI when a private `.gitignore` path is missing from `.dockerignore`.
+- Core, Laravel, WordPress: chunked (S3/R2 multipart) uploads were bounded only by the size declared at `/chunk/init`; a part's presigned PUT cannot bind its size, so a client could park any number of bytes in an unfinished upload that quota never sees. `/chunk/presign` takes the declared `size` (the UI sends it; without one the token's `max_upload` is the bound), refuses a part number beyond `ceil(size / 5 MB)`, and aborts the upload (`413 upload_too_large`) once the stored parts exceed the declared size by more than one chunk; a `complete` refused by the size/quota check aborts the upload instead of leaving its parts. New claim `allow_chunk_upload` (default `true`) refuses the chunk routes (`403 chunk_upload_disabled`); named option in every token builder. DEPLOYMENT now recommends an `AbortIncompleteMultipartUpload` lifecycle rule.
+- Core: with `owner_only` on a local disk whose filesystem ignores letter case or Unicode normalization (macOS, Windows, SMB/NFS, casefold ext4), `REPORT.txt` reached `report.txt` while the ownership lookup (exact key) found nothing, so another user could delete, rename or overwrite the file. A path spelled differently from the stored name is refused (`403 path_case_mismatch`).
+- Core: Windows aliases of the reserved `_fluxfiles`/`_variants` folders (trailing dots or spaces, `name::$INDEX_ALLOCATION`, 8.3 short names such as `_FLUXF~1`) are reserved too.
+- Core: the disk root's protection files (the upload-root guard `.htaccess`, an adapter's `hidden_files`) cannot be deleted, renamed or overwritten through the API, by any token.
+- Core: `validateScopedPath()` and `assertCanModifyScopedPath()` (used by modules with request keys) also check the token's path scope.
+- Core: rate-limit buckets are keyed on `sub` + path prefix, so two tenants with the same user id no longer share (and exhaust) each other's limits.
+- Core: `GET /metadata/export` skips dotfiles for a token without `show_hidden`, and reserved paths always.
+- Core: a user id outside printable ASCII was dropped from a presigned upload's owner header (and mangled by some S3-compatible stores), leaving the object ownerless and outside `owner_only`. Such owners are stored as `b64:`-encoded headers and decoded on read.
+- Core, Laravel, WordPress (MySQL/MariaDB): the `disk`, `owner` and rate-limit `identifier` columns used the default case-insensitive collation, so `owner = 'alice'` also matched `Alice`'s rows. They are binary now (core migration `0010_binary_disk_owner.mysql.sql`, which runs on MySQL only; a new Laravel migration; WordPress schema 1.7.0 converts existing tables once). `MigrationRunner` runs a `NNNN_name.<dialect>.sql` file only on that engine.
+- Core: S3/R2 objects were stored with a Content-Type sniffed from their bytes, so a `.png` whose bytes look like HTML could be served from a public bucket as `text/html`. Every write that creates an object (upload, copy, overwrite, chunk init) stores the extension's type and, for a type that is not safe inline, `Content-Disposition: attachment`. A presigned PUT cannot sign Content-Type, so every PUT-uploaded object is stored with a signed `Content-Disposition: attachment` (API clients must send the returned `headers`, which now include `Content-Type` and `Content-Disposition`; the size-enforcing POST form already pins the type).
+- Core: bookkeeping writes on a public S3 disk (watermark originals, the usage cache, optimize stats, the `/img` variant cache) are written private.
+- Core: a batch `POST /optimize` stops starting new files after a wall-clock budget (`FLUXFILES_OPTIMIZE_BUDGET_SECONDS`, default 25) and returns `truncated: true` + `remaining`; the UI sends the rest again.
+
+- UI: the standalone `?token=` boot is dev-only. The page ignores (and still strips) `?token=` unless the new `FLUXFILES_DEV_TOKEN_URL=1` (or `FLUXFILES_DEBUG=1`) is set; embeds and the server-injected boot are unaffected. **Behaviour change** for anyone opening `/public/index.html?token=…` outside local testing: use the SDK or an adapter instead.
+- UI: file URLs from the API (`url`, `permanent_url`, `img_base`, variant URLs, the preview refresh) are accepted only as http(s) or same-origin paths; `office_url`/`esign_url` receive an absolute file URL; downloads open with `rel="noopener noreferrer"`.
+- Core, Laravel, WordPress: `/public` sends `Content-Security-Policy: base-uri 'none'; form-action 'self'` (plus `frame-ancestors` when configured) and the CORS answer carries `Vary: Origin`.
+- Laravel, WordPress: `/notify/test` (an outbound e-mail per call) has the 5/min bucket core already applied.
+- WordPress: a token the plugin minted for the logged-in user (shortcode, block, media button; new claim `wp_cap`) whose user was deleted is refused (`401 fluxfiles_user_gone`), and one whose user no longer has that capability is refused (`403 fluxfiles_user_forbidden`), on every request rather than only when the token was issued. Tokens minted with an explicit `role`/`perms`, BYOB tokens and tokens minted outside WordPress are not affected.
+- MCP (`mcp-v1.1.4`): every tool that is not read-only is annotated `destructiveHint: true`, so clients ask before running it.
+
+### Docs
+- DEPLOYMENT and GUIDE: storage permissions (`750`/`640`, owner = PHP-FPM user), who may frame the UI, quota versus abandoned multipart uploads, loopback-only port bindings in every Docker example, secrets generated instead of copied, `owner_only` backfill for pre-existing files. `docker/entrypoint.sh` writes `.env` under `umask 077`.
 
 ## [1.0.66] — 2026-12-06
 
@@ -2453,8 +2475,7 @@ each fix — not taken on report alone.
   with the `--sites` / `--domains` flags, the `/issue` body fields and the
   `sites` column. Keys already in customers' hands still verify unchanged —
   unknown payload fields were always ignored, and a regression test now pins
-  that. `docs/ROADMAP.md`'s planned "soft site/domain warning" anti-piracy
-  control is withdrawn with them: the update channel's `updatesAllowed()` plus
+  that. The planned "soft site/domain warning" control is withdrawn with them: the update channel's `updatesAllowed()` plus
   the licence server's per-`jti` revocation check is the lever that actually
   works. An online activation server, if ever built, would mint a site-count
   field back in deliberately.
@@ -3593,7 +3614,7 @@ So the release immediately before this one, `wordpress 0.2.43`, was hollow in pr
 It opened the REST routes and stopped stripping `allow_share`/`allow_intake`, but the
 gate's first layer is `class_exists()`, and that still answered false — a WordPress
 customer could buy Pro, enter a valid key, unpack the zip correctly, and get
-`501 module_not_installed` from the channel `ROADMAP.md` calls the hero channel.
+`501 module_not_installed` from the WordPress channel.
 
 The registration now lives in its own file, `packages/core/modules-autoload.php`,
 reached two ways: core's `composer.json` lists it in `autoload.files` (so every library
@@ -3698,9 +3719,8 @@ than written from memory.
 
 ### Added — Share and Intake work on WordPress
 
-`ROADMAP.md` calls WordPress the hero channel for the file-portal story, and
-`COMMERCIAL-STRATEGY.md` calls persona A (agency/WP) the bread-and-butter of the funnel.
-Neither hero product worked there: the REST proxy exposed none of the endpoints and the
+WordPress is a primary channel for the file-portal story.
+Neither product worked there: the REST proxy exposed none of the endpoints and the
 plugin explicitly stripped `allow_share`/`allow_intake` from every token. A customer
 could buy Pro, and now enter their licence key, and still have nothing to click.
 

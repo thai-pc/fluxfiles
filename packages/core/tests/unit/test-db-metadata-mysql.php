@@ -103,6 +103,11 @@ echo "{$cyan}╚═════════════════════�
 echo "{$yellow}► save()/get() roundtrip{$reset}\n";
 // ═══════════════════════════════════════════════════════════════
 
+test('audit 2026-12-06: disk/owner columns compare bytes (no case-insensitive owner match)', function () use ($conn) {
+    $bad = $conn->pdo()->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND column_name IN ('disk','owner','identifier') AND collation_name <> 'utf8mb4_bin'")->fetchColumn();
+    assertEqual(0, (int) $bad, 'every disk/owner/identifier column is utf8mb4_bin');
+});
+
 test('get() returns null for an untouched key', function () use ($repo, $disk) {
     assertEqual(null, $repo->get($disk, 'nope.txt'));
 });

@@ -181,6 +181,33 @@ test('N5: bookkeeping writes send ACL=private even when the disk defaults to pub
     }
 });
 
+test('audit 2026-12-06: watermark originals, usage cache, optimize stats and /img cache are private', function () {
+    $dm = new DiskManager(['s3' => ['driver' => 's3', 'bucket' => 'b', 'region' => 'us-east-1',
+        'key' => 'k', 'secret' => 's', 'visibility' => 'public']]);
+    $seen = [];
+    $dm->s3Client('s3')->getHandlerList()->setHandler(
+        function (CommandInterface $cmd, RequestInterface $req) use (&$seen) {
+            if ($cmd->getName() === 'PutObject') {
+                $seen[(string) $cmd['Key']] = (string) ($cmd['ACL'] ?? '');
+            }
+            if (in_array($cmd->getName(), ['HeadObject', 'GetObject'], true)) {
+                return Create::rejectionFor(new S3Exception('missing', $cmd, ['response' => new Response(404), 'code' => 'NotFound']));
+            }
+            return Create::promiseFor(new Result([]));
+        }
+    );
+    \FluxFiles\OptimizeStats::record($dm->disk('s3'), 'user', 100);
+    $k = array_keys($seen)[0] ?? '';
+    assertEqual('private', $seen[$k] ?? null, 'optimize stats ' . $k);
+    $fm = (string) file_get_contents(__DIR__ . '/../../api/FileManager.php');
+    assertTrue(str_contains($fm, '$fs->write($backupKey, (string) $fs->read($scopedSrc), StorageMetadataHandler::INTERNAL_WRITE)'), 'watermark original private');
+    assertTrue(str_contains($fm, "hash('sha256', (string) \$result['data']), StorageMetadataHandler::INTERNAL_WRITE)"), 'watermark sum private');
+    $idx = (string) file_get_contents(__DIR__ . '/../../api/index.php');
+    assertTrue(str_contains($idx, '(string) json_encode($resp), \\FluxFiles\\StorageMetadataHandler::INTERNAL_WRITE)'), 'usage cache private');
+    $me = (string) file_get_contents(__DIR__ . '/../../api/MediaEndpoint.php');
+    assertTrue(str_contains($me, '$fs->write($cacheKey, $out[\'data\'], StorageMetadataHandler::INTERNAL_WRITE)'), '/img cache private');
+});
+
 test('saving metadata on S3 keeps Content-Type, keeps public-read on a public disk, encodes CopySource', function () {
     $dm = new DiskManager(['s3' => ['driver' => 's3', 'bucket' => 'b', 'region' => 'us-east-1',
         'key' => 'k', 'secret' => 's', 'visibility' => 'public']]);
@@ -351,6 +378,17 @@ test('A-N7: fluxfiles_embed() encodes JS values with json_encode and escapes att
     assertTrue(str_contains($html, 'endpoint: "https://ex.test/a' . $bs . 'u0022b"'), 'endpoint JSON-encoded');
     $plain = fluxfiles_embed('https://ex.test', 'abc', 'local', 'picker', 'calc(100% - 20px)', '80vh');
     assertTrue(str_contains($plain, 'style="width:calc(100% - 20px);height:80vh"'), 'normal sizes pass');
+});
+
+test('audit 2026-12-06: a non-ASCII owner survives the S3 header round trip', function () {
+    $H = \FluxFiles\StorageMetadataHandler::class;
+    foreach (['alice', 'josé', '田中', 'b64:literal', "a\nb"] as $o) {
+        $enc = $H::encodeOwnerHeader($o);
+        assertTrue(preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/', $enc) === 1, "{$o} encodes to a header-safe value");
+        assertTrue($H::decodeOwnerHeader($enc) === $o, "{$o} round-trips");
+    }
+    assertTrue($H::encodeOwnerHeader('alice') === 'alice', 'ASCII owners stay readable');
+    assertTrue($H::decodeOwnerHeader('') === null, 'empty is no owner');
 });
 
 @unlink($dbFile);

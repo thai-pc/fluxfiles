@@ -78,7 +78,7 @@ test('PUT signs the owner header in and returns it for the client to send', func
     $r = poFm([])->presign('s3', 'a.png', 'PUT', 600, 10);
     assertTrue(($r['headers']['x-amz-meta-fm-uploaded-by'] ?? '') === 'alice', 'headers: ' . json_encode($r['headers'] ?? null));
     assertTrue(strpos($r['url'], 'x-amz-meta-fm-uploaded-by') !== false, 'owner header is part of the signature');
-    assertTrue(strpos($r['url'], 'SignedHeaders=host%3Bx-amz-meta-fm-uploaded-by') !== false, 'signed header');
+    assertTrue(strpos($r['url'], 'SignedHeaders=content-disposition%3Bhost%3Bx-amz-meta-fm-uploaded-by') !== false, 'signed header');
     assertTrue($r['path'] === 'a.png', 'path echoed');
 });
 
@@ -109,9 +109,18 @@ test('upload_collision=overwrite keeps the existing headers (owner, title, tags)
     $r = $fm->presign('s3', 'a.png', 'PUT', 600, 10);
     assertTrue($r['path'] === 'a.png', 'same key');
     $h = $r['headers']; ksort($h);
-    assertTrue($h === ['x-amz-meta-fm-tags' => 'x,y', 'x-amz-meta-fm-title' => 'Hello', 'x-amz-meta-fm-uploaded-by' => 'alice'], json_encode($h));
+    assertTrue($h === ['Content-Disposition' => 'attachment', 'Content-Type' => 'image/png', 'x-amz-meta-fm-tags' => 'x,y', 'x-amz-meta-fm-title' => 'Hello', 'x-amz-meta-fm-uploaded-by' => 'alice'], json_encode($h));
+    assertTrue(str_contains(urldecode($r['url']), 'content-disposition'), 'the disposition is signed into the PUT');
     $p = $fm->presign('s3', 'a.png', 'POST', 600, 10);
     assertTrue(strpos(policyCond($p['fields']), '["eq","$x-amz-meta-fm-title","Hello"]') !== false, 'title pinned');
+});
+
+test('audit 2026-12-06: a presigned PUT is stored as an attachment', function () {
+    $fm = poFm([], []);
+    $r = $fm->presign('s3', 'notes.txt', 'PUT', 600, 10);
+    assertTrue(($r['headers']['Content-Type'] ?? '') === 'text/plain', json_encode($r['headers']));
+    assertTrue(($r['headers']['Content-Disposition'] ?? '') === 'attachment', 'attachment');
+    assertTrue(str_contains(urldecode($r['url']), 'content-disposition'), 'disposition is signed');
 });
 
 test('overwrite of someone else\'s file under owner_only -> 403', function () {

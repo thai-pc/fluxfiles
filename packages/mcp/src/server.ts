@@ -9,7 +9,7 @@ export interface ServerConfig extends Partial<ToolOptions> {
   allowInsecureHttp?: boolean;
 }
 
-export const VERSION = '1.1.3';
+export const VERSION = '1.1.4';
 
 export function createServer(cfg: ServerConfig): McpServer {
   const client = new FluxFilesClient({ baseUrl: cfg.baseUrl, token: cfg.token, fetch: cfg.fetch, allowInsecureHttp: cfg.allowInsecureHttp });
@@ -27,7 +27,7 @@ export function createServer(cfg: ServerConfig): McpServer {
         title: t.title,
         description: t.description,
         inputSchema: t.shape,
-        annotations: { readOnlyHint: t.readOnly, destructiveHint: t.name === 'move_to_trash', openWorldHint: false },
+        annotations: { readOnlyHint: t.readOnly, destructiveHint: !t.readOnly, openWorldHint: false },
       },
       async (args: Record<string, unknown>) => {
         try {

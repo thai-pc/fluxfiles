@@ -19,12 +19,12 @@ Install paths:
   ```bash
   # One secret (>= 32 bytes), shared by this server and by whatever backend mints your tokens
   echo "FLUXFILES_SECRET=$(openssl rand -hex 32)" >> .env
-  docker run -d --name fluxfiles -p 8080:80 --env-file .env ghcr.io/thai-pc/fluxfiles:latest
+  docker run -d --name fluxfiles -p 127.0.0.1:8080:80 --env-file .env -e FLUXFILES_DEV_TOKEN_URL=1 ghcr.io/thai-pc/fluxfiles:latest
   TOKEN=$(docker exec fluxfiles php -r 'require "/app/packages/core/embed.php"; echo fluxfiles_token(["user" => "demo", "perms" => ["read","write","delete"], "disks" => ["local"]]);')
   echo "http://localhost:8080/public/index.html?token=$TOKEN"
   ```
 
-  The `?token=` URL is for trying it locally only.
+  The `?token=` URL is for trying it locally only; the page accepts it only while `FLUXFILES_DEV_TOKEN_URL=1` is set.
 - Composer: `composer require fluxfiles/fluxfiles`, then `php vendor/bin/fluxfiles serve` with `FLUXFILES_SECRET` exported in the same shell. Production web-server configs are in `docs/guides/DEPLOYMENT.md`.
 - Laravel: `composer require fluxfiles/laravel`, then register a claims resolver (`FluxFiles::resolveClaimsUsing(...)`); until you do, `<x-fluxfiles>` renders "not available".
 - WordPress: install the plugin ZIP from https://github.com/thai-pc/fluxfiles/releases?q=wordpress-v and use Media > FluxFiles, the `[fluxfiles]` shortcode or the block.

@@ -10,7 +10,7 @@ const coreDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export default async function globalSetup() {
   writeFileSync(
     join(coreDir, '.env'),
-    `FLUXFILES_SECRET=${TEST_SECRET}\nFLUXFILES_RATE_LIMIT_READ=10000\nFLUXFILES_RATE_LIMIT_WRITE=10000\n`
+    `FLUXFILES_SECRET=${TEST_SECRET}\nFLUXFILES_RATE_LIMIT_READ=10000\nFLUXFILES_RATE_LIMIT_WRITE=10000\nFLUXFILES_DEV_TOKEN_URL=1\n`
   );
 
   // Specs never clean up what they upload/create, so the shared `local` disk root

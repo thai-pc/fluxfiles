@@ -749,6 +749,23 @@ class FluxFilesApi
     }
 
     /**
+     * One claim from a Bearer JWT whose signature JwtMiddleware::handle() has just
+     * verified (read from the payload segment; null when absent).
+     *
+     * @return mixed
+     */
+    private static function bearerClaim(string $jwt, string $name)
+    {
+        $parts = explode('.', $jwt);
+        if (count($parts) !== 3) {
+            return null;
+        }
+        $json = base64_decode(strtr($parts[1], '-_', '+/'), true);
+        $payload = is_string($json) ? json_decode($json, true) : null;
+        return is_array($payload) ? ($payload[$name] ?? null) : null;
+    }
+
+    /**
      * Permission callback — accept either:
      *   1. A valid Bearer JWT (signed with FLUXFILES_SECRET), used by fm.js
      *      from inside the iframe.
@@ -756,7 +773,7 @@ class FluxFilesApi
      *      used when the wrapping page calls our routes through wp.apiFetch,
      *      AND holding requiredCapability().
      */
-    public static function checkAuth(\WP_REST_Request $request): bool
+    public static function checkAuth(\WP_REST_Request $request): bool|\WP_Error
     {
         // get_header() lowercases names, but some servers strip the
         // Authorization header before PHP sees it (Apache + suexec). Fall back
@@ -769,12 +786,28 @@ class FluxFilesApi
                 return false;
             }
             try {
-                JwtMiddleware::handle($m[1], $secret);
-                return true;
+                $claims = JwtMiddleware::handle($m[1], $secret);
             } catch (\Throwable $e) {
                 FluxFilesPlugin::debugLog('FluxFiles: Bearer rejected — ' . $e->getMessage());
                 return false;
             }
+            // A token the plugin minted for the logged-in user under its capability bar
+            // (claim `wp_cap`, set only by tokenForCurrentUser()'s implicit path) must
+            // not outlive that user: re-check, on every request, that the account still
+            // exists and still holds that capability. Tokens minted with an explicit
+            // role/perms, BYOB tokens and tokens minted outside WordPress carry no
+            // `wp_cap` and are left alone (they were never tied to the capability).
+            $sub = (string) $claims->userId;
+            $wpCap = self::bearerClaim($m[1], 'wp_cap');
+            if (is_string($wpCap) && $wpCap !== '' && ctype_digit($sub) && (int) $sub > 0) {
+                if (!get_userdata((int) $sub)) {
+                    return new \WP_Error('fluxfiles_user_gone', 'The WordPress user this token was issued to no longer exists.', ['status' => 401]);
+                }
+                if (!user_can((int) $sub, $wpCap)) {
+                    return new \WP_Error('fluxfiles_user_forbidden', 'The WordPress user this token was issued to no longer has access to FluxFiles.', ['status' => 403]);
+                }
+            }
+            return true;
         }
         return is_user_logged_in() && current_user_can(self::requiredCapability());
     }
@@ -2775,6 +2808,10 @@ class FluxFilesApi
         try {
             $claims = $this->claims($request);
             $this->rateLimit($claims, true);
+            if ($op === 'test') {
+                // Same dedicated 5/min bucket as core: a test send is one real e-mail.
+                $this->bucketLimit($claims, 'notify_test', 5);
+            }
             if (!class_exists(\FluxFiles\NotifyEndpoint::class)) {
                 throw new ApiException('E-mail notices need a newer FluxFiles core', 501, 'module_update_required', ['module' => 'notify']);
             }
@@ -3510,6 +3547,9 @@ class FluxFilesApi
                 throw new ApiException('Missing required fields', 400);
             }
             $claims->requireDisk($disk);
+            if (!($claims->allowChunkUpload ?? true)) {
+                throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
+            }
 
             $fm = $this->fileManager($claims);
             $sizeBytes = (int) ($body['size'] ?? $body['size_bytes'] ?? 0);
@@ -3562,14 +3602,26 @@ class FluxFilesApi
                 throw new ApiException('Missing required fields', 400);
             }
             $claims->requireDisk($disk);
+            if (!($claims->allowChunkUpload ?? true)) {
+                throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
+            }
             if (!$claims->isPathInScope($key)) {
                 throw new ApiException('Access denied to path', 403, 'path_denied');
+            }
+            // The size declared at init bounds the part numbers and the stored bytes
+            // (a part PUT cannot bind its own size).
+            // No size (an older client): bounded by max_upload itself.
+            $cap = $claims->maxUploadMb > 0 ? $claims->maxUploadMb * 1024 * 1024 : null;
+            $rawSize = $body['size'] ?? null;
+            $size = ($rawSize === null || $rawSize === '') ? $cap : (int) $rawSize;
+            if ($size !== null && ($size <= 0 || ($cap !== null && $size > $cap))) {
+                throw new ApiException('Invalid size', 413, 'upload_too_large', ['max' => $claims->maxUploadMb . 'MB']);
             }
 
             $chunker = new ChunkUploader($this->diskManager);
 
             $key = $this->fileManager($claims)->validateScopedPath($key);
-            return $this->ok($chunker->presignPart($disk, $key, $uploadId, (int) $partNumber));
+            return $this->ok($chunker->presignPart($disk, $key, $uploadId, (int) $partNumber, 3600, $size));
         } catch (ApiException $e) {
             return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
         }
@@ -3913,7 +3965,7 @@ class FluxFilesApi
      *
      * @return list<string>
      */
-    public static function uiHtmlHeaders(string $locale): array
+    public static function uiHtmlHeaders(string $locale, bool $harden = true): array
     {
         $headers = [
             'Content-Language: ' . $locale,
@@ -3935,7 +3987,16 @@ class FluxFilesApi
         // Same character allow-list as core: a filter must not be able to smuggle a
         // second directive (`;`) or a header break into the policy.
         if ($frameAncestors !== '' && preg_match('/^[A-Za-z0-9 :\/\.\*\-\']+$/', $frameAncestors)) {
-            $headers[] = 'Content-Security-Policy: frame-ancestors ' . $frameAncestors;
+            $frameAncestors = 'frame-ancestors ' . $frameAncestors;
+        } else {
+            $frameAncestors = '';
+        }
+        // The UI page also gets base-uri/form-action (same as core's /public route; no
+        // script-src: Alpine needs 'unsafe-eval' and the boot scripts are inline). The
+        // module pages only ask for frame-ancestors ($harden = false).
+        $csp = implode('; ', array_filter([$harden ? "base-uri 'none'; form-action 'self'" : '', $frameAncestors]));
+        if ($csp !== '') {
+            $headers[] = 'Content-Security-Policy: ' . $csp;
         }
         return $headers;
     }

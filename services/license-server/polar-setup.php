@@ -88,7 +88,7 @@ const CATALOGUE = [
 
 /**
  * The limited lifetime deal: opt-in via --with-lifetime. One-time prices
- * (recurring => null); amounts mirror docs/LICENSING-PLAN.md §C. Copy must say
+ * (recurring => null); amounts mirror the plan catalogue in Plans.php. Copy must say
  * "12 months of updates", matching Plans.php (lifetime USE, not lifetime updates).
  * (Renewals live in RENEWAL_CATALOGUE below.)
  */

@@ -240,7 +240,7 @@ Core-free primitives behind these live in `StorageMetadataHandler.php` (and the 
 Refused with `409 virus_unscannable` / `dlp_unscannable` while `allow_virus_scan` / `allow_dlp_scan` is on (browser→S3 bytes can never be scanned).
 
 - `POST /api/fm/chunk/init` — JSON body: `disk`, `path`, `size`.
-- `POST /api/fm/chunk/presign` — JSON body: `disk`, `key`, `upload_id`, `part_number`.
+- `POST /api/fm/chunk/presign` — JSON body: `disk`, `key`, `upload_id`, `part_number`, `size` (optional; the size declared at init, else `max_upload` bounds the parts).
 - `POST /api/fm/chunk/complete` — JSON body: `disk`, `key`, `upload_id`, `parts`. Validates the selected parts' sizes/ETags and enforces collision/owner/quota/count policy before completion (needs `s3:ListMultipartUploadParts`).
 - `POST /api/fm/chunk/abort` — JSON body: `disk`, `key`, `upload_id`.
 

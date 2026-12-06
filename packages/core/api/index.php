@@ -42,6 +42,8 @@ $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
 if (in_array($origin, $allowedOrigins, true)) {
     header("Access-Control-Allow-Origin: {$origin}");
+    // The value depends on the request Origin, so shared caches must key on it.
+    header('Vary: Origin', false);
     header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, HEAD, DELETE, OPTIONS');
     header('Access-Control-Allow-Headers: Authorization, Content-Type, Tus-Resumable, Upload-Length, Upload-Metadata, Upload-Offset');
     // Resumable (tus) uploads read these from a cross-origin response.
@@ -129,9 +131,11 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
         \FluxFiles\DemoMode::enabled()
             || (($_ENV['FLUXFILES_SSO_ENABLED'] ?? '') === 'true' && \FluxFiles\ModuleRegistry::installed('sso'))
     );
-    if ($frameAncestors !== null) {
-        header('Content-Security-Policy: ' . $frameAncestors);
-    }
+    // Hardening that never breaks the UI: no <base> hijack, forms only to ourselves.
+    // Sent as ONE header together with frame-ancestors. No script-src (the Alpine
+    // build needs 'unsafe-eval' and the boot/locale scripts are inline) and no
+    // object-src 'none' (the PDF preview is an <embed>, which object-src governs).
+    header('Content-Security-Policy: ' . implode('; ', array_filter(["base-uri 'none'; form-action 'self'", (string) ($frameAncestors ?? '')])));
     $localeJson = $i18n->toJson();
     $locale = $i18n->locale();
     $dir = $i18n->direction();
@@ -191,6 +195,15 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
         if (random_int(1, 20) === 1) {
             $demoPurge = [$_ENV['FLUXFILES_LOCAL_ROOT'] ?? ($stateDir . '/uploads'), $stateDir];
         }
+    }
+
+    // Dev only (FLUXFILES_DEV_TOKEN_URL, or FLUXFILES_DEBUG): only then may the
+    // standalone UI boot from a `?token=<JWT>` query string, which lands in
+    // access/proxy logs and browser history. Otherwise the UI ignores (and strips)
+    // it and shows the normal auth screen.
+    $devTokenUrl = in_array(strtolower((string) ($_ENV['FLUXFILES_DEV_TOKEN_URL'] ?? '')), ['1', 'true', 'yes', 'on'], true);
+    if ($debugUi || $devTokenUrl) {
+        $html = str_replace('</head>', "<script>window.__FM_DEV__ = true;</script>\n</head>", $html);
     }
 
     // SSO bridge (paid module): tell the standalone UI whether to show the
@@ -386,14 +399,21 @@ try {
         $dbConn
     );
     $isWriteAction = in_array($method, ['POST', 'PUT', 'DELETE'], true);
+    // `sub` alone is not unique across tenants (two tenants can both have user "1"),
+    // so a scoped token's buckets are keyed on sub + prefix: one tenant cannot use up
+    // another tenant's limits. An unscoped token keeps the plain sub key.
+    $rlPrefix = trim($claims->pathPrefix, '/');
+    // Hashed: the DB limiter stores the key in a VARCHAR(191), and sub + a deep
+    // prefix can be longer than that.
+    $rlKey = $rlPrefix === '' ? $claims->userId : $claims->userId . '@' . substr(hash('sha256', $rlPrefix), 0, 24);
     $isTus = $uri === '/api/fm/tus' || str_starts_with($uri, '/api/fm/tus/');
     if ($isTus && in_array($method, ['PATCH', 'HEAD'], true)) {
         // One large file = hundreds of PATCH chunks: its own roomy bucket, or the
         // general write limit (10/min) would stall every big upload.
         $tusLimit = (int) ($_ENV['FLUXFILES_TUS_RATE_LIMIT'] ?? 600);
-        \FluxFiles\RateLimiterFactory::make($tusLimit, $tusLimit, 60, $dbConn)->check($claims->userId, 'tus');
+        \FluxFiles\RateLimiterFactory::make($tusLimit, $tusLimit, 60, $dbConn)->check($rlKey, 'tus');
     } else {
-        $rateLimiter->check($claims->userId, $isWriteAction ? 'write' : 'read');
+        $rateLimiter->check($rlKey, $isWriteAction ? 'write' : 'read');
     }
 
     // URL import is an outbound HTTP request from the server — give it its own,
@@ -403,26 +423,26 @@ try {
             ? $claims->importRateLimit
             : (int) ($_ENV['FLUXFILES_IMPORT_RATE_LIMIT'] ?? 10);
         \FluxFiles\RateLimiterFactory::make($importLimit, $importLimit, 60, $dbConn)
-            ->check($claims->userId, 'import');
+            ->check($rlKey, 'import');
     }
 
     // A forced usage recompute lists the whole prefix — give it its own tight
     // bucket (2/min) so it can't be abused to hammer the storage with ListObjects.
     if (($uri === '/api/fm/usage' && ($_GET['refresh'] ?? '') === 'true') || $uri === '/api/fm/duplicates') {
         \FluxFiles\RateLimiterFactory::make(2, 2, 60, $dbConn)
-            ->check($claims->userId, 'usage_refresh');
+            ->check($rlKey, 'usage_refresh');
     }
 
     // A notice test is an outbound e-mail per call: 5/min per user.
     if ($uri === '/api/fm/notify/test') {
         \FluxFiles\RateLimiterFactory::make(5, 5, 60, $dbConn)
-            ->check($claims->userId, 'notify_test');
+            ->check($rlKey, 'notify_test');
     }
 
     // The AI connection test is a paid provider call per hit: 2/min per user.
     if ($uri === '/api/fm/ai/test') {
         \FluxFiles\RateLimiterFactory::make(2, 2, 60, $dbConn)
-            ->check($claims->userId, 'ai_test');
+            ->check($rlKey, 'ai_test');
     }
 
     // Audit log (lưu trong user storage)
@@ -774,7 +794,9 @@ function routeRequest(
         header('Content-Type: ' . ($format === 'csv' ? 'text/csv' : 'application/x-ndjson') . '; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
         $out = fopen('php://output', 'w');
-        $exporter->streamTo($out, $disk, $format, $effectivePrefix, $ownerFilter);
+        // Same visibility as a listing: no dotfiles without show_hidden (their path,
+        // size and content hash would leak), no reserved system paths.
+        $exporter->streamTo($out, $disk, $format, $effectivePrefix, $ownerFilter, fn (string $p): bool => $fm->isPathVisibleToToken($p));
         fclose($out);
         exit;
     }
@@ -1467,6 +1489,23 @@ function routeRequest(
 }
 
 /** The full decoded JSON body (for routes with optional fields). */
+/**
+ * The size bound for /chunk/presign: the declared `size`, capped by max_upload, or
+ * max_upload itself when the client sent none (null = no bound at all).
+ */
+function ff_chunk_declared_size($raw, int $maxUploadMb): ?int
+{
+    $cap = $maxUploadMb > 0 ? $maxUploadMb * 1024 * 1024 : null;
+    if ($raw === null || $raw === '') {
+        return $cap;
+    }
+    $size = (int) $raw;
+    if ($size <= 0 || ($cap !== null && $size > $cap)) {
+        throw new ApiException('Invalid size', 413, 'upload_too_large', ['max' => $maxUploadMb . 'MB']);
+    }
+    return $size;
+}
+
 function jsonBodyAll(): array
 {
     $body = json_decode((string) file_get_contents('php://input'), true);
@@ -1847,7 +1886,8 @@ function ff_usage_cache_read($fs, string $path, int $ttl): ?array
 function ff_usage_cache_write($fs, string $path, array $resp): void
 {
     try {
-        $fs->write($path, (string) json_encode($resp));
+        // Private on a public-read disk: the breakdown lists folder names, sizes and counts.
+        $fs->write($path, (string) json_encode($resp), \FluxFiles\StorageMetadataHandler::INTERNAL_WRITE);
     } catch (\Throwable $e) {
         /* cache is best-effort */
     }
@@ -1928,6 +1968,9 @@ function handleChunkInit(
     }
 
     $claims->requireDisk($disk);
+    if (!$claims->allowChunkUpload) {
+        throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
+    }
 
     $sizeBytes = (int) ($body['size'] ?? $body['size_bytes'] ?? 0);
     if ($sizeBytes <= 0) {
@@ -1942,14 +1985,22 @@ function handleChunkInit(
 function handleChunkPresign(\FluxFiles\ChunkUploader $chunker, \FluxFiles\Claims $claims, FileManager $fm): array
 {
     $claims->requirePerm('write');
+    $presignBody = jsonBodyAll();
     [$disk, $key, $uploadId, $partNumber] = jsonBody('disk', 'key', 'upload_id', 'part_number');
     $claims->requireDisk($disk);
+    if (!$claims->allowChunkUpload) {
+        throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
+    }
     if (!$claims->isPathInScope($key)) {
         throw new ApiException('Access denied to path', 403, 'path_denied');
     }
+    // The size declared at init bounds the part numbers and the bytes already stored
+    // (a part PUT cannot bind its own size). Never above this token's max_upload; a
+    // client that sends no size (an older UI or SDK) is bounded by max_upload itself.
+    $size = ff_chunk_declared_size($presignBody['size'] ?? null, $claims->maxUploadMb);
     // Normalize BEFORE building any downstream path — see validateScopedPath().
     $key = $fm->validateScopedPath($key);
-    return $chunker->presignPart($disk, $key, $uploadId, (int) $partNumber);
+    return $chunker->presignPart($disk, $key, $uploadId, (int) $partNumber, 3600, $size);
 }
 
 function handleChunkComplete(

@@ -301,6 +301,7 @@ function applyTenantOverrides(
   if (opts.auditReads !== undefined) payload.audit_reads = !!opts.auditReads;
   if (opts.stripExif !== undefined) payload.strip_exif = !!opts.stripExif;
   if (opts.allowPresignPut !== undefined) payload.allow_presign_put = !!opts.allowPresignPut;
+  if (opts.allowChunkUpload !== undefined) payload.allow_chunk_upload = !!opts.allowChunkUpload;
   if (opts.mediaPosters !== undefined) payload.media_posters = !!opts.mediaPosters;
   if (Array.isArray(opts.retentionRules) && opts.retentionRules.length) {
     payload.retention_rules = opts.retentionRules.map((r) => ({ path: r.path ?? '', days: Math.trunc(r.days), action: r.action ?? 'trash' }));

@@ -69,7 +69,7 @@ final class OptimizeStats
                 'total_saved_bytes' => $cur['total_saved_bytes'] + $savedBytes,
                 'files_optimized'   => $cur['files_optimized'] + $files,
                 'updated_at'        => time(),
-            ]));
+            ]), StorageMetadataHandler::INTERNAL_WRITE);
         } catch (\Throwable $e) {
             /* display counter — best effort */
         }

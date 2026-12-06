@@ -53,7 +53,9 @@ try {
     test('plain embed: no frame-ancestors header without config (README-documented behaviour)', function () use ($b1) {
         [$s, $h] = get("$b1/public/index.html");
         check($s === 200, "load $s");
-        check(!isset($h['content-security-policy']), 'unexpected CSP: ' . ($h['content-security-policy'] ?? ''));
+        // No frame-ancestors (any site may frame it, as documented); the base-uri /
+        // form-action hardening is always sent.
+        check(($h['content-security-policy'] ?? '') === "base-uri 'none'; form-action 'self'", 'unexpected CSP: ' . ($h['content-security-policy'] ?? ''));
     });
 } finally { proc_terminate($p1); proc_close($p1); }
 
@@ -62,7 +64,7 @@ try {
     test("demo mode: frame-ancestors 'self' when nothing is configured", function () use ($b2) {
         [$s, $h] = get("$b2/public/index.html");
         check($s === 200, "load $s");
-        check(($h['content-security-policy'] ?? '') === "frame-ancestors 'self'", 'CSP: ' . ($h['content-security-policy'] ?? '(none)'));
+        check(($h['content-security-policy'] ?? '') === "base-uri 'none'; form-action 'self'; frame-ancestors 'self'", 'CSP: ' . ($h['content-security-policy'] ?? '(none)'));
     });
 } finally { proc_terminate($p2); proc_close($p2); }
 
@@ -70,7 +72,7 @@ try {
 try {
     test('demo mode: an explicit FLUXFILES_FRAME_ANCESTORS wins', function () use ($b3) {
         [, $h] = get("$b3/public/index.html");
-        check(($h['content-security-policy'] ?? '') === "frame-ancestors 'self' https://site.example", 'CSP: ' . ($h['content-security-policy'] ?? '(none)'));
+        check(($h['content-security-policy'] ?? '') === "base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://site.example", 'CSP: ' . ($h['content-security-policy'] ?? '(none)'));
     });
 } finally { proc_terminate($p3); proc_close($p3); }
 

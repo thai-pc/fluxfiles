@@ -529,8 +529,11 @@ function fluxFilesApp() {
                 }
 
                 const params = new URLSearchParams(window.location.search);
+                // Dev-only: the server injects window.__FM_DEV__ when FLUXFILES_DEV_TOKEN_URL (or FLUXFILES_DEBUG) is on.
+                // Otherwise a `?token=` is ignored (a full JWT in the query string lands in
+                // access/proxy logs) but still stripped, so the normal auth screen shows.
                 if (params.get('token')) {
-                    this.token = params.get('token');
+                    if (window.__FM_DEV__ === true) this.token = params.get('token');
                     // Security: don't leave a full-privilege JWT in the address bar /
                     // browser history / copy buffer. It's in memory now; strip it from
                     // the URL immediately so a back-nav or copied link can't leak it.
@@ -900,7 +903,7 @@ function fluxFilesApp() {
                 if (gen !== this._listGen) return;
 
                 // Paginated mode returns {items, next_cursor, total}; legacy mode returns a flat array.
-                const items = Array.isArray(res) ? res : (res?.items || []);
+                const items = (Array.isArray(res) ? res : (res?.items || [])).map(i => this._cleanItem(i));
                 this.listCursor = Array.isArray(res) ? null : (res?.next_cursor ?? null);
                 this.listTotal = Array.isArray(res) ? items.length : (res?.total ?? items.length);
                 this.diskDriver = Array.isArray(res) ? '' : (res?.disk_driver ?? '');
@@ -987,7 +990,7 @@ function fluxFilesApp() {
                 const res = await this.api('GET', this._listQuery(this._listView) + '&cursor=' + encodeURIComponent(this.listCursor));
                 if (gen !== this._listGen) return false;
 
-                const items = Array.isArray(res) ? res : (res?.items || []);
+                const items = (Array.isArray(res) ? res : (res?.items || [])).map(i => this._cleanItem(i));
                 this.listCursor = Array.isArray(res) ? null : (res?.next_cursor ?? null);
                 if (!this.listCursor) this._listComplete = true;
 
@@ -1443,6 +1446,18 @@ function fluxFilesApp() {
                 const u = this._absUrl(i < 0 ? t : t.slice(0, i));
                 return u ? (i < 0 ? u : u + t.slice(i)) : '';
             }).filter(Boolean).join(', ');
+        },
+        // Listing items come from the server (or, for a BYOB disk, from a bucket the
+        // operator does not fully control): run every field later bound to an href/src/
+        // window.open through _absUrl() once (poster is left alone: a data: image URI by design, only ever an <img src>), so a javascript:/data: value never
+        // reaches the DOM. Mutates in place and returns the item.
+        _cleanItem(it) {
+            if (!it || typeof it !== 'object') return it;
+            for (const k of ['url', 'permanent_url', 'img_base']) {
+                if (typeof it[k] === 'string') it[k] = this._absUrl(it[k]);
+            }
+            if (it.variants && typeof it.variants === 'object') it.variants = this._absVariants(it.variants);
+            return it;
         },
         _absVariants(vs) {
             if (!vs || typeof vs !== 'object') return vs || null;
@@ -1959,7 +1974,7 @@ function fluxFilesApp() {
                     };
 
                     let res = null;
-                    if (file.size > 10 * 1024 * 1024 && this.currentDisk !== 'local' && this.diskDriver === 's3') {
+                    if (file.size > 10 * 1024 * 1024 && this.currentDisk !== 'local' && this.diskDriver === 's3' && this.tokenAllows('allow_chunk_upload', true)) {
                         res = await this.chunkUpload(file, this.currentDisk, this.currentPath, onFrac);
                     } else if (file.size > 8 * 1024 * 1024) {
                         // Resumable (tus) for local/SFTP: no PHP post_max_size ceiling and a
@@ -2173,7 +2188,7 @@ function fluxFilesApp() {
 
                 // Get presigned URL for this part
                 const presignData = await this.api('POST', '/api/fm/chunk/presign', {
-                    disk, key, upload_id: uploadId, part_number: partNumber
+                    disk, key, upload_id: uploadId, part_number: partNumber, size: file.size
                 });
 
                 // Upload chunk directly to S3/R2 — retry a couple of times on a
@@ -2507,9 +2522,10 @@ function fluxFilesApp() {
         // Download
         downloadFile(file) {
             const a = document.createElement('a');
-            a.href = file.url;
+            a.href = this._absUrl(file.url) || '#';
             a.download = file.name;
             a.target = '_blank';
+            a.rel = 'noopener noreferrer';
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
@@ -3458,8 +3474,7 @@ function fluxFilesApp() {
         get versionsErrorIsInstall() { return this._isInstallError(this.versionsErrorCode); },
 
         // ── AI Vision (paid `ai` module: bg-remove / upscale / smart-crop) ────
-        // Studio/Enterprise throw-in per docs/COMMERCIAL-STRATEGY.md — not a
-        // standalone SKU, gated the same way as every other paid module.
+        // Paid `ai` module; gated the same way as every other paid module.
         showAiVision: false,
         aiVisionTarget: null,       // the file the panel was opened for
         aiVisionBusyOp: '',         // '' | 'bg_remove' | 'upscale' | 'smart_crop'
@@ -4001,8 +4016,10 @@ function fluxFilesApp() {
                 el.addEventListener('loadedmetadata', restore);
 
                 // Update the model; Alpine re-binds :src on the same element in place.
-                if (file === this.detailFile) { this.detailFile.url = data.url; }
-                else { file.url = data.url; }
+                const fresh = this._absUrl(data.url);
+                if (!fresh) return;
+                if (file === this.detailFile) { this.detailFile.url = fresh; }
+                else { file.url = fresh; }
             } catch (e) {
                 // Silent: leave the native error UI; the user can re-open the file.
             } finally {
@@ -5053,7 +5070,7 @@ function fluxFilesApp() {
             // operator's server is embedded as-is.
             const base = this.officeUrl;
             this.officeSrc = base.indexOf('{url}') !== -1
-                ? base.replace('{url}', encodeURIComponent(file.url))
+                ? base.replace('{url}', encodeURIComponent(this._absUrl(file.url) || ''))
                 : base;
             this.officeFileName = file.name || '';
             this.showOffice = true;
@@ -5081,7 +5098,7 @@ function fluxFilesApp() {
             if (!this.canEsign(file)) return;
             const base = this.esignUrl;
             this.esignSrc = base.indexOf('{url}') !== -1
-                ? base.replace('{url}', encodeURIComponent(file.url))
+                ? base.replace('{url}', encodeURIComponent(this._absUrl(file.url) || ''))
                 : base;
             this.esignFileName = file.name || '';
             this.showEsign = true;
@@ -5261,7 +5278,7 @@ function fluxFilesApp() {
         },
         openPdfInTab() {
             const f = this.detailFile;
-            if (f && f.url) window.open(f.url, '_blank', 'noopener');
+            if (f && this._absUrl(f.url)) window.open(this._absUrl(f.url), '_blank', 'noopener');
         },
         // An S3/R2 presigned URL or a gated /stream?token= link may have expired
         // since the listing loaded; re-presign it before opening it full-window.
@@ -5272,7 +5289,7 @@ function fluxFilesApp() {
                 const data = await this.api('POST', '/api/fm/presign', {
                     disk: this.currentDisk, path: file.key, method: 'GET', ttl: this.previewUrlTtl,
                 });
-                if (data && data.url) file.url = data.url;
+                if (data && data.url) { const u = this._absUrl(data.url); if (u) file.url = u; }
             } catch (e) { /* keep the old URL; the viewer shows its own error */ }
         },
 
@@ -5307,8 +5324,20 @@ function fluxFilesApp() {
                     : { disk: this.currentDisk, paths };
                 // The optimize module recompresses to WebP. (AVIF is delivered free
                 // on-the-fly by /api/fm/img, so there's no at-rest format choice.)
-                const data = await this.api('POST', '/api/fm/optimize', body);
-                const saved = data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
+                let data = await this.api('POST', '/api/fm/optimize', body);
+                let saved = data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
+                // A long batch stops at the server's time budget and lists the rest.
+                for (let guard = 0; data.truncated && Array.isArray(data.remaining) && data.remaining.length && guard < 50; guard++) {
+                    const rest = data.remaining;
+                    try {
+                        data = await this.api('POST', '/api/fm/optimize', rest.length === 1
+                            ? { disk: this.currentDisk, path: rest[0] }
+                            : { disk: this.currentDisk, paths: rest });
+                    } catch (e) {
+                        break; // one bad leftover file must not turn the batch's savings into an error
+                    }
+                    saved += data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
+                }
                 if (saved > 0) {
                     this.showToast(this.t('optimize.saved', { size: this.formatSize(saved), pct: data.saved_pct != null ? data.saved_pct : '' }) || ('Saved ' + this.formatSize(saved)));
                 } else {

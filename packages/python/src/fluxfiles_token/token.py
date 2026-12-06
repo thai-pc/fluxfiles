@@ -429,6 +429,8 @@ def _apply_tenant_overrides(
         payload["media_posters"] = bool(extras["media_posters"])
     if extras.get("allow_presign_put") is not None:
         payload["allow_presign_put"] = bool(extras["allow_presign_put"])
+    if extras.get("allow_chunk_upload") is not None:
+        payload["allow_chunk_upload"] = bool(extras["allow_chunk_upload"])
     if extras.get("strip_exif") is not None:
         payload["strip_exif"] = bool(extras["strip_exif"])
     if extras.get("audit_reads") is not None:
@@ -643,6 +645,7 @@ def create_token(
     audit_reads: bool | None = None,
     strip_exif: bool | None = None,
     allow_presign_put: bool | None = None,
+    allow_chunk_upload: bool | None = None,
     media_posters: bool | None = None,
     retention_rules: list[dict[str, Any]] | None = None,
     allow_dlp_scan: bool | None = None,
@@ -797,6 +800,7 @@ def create_token(
         audit_reads=audit_reads,
         strip_exif=strip_exif,
         allow_presign_put=allow_presign_put,
+        allow_chunk_upload=allow_chunk_upload,
         media_posters=media_posters,
         retention_rules=retention_rules,
         allow_dlp_scan=allow_dlp_scan,
@@ -927,6 +931,7 @@ def create_byob_token(
     audit_reads: bool | None = None,
     strip_exif: bool | None = None,
     allow_presign_put: bool | None = None,
+    allow_chunk_upload: bool | None = None,
     media_posters: bool | None = None,
     retention_rules: list[dict[str, Any]] | None = None,
     allow_dlp_scan: bool | None = None,
@@ -1102,6 +1107,7 @@ def create_byob_token(
         audit_reads=audit_reads,
         strip_exif=strip_exif,
         allow_presign_put=allow_presign_put,
+        allow_chunk_upload=allow_chunk_upload,
         media_posters=media_posters,
         retention_rules=retention_rules,
         allow_dlp_scan=allow_dlp_scan,

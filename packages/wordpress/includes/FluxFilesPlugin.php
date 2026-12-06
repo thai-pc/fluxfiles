@@ -642,7 +642,7 @@ HTACCESS;
         header('Cache-Control: private, no-store');
         // Same frame-ancestors policy as the WP UI (self + site origins, filterable) —
         // core's FrameAncestors helper reads only $_ENV, which WordPress never fills.
-        foreach (FluxFilesApi::uiHtmlHeaders('en') as $h) {
+        foreach (FluxFilesApi::uiHtmlHeaders('en', false) as $h) {
             if (stripos($h, 'Content-Security-Policy:') === 0) {
                 header($h);
             }
@@ -1347,6 +1347,9 @@ HTACCESS;
         if (array_key_exists('allow_presign_put', $overrides)) {
             $payload['allow_presign_put'] = (bool) $overrides['allow_presign_put'];
         }
+        if (array_key_exists('allow_chunk_upload', $overrides)) {
+            $payload['allow_chunk_upload'] = (bool) $overrides['allow_chunk_upload'];
+        }
         if (array_key_exists('strip_exif', $overrides)) {
             $payload['strip_exif'] = (bool) $overrides['strip_exif'];
         }
@@ -1614,6 +1617,14 @@ HTACCESS;
             if (function_exists('current_user_can') && class_exists('FluxFilesApi')
                 && !current_user_can(FluxFilesApi::requiredCapability())) {
                 throw new \RuntimeException('The current WordPress user may not use FluxFiles.');
+            }
+            // Record the capability this token was issued under, so checkAuth() can
+            // re-check it on every request (a deleted or demoted user loses access at
+            // once). Only this implicit path carries it: a token minted with an explicit
+            // role/perms, a BYOB token, or one minted outside WordPress was never tied
+            // to the capability and is not re-checked.
+            if (class_exists('FluxFilesApi')) {
+                $overrides['claims'] = (array) ($overrides['claims'] ?? []) + ['wp_cap' => FluxFilesApi::requiredCapability()];
             }
             $role = self::roleForCapabilities();
             if ($role !== null) {

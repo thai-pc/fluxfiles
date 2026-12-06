@@ -224,5 +224,24 @@ test('no thrown ApiException in FileManager concatenates a raw exception message
     assertTrue(preg_match("/new ApiException\\([^;]*\\.\\s*\\\$e2?->getMessage\\(\\)/", $src) !== 1, 'raw getMessage() still returned to the client');
 });
 
+test('audit 2026-12-06: no token (show_hidden or not) can replace or delete the root guard', function () {
+    UploadRootGuard::reset();
+    $root = tmpRoot();
+    $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root]]);
+    $dm->disk('local')->write('a.txt', 'x');
+    $claims = new \FluxFiles\Claims('admin', ['read', 'write', 'delete'], ['local'], '', 50, null, 0);
+    $claims->showHidden = true;
+    $fm = new \FluxFiles\FileManager($dm, $claims, new \FluxFiles\StorageMetadataHandler($dm));
+    foreach (['.htaccess', '.HTACCESS'] as $k) {
+        foreach ([fn () => $fm->delete('local', $k), fn () => $fm->trash('local', $k), fn () => $fm->rename('local', $k, 'x.txt')] as $op) {
+            $code = 'allowed';
+            try { $op(); } catch (\FluxFiles\ApiException $e) { $code = (string) $e->getErrorCode(); }
+            assertTrue($code === 'system_path', "{$k}: {$code}");
+        }
+    }
+    assertTrue(str_starts_with((string) file_get_contents($root . '/.htaccess'), '# FluxFiles upload-root guard'), 'guard intact');
+    rmrf($root);
+});
+
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
 exit($failed > 0 ? 1 : 0);

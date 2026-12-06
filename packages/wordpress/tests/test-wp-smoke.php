@@ -2027,7 +2027,7 @@ test('H-6: the REST permission callbacks require a capability, not just a sessio
     foreach (['checkAuth', 'checkLoggedIn'] as $fn) {
         $pos = strpos($src, "function {$fn}(");
         assertTrue($pos !== false, "{$fn}() exists");
-        $tail = substr($src, $pos, 1200);
+        $tail = substr($src, $pos, 2600);
         assertTrue(strpos($tail, 'current_user_can(self::requiredCapability())') !== false,
             "{$fn}() checks the required capability");
     }
@@ -2512,12 +2512,15 @@ test('the UI page carries the escaped fluxfiles-codemirror meta (WordPress CodeM
 test('A-N6: the iframe UI sends Referrer-Policy: no-referrer and frame-ancestors', function () {
     $h = FluxFilesApi::uiHtmlHeaders('en');
     assertTrue(in_array('Referrer-Policy: no-referrer', $h, true), 'no-referrer');
-    $csp = array_values(array_filter($h, fn ($x) => strpos($x, 'Content-Security-Policy: frame-ancestors') === 0));
+    $csp = array_values(array_filter($h, fn ($x) => strpos($x, 'Content-Security-Policy: ') === 0 && strpos($x, 'frame-ancestors') !== false));
     assertEqual(1, count($csp), 'frame-ancestors present');
     assertTrue(strpos($csp[0], "'self'") !== false && strpos($csp[0], 'http://wp.test') !== false, 'self + site origin');
     add_filter('fluxfiles_frame_ancestors', fn () => "'self'; script-src *");
     $h2 = FluxFilesApi::uiHtmlHeaders('en');
-    assertTrue(count(array_filter($h2, fn ($x) => strpos($x, 'Content-Security-Policy') === 0)) === 0, 'an injected directive is dropped');
+    assertTrue(count(array_filter($h2, fn ($x) => strpos($x, 'frame-ancestors') !== false || strpos($x, 'script-src') !== false)) === 0, 'an injected directive is dropped');
+    assertTrue(in_array("Content-Security-Policy: base-uri 'none'; form-action 'self'", $h2, true), 'the UI page keeps the base-uri/form-action hardening');
+    $mod = FluxFilesApi::uiHtmlHeaders('en', false);
+    assertTrue(count(array_filter($mod, fn ($x) => strpos($x, 'form-action') !== false)) === 0, 'module pages only ask for frame-ancestors');
     $GLOBALS['WP_FILTERS'] = [];
     $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
     assertTrue(strpos($src, "self::uiHtmlHeaders(\$locale)") !== false, 'serveUiHtml() uses them');
@@ -4522,7 +4525,7 @@ test('core\'s own limiters (share/intake pages, notice caps) are routed to the p
 test('the schema creates the rate_limits table', function () {
     $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesDbSchema.php');
     assertTrue(strpos($src, 'fluxfiles_rate_limits') !== false && strpos($src, 'KEY identifier_bucket_ts (identifier(150),bucket,ts)') !== false && strpos($src, 'KEY bucket_ts (bucket,ts)') !== false, 'table + indexes');
-    assertEqual('1.6.0', FluxFilesDbSchema::VERSION, 'schema version bumped so existing installs dbDelta it');
+    assertEqual('1.7.0', FluxFilesDbSchema::VERSION, 'schema version bumped so existing installs dbDelta it');
 });
 
 test('upgrading from schema 1.5.0 drops the re-prefixed indexes for dbDelta and removes the legacy rate-limit files', function () {
@@ -5455,6 +5458,47 @@ test('assets/fluxfiles.js (enqueued by the media modals) matches packages/sdk', 
     if (is_file($sdk)) {   // monorepo only
         assertTrue(hash_file('sha256', $sdk) === hash_file('sha256', $bundled), 'packages/wordpress/assets/fluxfiles.js is stale: cp packages/sdk/fluxfiles.js packages/wordpress/assets/');
     }
+});
+
+test('notify/test has its own 5/min bucket on top of the write bucket, as core does', function () use ($ffAsUser) {
+    $ffAsUser(7861, ['rate_write' => 1000], function () {
+        $api = new FluxFilesApi();
+        $req = new WP_REST_Request([]);
+        for ($i = 0; $i < 5; $i++) {
+            assertTrue($api->handleNotifyTest($req)->get_status() !== 429, 'send ' . ($i + 1) . ' is not throttled');
+        }
+        assertEqual(429, $api->handleNotifyTest($req)->get_status(), 'sixth test send in the window -> 429');
+    });
+});
+
+test('Bearer JWT: a deleted or demoted WordPress user no longer authenticates (wp_cap tokens only)', function () {
+    $GLOBALS['WP_USERS'] = [8101 => true, 8102 => true];
+    if (!function_exists('get_userdata')) {
+        function get_userdata($id) { return !empty($GLOBALS['WP_USERS'][$id]) ? (object) ['ID' => $id] : false; }
+    }
+    $prevCaps = $GLOBALS['WP_CAPS'];
+    $GLOBALS['WP_CAPS']['upload_files'] = true;
+    $check = static function (string $token): mixed {
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
+        return FluxFilesApi::checkAuth(new WP_REST_Request());
+    };
+    $capped = static fn (int $sub): string => FluxFilesPlugin::generateToken($sub, ['claims' => ['wp_cap' => 'upload_files']]);
+    assertTrue($check($capped(8101)) === true, 'existing user with the capability passes');
+    assertEqual('fluxfiles_user_gone', $check($capped(8999))->get_error_code(), 'deleted user -> fluxfiles_user_gone');
+    // An explicit role/perms or BYOB token (no wp_cap) was never tied to the
+    // capability: a Subscriber's viewer token, or an external numeric id, keeps working.
+    assertTrue($check(FluxFilesPlugin::generateToken(8999, ['role' => 'viewer'])) === true, 'no wp_cap: unknown numeric sub is not re-checked');
+    $GLOBALS['WP_CAPS']['upload_files'] = false;
+    assertEqual('fluxfiles_user_forbidden', $check($capped(8102))->get_error_code(), 'demoted user -> fluxfiles_user_forbidden');
+    assertTrue($check(FluxFilesPlugin::generateToken(8102, ['role' => 'viewer'])) === true, 'no wp_cap: explicit-role token is not re-checked');
+    assertTrue($check(\FluxFiles\JwtCompat::encode(['sub' => 'headless-app', 'iat' => time(), 'exp' => time() + 300, 'jti' => bin2hex(random_bytes(4)),
+        'disks' => ['local'], 'perms' => ['read']], (string) get_option('fluxfiles_secret', ''))) === true, 'a non-numeric sub (headless token) is left alone');
+    $GLOBALS['WP_CAPS']['upload_files'] = true;
+    $GLOBALS['WP_CURRENT_USER'] = $GLOBALS['WP_CURRENT_USER'] ?? null;
+    $payload = json_decode(base64_decode(strtr(explode('.', FluxFilesPlugin::tokenForCurrentUser())[1], '-_', '+/')), true);
+    assertEqual('upload_files', $payload['wp_cap'] ?? null, 'the implicit (shortcode/editor) token carries wp_cap');
+    $GLOBALS['WP_CAPS'] = $prevCaps;
+    unset($_SERVER['HTTP_AUTHORIZATION']);
 });
 
 echo "\n{$cyan}──────────────────────────────────────────────────{$reset}\n";

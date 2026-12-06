@@ -386,6 +386,12 @@ class Claims
      *            set FALSE to leave clients only the size-enforcing POST policy. */
     public bool $allowPresignPut = true;
 
+    /** @var bool May this token use the chunked (S3 multipart) upload routes? Default
+     *            TRUE (back-compat). A part's presigned PUT cannot bind its size, so a
+     *            client can park bytes in an unfinished upload that quota never sees;
+     *            set FALSE where that matters (or add a bucket lifecycle rule). */
+    public bool $allowChunkUpload = true;
+
     /** @var bool Render a poster thumbnail (page 1 / a frame at 1s) for uploaded
      *            PDFs and videos when Ghostscript / ffmpeg are installed. Default
      *            FALSE (opt-in): it runs two large parsers on every uploaded
@@ -957,6 +963,7 @@ class Claims
         $c->auditReads = (bool) ($payload->audit_reads ?? false);
         $c->stripExif = (bool) ($payload->strip_exif ?? false);
         $c->allowPresignPut = isset($payload->allow_presign_put) ? (bool) $payload->allow_presign_put : true;
+        $c->allowChunkUpload = isset($payload->allow_chunk_upload) ? (bool) $payload->allow_chunk_upload : true;
         $c->mediaPosters = isset($payload->media_posters) ? (bool) $payload->media_posters : false;
         $c->retentionRules = self::sanitizeRetentionRules($payload->retention_rules ?? null);
         $c->watermark = self::sanitizeWatermark($payload);

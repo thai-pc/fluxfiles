@@ -2014,6 +2014,10 @@ class FluxFilesController
         try {
             $claims = $this->claims($request);
             $this->rateLimit($claims, true);
+            if ($op === 'test') {
+                // Same dedicated 5/min bucket as core: a test send is one real e-mail.
+                $this->rateLimitBucket($claims, 'notify_test', 5);
+            }
             if (!class_exists(\FluxFiles\NotifyEndpoint::class)) {
                 throw new ApiException('E-mail notices need a newer FluxFiles core', 501, 'module_update_required', ['module' => 'notify']);
             }
@@ -2453,6 +2457,9 @@ class FluxFilesController
                 throw new ApiException('Missing required fields', 400);
             }
             $claims->requireDisk($disk);
+            if (!($claims->allowChunkUpload ?? true)) {
+                throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
+            }
 
             $sizeBytes = (int) ($request->input('size') ?? $request->input('size_bytes') ?? 0);
             if ($sizeBytes <= 0) {
@@ -2503,14 +2510,26 @@ class FluxFilesController
                 throw new ApiException('Missing required fields', 400);
             }
             $claims->requireDisk($disk);
+            if (!($claims->allowChunkUpload ?? true)) {
+                throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
+            }
             if (!$claims->isPathInScope($key)) {
                 throw new ApiException('Access denied to path', 403, 'path_denied');
+            }
+            // The size declared at init bounds the part numbers and the stored bytes
+            // (a part PUT cannot bind its own size); core >= 1.8.6 enforces it.
+            // No size (an older core's fm.js, or an SDK): bounded by max_upload itself.
+            $cap = $claims->maxUploadMb > 0 ? $claims->maxUploadMb * 1024 * 1024 : null;
+            $rawSize = $request->input('size');
+            $size = ($rawSize === null || $rawSize === '') ? $cap : (int) $rawSize;
+            if ($size !== null && ($size <= 0 || ($cap !== null && $size > $cap))) {
+                throw new ApiException('Invalid size', 413, 'upload_too_large', ['max' => $claims->maxUploadMb . 'MB']);
             }
             $key = $fm->validateScopedPath($key);
 
             $chunker = new ChunkUploader($this->diskManager);
 
-            return $this->ok($chunker->presignPart($disk, $key, $uploadId, (int) $partNumber));
+            return $this->ok($chunker->presignPart($disk, $key, $uploadId, (int) $partNumber, 3600, $size));
         } catch (ApiException $e) {
             return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
         }
@@ -2693,10 +2712,11 @@ class FluxFilesController
             // The UI can be opened with a `?token=` (dev) — never leak the URL via
             // Referer. Origin is unaffected, so the Origin checks still work.
             ->header('Referrer-Policy', 'no-referrer');
+        // Same hardening as core's /public route (one combined header; no script-src
+        // because the Alpine build needs 'unsafe-eval' and the boot scripts are inline).
         $frameAncestors = self::frameAncestors();
-        if ($frameAncestors !== '') {
-            $resp->header('Content-Security-Policy', 'frame-ancestors ' . $frameAncestors);
-        }
+        $resp->header('Content-Security-Policy', "base-uri 'none'; form-action 'self'"
+            . ($frameAncestors !== '' ? '; frame-ancestors ' . $frameAncestors : ''));
         return $resp;
     }
 

@@ -2539,12 +2539,37 @@ class FileManager
      */
     private function s3WriteConfig(string $disk, string $key, array $data): array
     {
-        if (!method_exists($this->meta, 's3WriteMetadata')
-            || ($this->disks->config($disk)['driver'] ?? '') !== 's3') {
+        if (($this->disks->config($disk)['driver'] ?? '') !== 's3') {
             return [];
         }
-        $m = $this->meta->s3WriteMetadata($disk, $key, $data);
-        return $m ? ['Metadata' => $m] : [];
+        // The stored Content-Type comes from the extension, never sniffed from the
+        // bytes (Flysystem's default): a `.png` whose bytes look like HTML must not be
+        // served from a public bucket as text/html. Anything not safe inline (.svg,
+        // .html, …) is stored with `Content-Disposition: attachment` too.
+        $out = self::s3TypeHeaders($key);
+        if (method_exists($this->meta, 's3WriteMetadata')) {
+            $m = $this->meta->s3WriteMetadata($disk, $key, $data);
+            if ($m) {
+                $out['Metadata'] = $m;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Content-Type (by extension) and, for a type not safe to render inline, an
+     * attachment Content-Disposition — for any write that creates an S3 object.
+     *
+     * @return array{ContentType:string,ContentDisposition?:string}
+     */
+    public static function s3TypeHeaders(string $key): array
+    {
+        $type = self::presignContentType($key);
+        $out = ['ContentType' => $type];
+        if (!preg_match('#^(video/|audio/|image/(?!svg))|^application/pdf$#', $type)) {
+            $out['ContentDisposition'] = 'attachment';
+        }
+        return $out;
     }
 
     /**
@@ -3020,7 +3045,9 @@ class FileManager
         // (see watermarkBackupValid); a stale leftover is overwritten on the first burn.
         $hasBackup = $this->watermarkBackupValid($fs, $scopedSrc);
         if ($inPlace && !$hasBackup) {
-            $fs->write($backupKey, (string) $fs->read($scopedSrc)); // first burn → snapshot the original
+            // INTERNAL_WRITE: on a public native-AWS disk every write defaults to public-read,
+            // which would publish the un-watermarked original next to the watermarked file.
+            $fs->write($backupKey, (string) $fs->read($scopedSrc), StorageMetadataHandler::INTERNAL_WRITE); // first burn → snapshot the original
             $hasBackup = true;
         }
         // Always burn from the clean original when we have one (re-edit = re-burn
@@ -3046,7 +3073,7 @@ class FileManager
             // A backup without its sidecar is never trusted, so if the sidecar can't be
             // written, drop the backup too (the burn stays, "remove watermark" is lost).
             try {
-                $fs->write($this->watermarkSumKey($scopedDst), hash('sha256', (string) $result['data']));
+                $fs->write($this->watermarkSumKey($scopedDst), hash('sha256', (string) $result['data']), StorageMetadataHandler::INTERNAL_WRITE);
             } catch (\Throwable $e) {
                 $this->deleteWatermarkBackup($disk, $scopedDst);
             }
@@ -3635,6 +3662,16 @@ class FileManager
             // (returned below), so the object is born with its owner like a normal upload.
             $params['Metadata'] = $metadata;
         }
+        $typeHeaders = [];
+        if ($method === 'PUT') {
+            // SigV4 never signs Content-Type (the SDK blacklists it, like
+            // content-length), so the client picks the stored type. What CAN be signed
+            // is the disposition: every PUT-uploaded object is stored as an attachment,
+            // so a `.png` sent as text/html still never renders as a page from a public
+            // bucket. (<img>/<video> ignore the disposition; POST pins the type itself.)
+            $typeHeaders = ['ContentType' => self::presignContentType($scoped), 'ContentDisposition' => 'attachment'];
+            $params['ContentDisposition'] = 'attachment';
+        }
         // Same reasoning as fileUrl()'s presign path: an inline .svg/.html executes in
         // the bucket's origin, so sign the disposition in rather than letting R2/S3
         // serve it with whatever Content-Type it stored.
@@ -3673,7 +3710,7 @@ class FileManager
         ];
         if ($method === 'PUT') {
             $out['path']    = $this->outKey($scoped);
-            $out['headers'] = [];
+            $out['headers'] = ['Content-Type' => $typeHeaders['ContentType'], 'Content-Disposition' => 'attachment'];
             foreach ($metadata as $k => $v) {
                 $out['headers']['x-amz-meta-' . $k] = $v;
             }
@@ -5137,6 +5174,7 @@ class FileManager
         if (!$this->claims->ownerOnly) {
             return;
         }
+        $this->assertExactLocalSpelling($disk, $scopedPath);
 
         $meta = $this->meta->get($disk, $scopedPath);
         if ($meta === null) {
@@ -5156,6 +5194,40 @@ class FileManager
     }
 
     /**
+     * owner_only looks ownership up by the exact key (the DB backend hashes it), but a
+     * local disk on a case- or normalization-insensitive filesystem (macOS APFS, NTFS,
+     * SMB/NFS mounts, casefold ext4) resolves `REPORT.pdf` or an NFC/NFD variant to the
+     * same file as `report.pdf`. The lookup then missed, the file read as "legacy, no
+     * owner", and another user could delete or overwrite it. So on a local disk every
+     * existing segment must be spelled exactly as stored; a different spelling of an
+     * existing entry is refused. A path that does not exist yet passes (nothing to own).
+     */
+    private function assertExactLocalSpelling(string $disk, string $scopedPath): void
+    {
+        $cfg = $this->disks->config($disk);
+        if (($cfg['driver'] ?? 'local') !== 'local' || empty($cfg['root'])) {
+            return;
+        }
+        $dir = rtrim((string) $cfg['root'], '/\\');
+        foreach (explode('/', trim($scopedPath, '/')) as $seg) {
+            if ($seg === '' || $seg === '.') {
+                continue;
+            }
+            $entries = @scandir($dir);
+            if ($entries === false) {
+                return; // not a directory we can read: the operation itself will fail
+            }
+            if (!in_array($seg, $entries, true)) {
+                if (file_exists($dir . '/' . $seg)) {
+                    throw new ApiException('The path differs from the stored name (letter case or Unicode form)', 403, 'path_case_mismatch');
+                }
+                return; // does not exist (yet)
+            }
+            $dir .= '/' . $seg;
+        }
+    }
+
+    /**
      * When owner_only is enabled, verify the current user owns every file inside a
      * directory before a folder-level delete/rename/move. Without this, the dir-path
      * assertOwner() (which skips directories) would let a user wipe/relocate a folder
@@ -5167,6 +5239,7 @@ class FileManager
         if (!$this->claims->ownerOnly) {
             return;
         }
+        $this->assertExactLocalSpelling($disk, $scopedDir);
 
         $fs = $this->disks->disk($disk);
         try {
@@ -5304,6 +5377,17 @@ class FileManager
             && ($this->disks->config($disk)['driver'] ?? '') === 'sftp') {
             throw new ApiException('Access denied: git-internal path', 403, 'git_internal_path');
         }
+        // The disk root's protection files (UploadRootGuard's .htaccess / index.html,
+        // adapter `hidden_files`) are not user files: overwriting, renaming or deleting
+        // one turns the guard off. Case-folded, as the disk may be case-insensitive.
+        if ($disk !== '') {
+            $cfg = $this->disks->config($disk);
+            if (self::isGuardKey($cfg, $scopedPath) || self::isGuardKey($cfg, strtolower($scopedPath))
+                || (is_array($cfg['hidden_files'] ?? null)
+                    && in_array(strtolower(trim($scopedPath, '/')), array_map('strtolower', $cfg['hidden_files']), true))) {
+                throw new ApiException('Access denied: system path', 403, 'system_path');
+            }
+        }
     }
 
     /**
@@ -5319,6 +5403,15 @@ class FileManager
         if ($this->isHiddenForToken($scopedPath)) {
             throw new ApiException('Access denied to path', 403, 'path_denied');
         }
+    }
+
+    /**
+     * May this token see that a file exists at $scopedPath (bulk exports, reports)?
+     * False for reserved system paths and, without show_hidden, for dotfiles.
+     */
+    public function isPathVisibleToToken(string $scopedPath): bool
+    {
+        return !$this->isReservedSystemPath($scopedPath) && !$this->isHiddenForToken($scopedPath);
     }
 
     private function isHiddenForToken(string $scopedPath): bool
@@ -5393,8 +5486,18 @@ class FileManager
     public static function isReservedKey(string $key): bool
     {
         foreach (explode('/', trim($key, '/')) as $seg) {
+            // Windows resolves aliases of a name: trailing dots/spaces are dropped
+            // (`_fluxfiles.`), `name::$INDEX_ALLOCATION` / `name:stream` reach the same
+            // directory, and 8.3 short names (`_FLUXF~1`) do too. Compare the name the
+            // filesystem would actually open, so none of them reaches _fluxfiles/.
+            $name = rtrim(explode(':', $seg, 2)[0], '. ');
             foreach (self::SYSTEM_PREFIXES as $prefix) {
-                if (strcasecmp($seg, rtrim($prefix, '/')) === 0) {
+                $reserved = rtrim($prefix, '/');
+                if (strcasecmp($name, $reserved) === 0) {
+                    return true;
+                }
+                if (preg_match('/^([^~.]{1,6})~\d+$/', $name, $m) === 1
+                    && strncasecmp($reserved, $m[1], strlen($m[1])) === 0) {
                     return true;
                 }
             }
@@ -5648,6 +5751,9 @@ class FileManager
     public function validateScopedPath(string $scopedPath, string $disk = ''): string
     {
         $scopedPath = $this->claims->normalizeKey($scopedPath);
+        // A module that passed a raw request key here must not reach another
+        // tenant's tree: the key has to lie under this token's prefix.
+        $this->assertScopedKeyInScope($scopedPath);
         $this->assertNotSystem($scopedPath, $disk);
         return $scopedPath;
     }
@@ -5673,6 +5779,7 @@ class FileManager
     public function assertCanModifyScopedPath(string $disk, string $scopedPath): string
     {
         $scopedPath = $this->claims->normalizeKey($scopedPath);
+        $this->assertScopedKeyInScope($scopedPath);
         $this->assertNotSystem($scopedPath, $disk);
         $this->assertNotHidden($scopedPath);
         $this->assertOwner($disk, $scopedPath);
