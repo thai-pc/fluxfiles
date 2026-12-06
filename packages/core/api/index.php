@@ -135,7 +135,7 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
     // Sent as ONE header together with frame-ancestors. No script-src (the Alpine
     // build needs 'unsafe-eval' and the boot/locale scripts are inline) and no
     // object-src 'none' (the PDF preview is an <embed>, which object-src governs).
-    header('Content-Security-Policy: ' . trim("base-uri 'none'; form-action 'self'; " . ($frameAncestors ?? '')));
+    header('Content-Security-Policy: ' . implode('; ', array_filter(["base-uri 'none'; form-action 'self'", (string) ($frameAncestors ?? '')])));
     $localeJson = $i18n->toJson();
     $locale = $i18n->locale();
     $dir = $i18n->direction();

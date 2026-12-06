@@ -209,11 +209,19 @@ class ChunkUploader
         $config = $this->diskManager->config($disk);
         $bucket = $config['bucket'] ?? '';
 
-        $client->abortMultipartUpload([
-            'Bucket'   => $bucket,
-            'Key'      => $key,
-            'UploadId' => $uploadId,
-        ]);
+        try {
+            $client->abortMultipartUpload([
+                'Bucket'   => $bucket,
+                'Key'      => $key,
+                'UploadId' => $uploadId,
+            ]);
+        } catch (\Aws\S3\Exception\S3Exception $e) {
+            // Already gone: core aborts a refused upload itself (complete() or an
+            // over-size part), so a client's own abort afterwards is a no-op.
+            if ($e->getAwsErrorCode() !== 'NoSuchUpload') {
+                throw $e;
+            }
+        }
 
         return ['aborted' => true];
     }
