@@ -3528,7 +3528,7 @@ class FluxFilesApi
                 throw new ApiException('Missing required fields', 400);
             }
             $claims->requireDisk($disk);
-            if (!$claims->allowChunkUpload) {
+            if (!($claims->allowChunkUpload ?? true)) {
                 throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
             }
 
@@ -3583,7 +3583,7 @@ class FluxFilesApi
                 throw new ApiException('Missing required fields', 400);
             }
             $claims->requireDisk($disk);
-            if (!$claims->allowChunkUpload) {
+            if (!($claims->allowChunkUpload ?? true)) {
                 throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
             }
             if (!$claims->isPathInScope($key)) {
