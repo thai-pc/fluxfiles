@@ -2374,19 +2374,21 @@ class FluxFilesApi
     }
 
     /**
-     * A stable fingerprint of where a disk's bytes live (driver, bucket, endpoint,
-     * root, host, ...), for cache keys shared between requests. Credentials are left
-     * out: they don't change the location, and nothing derived from them is stored.
+     * A stable fingerprint of where a disk's bytes live, for cache keys shared between
+     * requests. Only location fields count (the same list core's host locks use): no
+     * credential, and nothing that changes per request (a BYOB disk's pinned IP).
      *
      * @param array<string, mixed> $cfg
      */
     public static function storageIdentity(array $cfg): string
     {
-        foreach (['key', 'secret', 'password', 'private_key', 'privateKey', 'passphrase', 'token', 'credentials'] as $secret) {
-            unset($cfg[$secret]);
+        $where = [];
+        foreach (['driver', 'bucket', 'endpoint', 'region', 'prefix', 'root', 'host', 'port', 'path_style', 'username'] as $k) {
+            if (isset($cfg[$k]) && is_scalar($cfg[$k])) {
+                $where[$k] = (string) $cfg[$k];
+            }
         }
-        ksort($cfg);
-        return hash('sha256', (string) wp_json_encode($cfg));
+        return hash('sha256', (string) wp_json_encode($where));
     }
 
     public function handleUsage(\WP_REST_Request $request): \WP_REST_Response

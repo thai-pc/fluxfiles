@@ -840,7 +840,10 @@ class FluxFilesAdmin
         }
         $ctx = self::nginxContext();
         if ($ctx === null) {
-            wp_send_json_success(['state' => 'ok', 'missing' => []]);
+            // A local disk whose folder has no known URL can't be probed: say so, not "ok".
+            $unmapped = in_array('local', (array) get_option('fluxfiles_disks', ['local']), true)
+                && FluxFilesStorage::url(FluxFilesStorage::base()) === '';
+            wp_send_json_success(['state' => $unmapped ? 'unknown' : 'ok', 'missing' => []]);
         }
         wp_send_json_success(self::probeNginxProtection($ctx['checkPath'], $ctx['baseUrl'], $ctx['probeDir'], $ctx['private'], true));
     }

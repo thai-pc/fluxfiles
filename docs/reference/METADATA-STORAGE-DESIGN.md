@@ -140,7 +140,7 @@ Hidden internal folder used for indexes and logs (one per disk root, or per tena
 - **`_fluxfiles/audit.jsonl`**: Append-only, HMAC-chained audit log (JSON Lines). When it grows too large the oldest lines are moved to **`_fluxfiles/audit/archive/`** (never silently dropped).
 - **`_fluxfiles/trash.json`** + **`_fluxfiles/trash/`**: soft-deleted files and their manifest.
 - **`_fluxfiles/originals/`**: pre-watermark originals (so a burn-in can be undone).
-- **`_fluxfiles/usage.json`**, **`quota.json`**: cached usage-dashboard breakdown and storage-meter figure. **`optimize.json`**: bytes saved by Optimize.
+- **`_fluxfiles/usage-v2.json`** / **`usage-hidden.json`**, **`quota.json`**: cached usage-dashboard breakdown (plain / `show_hidden` view) and storage-meter figure. **`optimize.json`**: bytes saved by Optimize.
 - Paid-module state, when used: `shares.json`, `intakes.json`, `versions/`, `holds.json`, `fixity.json`.
 - **`_fluxfiles/index.lock`** (local disks only): Lock file for safely updating indexes on local filesystem. S3/R2/SFTP use lock files under `storage/locks/` instead (see below).
 

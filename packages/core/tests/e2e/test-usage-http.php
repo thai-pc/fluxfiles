@@ -102,7 +102,7 @@ try {
     });
 
     test('cache file lives in _fluxfiles/ and is excluded from the breakdown', function () use ($uploadRoot) {
-        assertTrue(is_file($uploadRoot . '/usage_e2e/_fluxfiles/usage.json'), 'cache written under _fluxfiles/');
+        assertTrue(is_file($uploadRoot . '/usage_e2e/_fluxfiles/usage-v2.json'), 'cache written under _fluxfiles/');
     });
 
     // QuotaManager has no disk ACL of its own (DiskManager builds any CONFIGURED

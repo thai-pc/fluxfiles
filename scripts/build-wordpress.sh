@@ -126,7 +126,7 @@ rm -rf "$PLUGIN_DIR/core-overrides"
 
 # Lines marked `@fluxfiles-dev-only` exist for the monorepo checkout only (e.g. corePath()'s
 # fallback to packages/core/, which in a site would point into another plugin's folder).
-grep -rl '@fluxfiles-dev-only' "$PLUGIN_DIR/includes" "$PLUGIN_DIR/fluxfiles.php" 2>/dev/null | while read -r f; do
+{ grep -rl '@fluxfiles-dev-only' "$PLUGIN_DIR/includes" "$PLUGIN_DIR/fluxfiles.php" 2>/dev/null || true; } | while read -r f; do
     grep -v '@fluxfiles-dev-only' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 done
 

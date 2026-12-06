@@ -353,7 +353,8 @@ class QuotaManager
             array_pop($segments); // drop the filename
             $shown = array_slice($segments, 0, $folderDepth);
             // A token without show_hidden never sees a dot-folder's name (its bytes
-            // still count in the totals and by type, as they do against the quota).
+            // still count in the totals and by type, as they do against the quota, so
+            // by_folder can sum to less than total_size).
             if (!$showHidden) {
                 foreach ($shown as $seg) {
                     if ($seg !== '' && $seg[0] === '.') {

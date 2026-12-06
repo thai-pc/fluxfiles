@@ -1755,7 +1755,7 @@ function ff_public_link_url(string $page, string $token): string
 /**
  * Storage usage dashboard. One recursive pass over the prefix (via
  * getUsageBreakdown) → quota + by-type + top-folders, cached in
- * `_fluxfiles/usage.json` (per prefix, TTL = usage_cache_ttl). `?refresh=true`
+ * `_fluxfiles/usage-v2.json` (`usage-hidden.json` for show_hidden tokens; per prefix, TTL = usage_cache_ttl). `?refresh=true`
  * bypasses the cache (rate-limited upstream).
  */
 function handleUsage(QuotaManager $quotaManager, DiskManager $diskManager, \FluxFiles\Claims $claims, $metaRepo = null): array
@@ -1769,8 +1769,10 @@ function handleUsage(QuotaManager $quotaManager, DiskManager $diskManager, \Flux
     // Cache lives in the tenant's own prefix tree (so each prefix has its own
     // file — no cross-tenant contention) and is excluded from the breakdown.
     $pt = trim($prefix, '/');
-    // A show_hidden token gets its own file: only its breakdown names dot-folders.
-    $cachePath = ($pt !== '' ? $pt . '/' : '') . '_fluxfiles/' . ($claims->showHidden ? 'usage-hidden.json' : 'usage.json');
+    // A show_hidden token gets its own file: only its breakdown names dot-folders. The
+    // plain one is renamed (core 1.8.5) so a pre-1.8.5 usage.json, written by any token,
+    // is never served again.
+    $cachePath = ($pt !== '' ? $pt . '/' : '') . '_fluxfiles/' . ($claims->showHidden ? 'usage-hidden.json' : 'usage-v2.json');
 
     // Cumulative "bytes saved" by the Optimization module — read fresh (cheap, and
     // it changes on every optimize, so it's never cached with the breakdown).

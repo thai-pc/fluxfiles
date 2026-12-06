@@ -118,6 +118,10 @@ final class UrlImporter
             : (int) ($_ENV['FLUXFILES_IMPORT_CONCURRENCY'] ?? self::DEFAULT_CONCURRENCY);
         $limit = max(1, min(self::MAX_CONCURRENCY, $limit));
         $opened = false;
+        if (self::slotDir() === null) {
+            Log::warn('[fluxfiles] import_concurrency not enforced: no lock directory (TempDir::lockDir)');
+            return null;
+        }
         for ($i = 0; $i < $limit; $i++) {
             $fp = @fopen(self::slotFile($this->claims->userId, $i), 'c');
             if ($fp === false) {
@@ -140,14 +144,13 @@ final class UrlImporter
     public static function slotFile(string $userId, int $i): string
     {
         // __DIR__ keeps two installs on one host (same user ids) from sharing slots.
-        return self::slotDir() . '/' . hash('sha256', __DIR__ . "\0" . $userId) . '.' . $i . '.lock';
+        return (self::slotDir() ?? TempDir::path()) . '/' . hash('sha256', __DIR__ . "\0" . $userId) . '.' . $i . '.lock';
     }
 
-    private static function slotDir(): string
+    /** Null when there is no usable lock directory: acquireSlot() then lets the import through (logged). */
+    private static function slotDir(): ?string
     {
-        // No usable directory: slotFile() then points nowhere, fopen() fails and
-        // acquireSlot() logs and lets the import through (rate limit still applies).
-        return TempDir::lockDir('import-slots') ?? (TempDir::path() . '/fluxfiles-import-slots');
+        return TempDir::lockDir('import-slots');
     }
 
     /**

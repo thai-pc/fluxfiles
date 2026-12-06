@@ -174,7 +174,7 @@ history**: it's a snapshot recomputed from the current tree, not a trend line.
   sniffing); `_fluxfiles/` and `_variants/` are excluded so caches/sidecars never
   inflate the numbers.
 - **Cached per prefix, inside the tenant's own tree.** The result is written to
-  `_fluxfiles/usage.json` under the caller's `pathPrefix` (not a shared/global
+  `_fluxfiles/usage-v2.json` (`usage-hidden.json` for `show_hidden` tokens) under the caller's `pathPrefix` (not a shared/global
   cache file), so concurrent tenants on the same disk never contend on the same
   file. TTL is the `usage_cache_ttl` claim (default `900`s; `0`
   means the default).

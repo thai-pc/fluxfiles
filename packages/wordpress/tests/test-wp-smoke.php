@@ -2296,22 +2296,27 @@ test('round 4: the usage cache key names the storage, not only the disk name', f
     assertTrue($a !== $b, 'another bucket under the same disk name gets another key');
     assertTrue($a === $c, 'credentials and key order do not change the identity');
     assertTrue($a !== $d, 'another endpoint gets another key');
+    $e = FluxFilesApi::storageIdentity(['driver' => 's3', 'bucket' => 'tenant-a', 'region' => 'auto', '_pinned_ip' => '203.0.113.9']);
+    assertTrue($a === $e, 'a BYOB pinned IP (changes per DNS answer) does not change the key');
+    $f1 = FluxFilesApi::storageIdentity(['driver' => 'sftp', 'host' => 'h', 'username' => 'u', 'private_key' => 'K', 'private_key_passphrase' => 'p1']);
+    $f2 = FluxFilesApi::storageIdentity(['driver' => 'sftp', 'host' => 'h', 'username' => 'u', 'private_key' => 'K2', 'private_key_passphrase' => 'p2']);
+    assertTrue($f1 === $f2, 'no SFTP key or passphrase goes into the hash');
     $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
     assertTrue(strpos($src, 'self::storageIdentity($this->diskManager->config($disk))') !== false, 'handleUsage keys its transient with it');
 });
 
 test('round 4: lock files live under the storage folder in uploads, never the plugin folder or temp dir', function () {
     $plug = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesPlugin.php');
-    assertTrue(strpos($plug, "TempDir::useLockHost(static fn (): ?string => FluxFilesStorage::onFallback() ? null : self::storagePath() . '/locks')") !== false,
-        'the plugin registers storagePath()/locks as the lock host (none on a fallback base)');
+    assertTrue(strpos($plug, "FluxFilesStorage::onFallback() || !is_dir(FluxFilesStorage::base())\n                ? null : FluxFilesStorage::base() . '/locks');") !== false,
+        'the plugin registers base()/locks as the lock host (none on a fallback or missing base)');
     // The registered shape, exercised: <storagePath>/locks/<purpose>, outside the plugin folder.
     if (!method_exists(\FluxFiles\TempDir::class, 'useLockHost')) {
         return; // the adapter floor check runs this against an older core
     }
-    \FluxFiles\TempDir::useLockHost(static fn (): ?string => FluxFilesPlugin::storagePath() . '/locks');
+    \FluxFiles\TempDir::useLockHost(static fn (): ?string => FluxFilesStorage::base() . '/locks');
     try {
         $d = \FluxFiles\TempDir::lockDir('locks');
-        assertEqual(FluxFilesPlugin::storagePath() . '/locks/locks', $d, 'metadata locks under storagePath()/locks');
+        assertEqual(FluxFilesStorage::base() . '/locks/locks', $d, 'metadata locks under base()/locks');
         assertTrue(strpos((string) $d, dirname(__DIR__) . '/') !== 0, 'not inside the plugin folder');
     } finally {
         \FluxFiles\TempDir::useLockHost(null);

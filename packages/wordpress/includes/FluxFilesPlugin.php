@@ -46,8 +46,11 @@ class FluxFilesPlugin
             // Lock files (metadata write locks for S3/SFTP disks, image-transform locks,
             // URL-import slots) live in the plugin's protected folder under
             // wp_upload_dir(), never in the plugin folder or the temp dir. Without a
-            // usable uploads dir there is none, and the locks are skipped.
-            \FluxFiles\TempDir::useLockHost(static fn (): ?string => FluxFilesStorage::onFallback() ? null : self::storagePath() . '/locks');
+            // usable uploads dir (or before the storage folder exists) there is none, and
+            // the locks are skipped. One directory for the network: lock names are keyed by
+            // storage location, so sites writing the same bucket share its lock.
+            \FluxFiles\TempDir::useLockHost(static fn (): ?string => FluxFilesStorage::onFallback() || !is_dir(FluxFilesStorage::base())
+                ? null : FluxFilesStorage::base() . '/locks');
         }
         // Add-ons boot here: after every plugin file is loaded, before anything else.
         add_action('plugins_loaded', [self::class, 'loaded'], 1);
