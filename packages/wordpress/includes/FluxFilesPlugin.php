@@ -642,7 +642,7 @@ HTACCESS;
         header('Cache-Control: private, no-store');
         // Same frame-ancestors policy as the WP UI (self + site origins, filterable) —
         // core's FrameAncestors helper reads only $_ENV, which WordPress never fills.
-        foreach (FluxFilesApi::uiHtmlHeaders('en') as $h) {
+        foreach (FluxFilesApi::uiHtmlHeaders('en', false) as $h) {
             if (stripos($h, 'Content-Security-Policy:') === 0) {
                 header($h);
             }

@@ -529,8 +529,11 @@ function fluxFilesApp() {
                 }
 
                 const params = new URLSearchParams(window.location.search);
+                // Dev-only: the server injects window.__FM_DEV__ when FLUXFILES_DEV_TOKEN_URL (or FLUXFILES_DEBUG) is on.
+                // Otherwise a `?token=` is ignored (a full JWT in the query string lands in
+                // access/proxy logs) but still stripped, so the normal auth screen shows.
                 if (params.get('token')) {
-                    this.token = params.get('token');
+                    if (window.__FM_DEV__ === true) this.token = params.get('token');
                     // Security: don't leave a full-privilege JWT in the address bar /
                     // browser history / copy buffer. It's in memory now; strip it from
                     // the URL immediately so a back-nav or copied link can't leak it.
@@ -900,7 +903,7 @@ function fluxFilesApp() {
                 if (gen !== this._listGen) return;
 
                 // Paginated mode returns {items, next_cursor, total}; legacy mode returns a flat array.
-                const items = Array.isArray(res) ? res : (res?.items || []);
+                const items = (Array.isArray(res) ? res : (res?.items || [])).map(i => this._cleanItem(i));
                 this.listCursor = Array.isArray(res) ? null : (res?.next_cursor ?? null);
                 this.listTotal = Array.isArray(res) ? items.length : (res?.total ?? items.length);
                 this.diskDriver = Array.isArray(res) ? '' : (res?.disk_driver ?? '');
@@ -987,7 +990,7 @@ function fluxFilesApp() {
                 const res = await this.api('GET', this._listQuery(this._listView) + '&cursor=' + encodeURIComponent(this.listCursor));
                 if (gen !== this._listGen) return false;
 
-                const items = Array.isArray(res) ? res : (res?.items || []);
+                const items = (Array.isArray(res) ? res : (res?.items || [])).map(i => this._cleanItem(i));
                 this.listCursor = Array.isArray(res) ? null : (res?.next_cursor ?? null);
                 if (!this.listCursor) this._listComplete = true;
 
@@ -1443,6 +1446,18 @@ function fluxFilesApp() {
                 const u = this._absUrl(i < 0 ? t : t.slice(0, i));
                 return u ? (i < 0 ? u : u + t.slice(i)) : '';
             }).filter(Boolean).join(', ');
+        },
+        // Listing items come from the server (or, for a BYOB disk, from a bucket the
+        // operator does not fully control): run every field later bound to an href/src/
+        // window.open through _absUrl() once (poster is left alone: a data: image URI by design, only ever an <img src>), so a javascript:/data: value never
+        // reaches the DOM. Mutates in place and returns the item.
+        _cleanItem(it) {
+            if (!it || typeof it !== 'object') return it;
+            for (const k of ['url', 'permanent_url', 'img_base']) {
+                if (typeof it[k] === 'string') it[k] = this._absUrl(it[k]);
+            }
+            if (it.variants && typeof it.variants === 'object') it.variants = this._absVariants(it.variants);
+            return it;
         },
         _absVariants(vs) {
             if (!vs || typeof vs !== 'object') return vs || null;
@@ -2507,9 +2522,10 @@ function fluxFilesApp() {
         // Download
         downloadFile(file) {
             const a = document.createElement('a');
-            a.href = file.url;
+            a.href = this._absUrl(file.url) || '#';
             a.download = file.name;
             a.target = '_blank';
+            a.rel = 'noopener noreferrer';
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
@@ -4000,8 +4016,10 @@ function fluxFilesApp() {
                 el.addEventListener('loadedmetadata', restore);
 
                 // Update the model; Alpine re-binds :src on the same element in place.
-                if (file === this.detailFile) { this.detailFile.url = data.url; }
-                else { file.url = data.url; }
+                const fresh = this._absUrl(data.url);
+                if (!fresh) return;
+                if (file === this.detailFile) { this.detailFile.url = fresh; }
+                else { file.url = fresh; }
             } catch (e) {
                 // Silent: leave the native error UI; the user can re-open the file.
             } finally {
@@ -5052,7 +5070,7 @@ function fluxFilesApp() {
             // operator's server is embedded as-is.
             const base = this.officeUrl;
             this.officeSrc = base.indexOf('{url}') !== -1
-                ? base.replace('{url}', encodeURIComponent(file.url))
+                ? base.replace('{url}', encodeURIComponent(this._absUrl(file.url) || ''))
                 : base;
             this.officeFileName = file.name || '';
             this.showOffice = true;
@@ -5080,7 +5098,7 @@ function fluxFilesApp() {
             if (!this.canEsign(file)) return;
             const base = this.esignUrl;
             this.esignSrc = base.indexOf('{url}') !== -1
-                ? base.replace('{url}', encodeURIComponent(file.url))
+                ? base.replace('{url}', encodeURIComponent(this._absUrl(file.url) || ''))
                 : base;
             this.esignFileName = file.name || '';
             this.showEsign = true;
@@ -5260,7 +5278,7 @@ function fluxFilesApp() {
         },
         openPdfInTab() {
             const f = this.detailFile;
-            if (f && f.url) window.open(f.url, '_blank', 'noopener');
+            if (f && this._absUrl(f.url)) window.open(this._absUrl(f.url), '_blank', 'noopener');
         },
         // An S3/R2 presigned URL or a gated /stream?token= link may have expired
         // since the listing loaded; re-presign it before opening it full-window.

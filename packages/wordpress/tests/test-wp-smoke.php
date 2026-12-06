@@ -2027,7 +2027,7 @@ test('H-6: the REST permission callbacks require a capability, not just a sessio
     foreach (['checkAuth', 'checkLoggedIn'] as $fn) {
         $pos = strpos($src, "function {$fn}(");
         assertTrue($pos !== false, "{$fn}() exists");
-        $tail = substr($src, $pos, 1200);
+        $tail = substr($src, $pos, 2600);
         assertTrue(strpos($tail, 'current_user_can(self::requiredCapability())') !== false,
             "{$fn}() checks the required capability");
     }
@@ -2512,12 +2512,15 @@ test('the UI page carries the escaped fluxfiles-codemirror meta (WordPress CodeM
 test('A-N6: the iframe UI sends Referrer-Policy: no-referrer and frame-ancestors', function () {
     $h = FluxFilesApi::uiHtmlHeaders('en');
     assertTrue(in_array('Referrer-Policy: no-referrer', $h, true), 'no-referrer');
-    $csp = array_values(array_filter($h, fn ($x) => strpos($x, 'Content-Security-Policy: frame-ancestors') === 0));
+    $csp = array_values(array_filter($h, fn ($x) => strpos($x, 'Content-Security-Policy: ') === 0 && strpos($x, 'frame-ancestors') !== false));
     assertEqual(1, count($csp), 'frame-ancestors present');
     assertTrue(strpos($csp[0], "'self'") !== false && strpos($csp[0], 'http://wp.test') !== false, 'self + site origin');
     add_filter('fluxfiles_frame_ancestors', fn () => "'self'; script-src *");
     $h2 = FluxFilesApi::uiHtmlHeaders('en');
-    assertTrue(count(array_filter($h2, fn ($x) => strpos($x, 'Content-Security-Policy') === 0)) === 0, 'an injected directive is dropped');
+    assertTrue(count(array_filter($h2, fn ($x) => strpos($x, 'frame-ancestors') !== false || strpos($x, 'script-src') !== false)) === 0, 'an injected directive is dropped');
+    assertTrue(in_array("Content-Security-Policy: base-uri 'none'; form-action 'self'", $h2, true), 'the UI page keeps the base-uri/form-action hardening');
+    $mod = FluxFilesApi::uiHtmlHeaders('en', false);
+    assertTrue(count(array_filter($mod, fn ($x) => strpos($x, 'form-action') !== false)) === 0, 'module pages only ask for frame-ancestors');
     $GLOBALS['WP_FILTERS'] = [];
     $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
     assertTrue(strpos($src, "self::uiHtmlHeaders(\$locale)") !== false, 'serveUiHtml() uses them');
@@ -5455,6 +5458,40 @@ test('assets/fluxfiles.js (enqueued by the media modals) matches packages/sdk', 
     if (is_file($sdk)) {   // monorepo only
         assertTrue(hash_file('sha256', $sdk) === hash_file('sha256', $bundled), 'packages/wordpress/assets/fluxfiles.js is stale: cp packages/sdk/fluxfiles.js packages/wordpress/assets/');
     }
+});
+
+test('notify/test has its own 5/min bucket on top of the write bucket, as core does', function () use ($ffAsUser) {
+    $ffAsUser(7861, ['rate_write' => 1000], function () {
+        $api = new FluxFilesApi();
+        $req = new WP_REST_Request([]);
+        for ($i = 0; $i < 5; $i++) {
+            assertTrue($api->handleNotifyTest($req)->get_status() !== 429, 'send ' . ($i + 1) . ' is not throttled');
+        }
+        assertEqual(429, $api->handleNotifyTest($req)->get_status(), 'sixth test send in the window -> 429');
+    });
+});
+
+test('Bearer JWT: a deleted or demoted WordPress user no longer authenticates', function () {
+    $GLOBALS['WP_USERS'] = [8101 => true, 8102 => true];
+    if (!function_exists('get_userdata')) {
+        function get_userdata($id) { return !empty($GLOBALS['WP_USERS'][$id]) ? (object) ['ID' => $id] : false; }
+    }
+    $prevCaps = $GLOBALS['WP_CAPS'];
+    $GLOBALS['WP_CAPS']['upload_files'] = true;
+    $as = static function ($sub): mixed {
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . (is_int($sub)
+            ? FluxFilesPlugin::generateToken($sub)
+            : \FluxFiles\JwtCompat::encode(['sub' => $sub, 'iat' => time(), 'exp' => time() + 300, 'jti' => bin2hex(random_bytes(4)),
+                'disks' => ['local'], 'perms' => ['read']], (string) get_option('fluxfiles_secret', '')));
+        return FluxFilesApi::checkAuth(new WP_REST_Request());
+    };
+    assertTrue($as(8101) === true, 'existing user with the capability passes');
+    assertEqual('fluxfiles_user_gone', $as(8999)->get_error_code(), 'deleted user -> fluxfiles_user_gone');
+    $GLOBALS['WP_CAPS']['upload_files'] = false;
+    assertEqual('fluxfiles_user_forbidden', $as(8102)->get_error_code(), 'demoted user -> fluxfiles_user_forbidden');
+    assertTrue($as('headless-app') === true, 'a non-numeric sub (headless token) is left alone');
+    $GLOBALS['WP_CAPS'] = $prevCaps;
+    unset($_SERVER['HTTP_AUTHORIZATION']);
 });
 
 echo "\n{$cyan}──────────────────────────────────────────────────{$reset}\n";

@@ -1250,6 +1250,21 @@ test('A-M4: import-url checks write before fetching and has its own bucket (impo
 });
 
 // ── A-M2 / A-N3: dedicated + write buckets ─────────────────────────────────
+test('notify/test takes its own 5/min bucket on top of the write bucket, as core does', function () {
+    $ctrl = freshController();
+    $hdr = bearer(['perms' => ['read', 'write'], 'rate_write' => 1000], 'notify-rl');
+    $codes = [];
+    for ($i = 0; $i < 6; $i++) {
+        try {
+            $codes[] = $ctrl->notifyTest(new Request('POST', [], $hdr))->getStatusCode();
+        } catch (\Error $e) {
+            $codes[] = 0;   // past the limiter the smoke has no mailer to resolve; only 429 matters here
+        }
+    }
+    assertTrue($codes[4] !== 429, 'the fifth test send is not limited (' . json_encode($codes) . ')');
+    assertEqual(429, $codes[5], 'the sixth test send in a minute is limited (' . json_encode($codes) . ')');
+});
+
 test('A-M2: /usage and /duplicates take the tight usage_refresh bucket (2/min)', function () {
     foreach (['usage', 'duplicates'] as $route) {
         $ctrl = freshController();
@@ -1322,11 +1337,11 @@ test('A-M1: /img composites the overlay watermark for a watermarked token instea
 test('A-N6: /public/index.html sends Referrer-Policy no-referrer and frame-ancestors', function () {
     $h = withConfig(['fluxfiles.allowed_origins' => ['https://cms.example']], fn () => (new FluxFilesController())->publicIndex()->headers);
     assertEqual('no-referrer', $h['referrer-policy'] ?? null, 'Referrer-Policy');
-    assertEqual("frame-ancestors 'self' https://cms.example", $h['content-security-policy'] ?? null, 'falls back to allowed_origins');
+    assertEqual("base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://cms.example", $h['content-security-policy'] ?? null, 'falls back to allowed_origins, plus the base-uri/form-action hardening');
     $h = withConfig(['fluxfiles.frame_ancestors' => "'self' https://a.example"], fn () => (new FluxFilesController())->publicIndex()->headers);
-    assertEqual("frame-ancestors 'self' https://a.example", $h['content-security-policy'] ?? null, 'explicit list wins');
+    assertEqual("base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://a.example", $h['content-security-policy'] ?? null, 'explicit list wins');
     $h = withConfig(['fluxfiles.frame_ancestors' => "x; script-src *"], fn () => (new FluxFilesController())->publicIndex()->headers);
-    assertTrue(!isset($h['content-security-policy']), 'an unsafe value is not emitted');
+    assertEqual("base-uri 'none'; form-action 'self'", $h['content-security-policy'] ?? null, 'an unsafe frame-ancestors value is not emitted; the hardening stays');
 });
 
 // ── B2: version purger/mover independent of the acting token's claim ──────

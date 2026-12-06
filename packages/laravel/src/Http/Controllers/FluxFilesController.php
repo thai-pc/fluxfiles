@@ -2014,6 +2014,10 @@ class FluxFilesController
         try {
             $claims = $this->claims($request);
             $this->rateLimit($claims, true);
+            if ($op === 'test') {
+                // Same dedicated 5/min bucket as core: a test send is one real e-mail.
+                $this->rateLimitBucket($claims, 'notify_test', 5);
+            }
             if (!class_exists(\FluxFiles\NotifyEndpoint::class)) {
                 throw new ApiException('E-mail notices need a newer FluxFiles core', 501, 'module_update_required', ['module' => 'notify']);
             }
@@ -2705,10 +2709,11 @@ class FluxFilesController
             // The UI can be opened with a `?token=` (dev) — never leak the URL via
             // Referer. Origin is unaffected, so the Origin checks still work.
             ->header('Referrer-Policy', 'no-referrer');
+        // Same hardening as core's /public route (one combined header; no script-src
+        // because the Alpine build needs 'unsafe-eval' and the boot scripts are inline).
         $frameAncestors = self::frameAncestors();
-        if ($frameAncestors !== '') {
-            $resp->header('Content-Security-Policy', 'frame-ancestors ' . $frameAncestors);
-        }
+        $resp->header('Content-Security-Policy', "base-uri 'none'; form-action 'self'"
+            . ($frameAncestors !== '' ? '; frame-ancestors ' . $frameAncestors : ''));
         return $resp;
     }
 

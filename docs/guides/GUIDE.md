@@ -111,6 +111,7 @@ your host. Pull and run:
 chmod 600 fluxfiles.env
 docker run -d --name fluxfiles -p 127.0.0.1:8080:80 \
   --env-file fluxfiles.env \
+  -e FLUXFILES_DEV_TOKEN_URL=1 \
   ghcr.io/thai-pc/fluxfiles:latest
 ```
 
@@ -118,7 +119,8 @@ docker run -d --name fluxfiles -p 127.0.0.1:8080:80 \
 network interface of the host, so put a TLS reverse proxy in front before doing that.
 
 Open **http://localhost:8080/public/index.html** with a token: the page needs one
-to load files (`?token=` is for local testing only). Mint one inside the container:
+to load files. `?token=` is for local testing only: the page accepts it only while
+`FLUXFILES_DEV_TOKEN_URL=1` is set (drop that line anywhere else). Mint one inside the container:
 
 ```bash
 docker exec fluxfiles php -r 'require "/app/packages/core/embed.php"; echo fluxfiles_token(["user" => "demo", "perms" => ["read","write","delete"], "disks" => ["local"]]);'
@@ -214,6 +216,7 @@ depends on how you installed:
 ```bash
 # composer require fluxfiles/fluxfiles — the secret can come from the shell, no .env in vendor/ needed
 export FLUXFILES_SECRET=$(openssl rand -hex 32)   # the backend that mints tokens needs the same value
+export FLUXFILES_DEV_TOKEN_URL=1                  # local only: lets the page open from ?token=
 php vendor/bin/fluxfiles serve --port=8080 &
 # in the same shell: mint a token to open the UI with (?token= is for local testing only)
 php -r 'require "vendor/fluxfiles/fluxfiles/embed.php"; echo fluxfiles_token(["user" => "demo", "perms" => ["read","write","delete"], "disks" => ["local"]]), "\n";'
@@ -253,7 +256,8 @@ When opening FluxFiles directly via `/public/index.html`, configure it with URL 
 | `maxUploadMb` | No | — | Client-side max size per file (MB) |
 | `maxFiles` | No | — | Max files per upload batch |
 
-> **Security — `?token=` is for dev/standalone only.** In production, embed via the
+> **Security — `?token=` is for dev/standalone only**, and the page ignores it unless
+> `FLUXFILES_DEV_TOKEN_URL=1` (or `FLUXFILES_DEBUG=1`) is set. In production, embed via the
 > SDK / React / Vue so the token travels over `postMessage`, never in a URL. Why, and
 > how the standalone page limits the damage: [Token handling](#token-handling).
 
@@ -1416,7 +1420,8 @@ How you deliver it to the file manager matters:
 
 - **Embedding (recommended):** the SDK and framework wrappers pass the token over
   `postMessage` (`FM_CONFIG`), so it never appears in a URL. Use this for production.
-- **Standalone mode** opens `/public/index.html?token=<JWT>`. A token in the URL
+- **Standalone mode** opens `/public/index.html?token=<JWT>`, accepted only while
+  `FLUXFILES_DEV_TOKEN_URL=1` (or `FLUXFILES_DEBUG=1`) is set. A token in the URL
   can leak through **browser history, server/proxy access logs, the copy buffer and
   the `Referer` header**. FluxFiles limits this: the page sends
   **`Referrer-Policy: no-referrer`** (+ a `<meta referrer>` backup) and the app

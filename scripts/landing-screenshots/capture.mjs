@@ -158,6 +158,7 @@ Object.assign(env, {
   PATH: (engines.clam ? '' : stubBin + ':') + process.env.PATH,
   FLUXFILES_SECRET: SECRET,
   FLUXFILES_LOCALE: 'en',
+  FLUXFILES_DEV_TOKEN_URL: '1', // lets the standalone UI boot from ?token= (dev-only)
   FLUXFILES_RATE_LIMIT_READ: '100000',
   FLUXFILES_RATE_LIMIT_WRITE: '100000',
   ...(licensed ? { FLUXFILES_LICENSE_KEY: license } : {}),
