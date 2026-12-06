@@ -2288,6 +2288,50 @@ test('A-H2: metadata save/delete/get refuse system paths (_fluxfiles/) like core
     assertEqual(403, $get->get_status(), 'get on _fluxfiles/ refused');
 });
 
+test('round 4: the usage cache key names the storage, not only the disk name', function () {
+    $a = FluxFilesApi::storageIdentity(['driver' => 's3', 'bucket' => 'tenant-a', 'region' => 'auto', 'key' => 'K1', 'secret' => 'S1']);
+    $b = FluxFilesApi::storageIdentity(['driver' => 's3', 'bucket' => 'tenant-b', 'region' => 'auto', 'key' => 'K1', 'secret' => 'S1']);
+    $c = FluxFilesApi::storageIdentity(['region' => 'auto', 'bucket' => 'tenant-a', 'driver' => 's3', 'key' => 'K2', 'secret' => 'S2']);
+    $d = FluxFilesApi::storageIdentity(['driver' => 's3', 'bucket' => 'tenant-a', 'region' => 'auto', 'endpoint' => 'https://other.example']);
+    assertTrue($a !== $b, 'another bucket under the same disk name gets another key');
+    assertTrue($a === $c, 'credentials and key order do not change the identity');
+    assertTrue($a !== $d, 'another endpoint gets another key');
+    $e = FluxFilesApi::storageIdentity(['driver' => 's3', 'bucket' => 'tenant-a', 'region' => 'auto', '_pinned_ip' => '203.0.113.9']);
+    assertTrue($a === $e, 'a BYOB pinned IP (changes per DNS answer) does not change the key');
+    $f1 = FluxFilesApi::storageIdentity(['driver' => 'sftp', 'host' => 'h', 'username' => 'u', 'private_key' => 'K', 'private_key_passphrase' => 'p1']);
+    $f2 = FluxFilesApi::storageIdentity(['driver' => 'sftp', 'host' => 'h', 'username' => 'u', 'private_key' => 'K2', 'private_key_passphrase' => 'p2']);
+    assertTrue($f1 === $f2, 'no SFTP key or passphrase goes into the hash');
+    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    assertTrue(strpos($src, 'self::storageIdentity($this->diskManager->config($disk))') !== false, 'handleUsage keys its transient with it');
+});
+
+test('round 4: lock files live under the storage folder in uploads, never the plugin folder or temp dir', function () {
+    $plug = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesPlugin.php');
+    assertTrue(strpos($plug, "FluxFilesStorage::onFallback() || !is_dir(FluxFilesStorage::base())\n                ? null : FluxFilesStorage::base() . '/locks');") !== false,
+        'the plugin registers base()/locks as the lock host (none on a fallback or missing base)');
+    // The registered shape, exercised: <storagePath>/locks/<purpose>, outside the plugin folder.
+    if (!method_exists(\FluxFiles\TempDir::class, 'useLockHost')) {
+        return; // the adapter floor check runs this against an older core
+    }
+    \FluxFiles\TempDir::useLockHost(static fn (): ?string => FluxFilesStorage::base() . '/locks');
+    try {
+        $d = \FluxFiles\TempDir::lockDir('locks');
+        assertEqual(FluxFilesStorage::base() . '/locks/locks', $d, 'metadata locks under base()/locks');
+        assertTrue(strpos((string) $d, dirname(__DIR__) . '/') !== 0, 'not inside the plugin folder');
+    } finally {
+        \FluxFiles\TempDir::useLockHost(null);
+    }
+    $build = (string) file_get_contents(__DIR__ . '/../../../scripts/build-wordpress.sh');
+    assertTrue(strpos($build, '@fluxfiles-dev-only') !== false, 'the build strips dev-only lines (corePath monorepo fallback)');
+    assertTrue(!method_exists(FluxFilesPlugin::class, 'basePath'), 'basePath() (wp-content via plugin-dir math) is gone');
+});
+
+test('round 4: the admin nginx notice never derives a storage URL from ABSPATH', function () {
+    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesAdmin.php');
+    $src = str_replace("defined('ABSPATH') || exit;", '', $src);   // the standard direct-access guard
+    assertTrue(preg_match('/\bABSPATH\b/', $src) !== 1, 'FluxFilesAdmin.php does not use ABSPATH');
+});
+
 test("A-H2: an owner_only token cannot rewrite or wipe another user's metadata", function () use ($ffPut, $ffMetaRepo, $ffAsUser) {
     $key = 'meta-own-' . uniqid() . '.txt';
     $ffPut($key);
@@ -2896,7 +2940,7 @@ CHILD;
     // set is asserted on the shared helper's source: one implementation serves both entries.
     $plug = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesPlugin.php');
     $helper = substr($plug, (int) strpos($plug, 'function servePublicPage('));
-    $helper = substr($helper, 0, (int) strpos($helper, 'Get the FluxFiles base installation path'));
+    $helper = substr($helper, 0, (int) strpos($helper, 'Locate a core asset path'));
     assertEqual(2, substr_count($helper, "header('Referrer-Policy: no-referrer')"), 'page and error path both send no-referrer');
     assertEqual(2, substr_count($helper, "header('X-Content-Type-Options: nosniff')"), 'page and error path both send nosniff');
     assertTrue(strpos($helper, "header('Cache-Control: private, no-store')") !== false, 'never cached by a shared proxy');

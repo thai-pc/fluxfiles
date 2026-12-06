@@ -18,6 +18,22 @@ $check = static function (string $name, bool $ok) use (&$fail): void {
 };
 
 // ---- TempDir ----------------------------------------------------------------
+// lockDir(): no host -> under path(); a host dir -> <host>/<purpose>; a host with none -> null.
+TempDir::useLockHost(null);
+$d = TempDir::lockDir('unit-locks');
+$check('lockDir without a host: fluxfiles-<purpose> in the temp dir', is_string($d) && basename($d) === 'fluxfiles-unit-locks' && is_dir($d));
+if (is_string($d)) { @rmdir($d); }
+$lockRoot = sys_get_temp_dir() . '/fluxfiles-lockhost-test-' . bin2hex(random_bytes(4));
+TempDir::useLockHost(static fn (): ?string => $lockRoot . '/');
+$check('hasLockHost after registering', TempDir::hasLockHost());
+$d = TempDir::lockDir('img-locks');
+$check('lockDir with a host: <host>/<purpose>, created 0700', $d === $lockRoot . DIRECTORY_SEPARATOR . 'img-locks' && is_dir($d) && (fileperms($d) & 0777) === 0700);
+if (is_string($d)) { @rmdir($d); @rmdir($lockRoot); }
+TempDir::useLockHost(static fn (): ?string => null);
+$check('lockDir with a host that has none: null (never another place)', TempDir::lockDir('img-locks') === null);
+TempDir::useLockHost(null);
+$check('cleared', !TempDir::hasLockHost());
+
 $check('defaults to the system temp dir', realpath(TempDir::path()) === realpath(sys_get_temp_dir()));
 $host = sys_get_temp_dir() . '/fluxfiles-tempdir-test-' . bin2hex(random_bytes(4));
 mkdir($host, 0700, true);

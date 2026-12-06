@@ -42,6 +42,16 @@ class FluxFilesPlugin
         if (class_exists(\FluxFiles\TempDir::class)) {
             \FluxFiles\TempDir::useHost(static fn (): string => untrailingslashit(get_temp_dir()));
         }
+        if (method_exists(\FluxFiles\TempDir::class, 'useLockHost')) {   // core >= 1.8.5
+            // Lock files (metadata write locks for S3/SFTP disks, image-transform locks,
+            // URL-import slots) live in the plugin's protected folder under
+            // wp_upload_dir(), never in the plugin folder or the temp dir. Without a
+            // usable uploads dir (or before the storage folder exists) there is none, and
+            // the locks are skipped. One directory for the network: lock names are keyed by
+            // storage location, so sites writing the same bucket share its lock.
+            \FluxFiles\TempDir::useLockHost(static fn (): ?string => FluxFilesStorage::onFallback() || !is_dir(FluxFilesStorage::base())
+                ? null : FluxFilesStorage::base() . '/locks');
+        }
         // Add-ons boot here: after every plugin file is loaded, before anything else.
         add_action('plugins_loaded', [self::class, 'loaded'], 1);
         // Core's warnings (Log::warn) go to the same WP_DEBUG-gated log as the plugin's own.
@@ -648,14 +658,6 @@ HTACCESS;
     }
 
     /**
-     * Get the FluxFiles base installation path (project root).
-     */
-    public static function basePath(): string
-    {
-        return dirname(FLUXFILES_PLUGIN_DIR, 2);
-    }
-
-    /**
      * Locate a core asset path. Release ZIPs bundle core under <plugin>/{public,assets,lang};
      * monorepo dev checkouts have them at packages/core/{public,assets,lang}.
      */
@@ -663,7 +665,7 @@ HTACCESS;
     {
         $candidates = [
             FLUXFILES_PLUGIN_DIR . $subdir,
-            dirname(FLUXFILES_PLUGIN_DIR) . '/core/' . $subdir,
+            dirname(FLUXFILES_PLUGIN_DIR) . '/core/' . $subdir, // @fluxfiles-dev-only (monorepo checkout; stripped from the release zip)
         ];
         foreach ($candidates as $path) {
             if (is_dir($path)) {

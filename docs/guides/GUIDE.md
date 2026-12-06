@@ -493,7 +493,7 @@ with a one-click "move extra copies to trash").
   check already runs (by extension — no per-file MIME lookup); `_fluxfiles/` and
   `_variants/` are excluded. `status` is `ok` / `warning` (≥70%) / `critical` (≥90%),
   configurable via the `usage_*` claims.
-- **Cache**: the result is cached per prefix in `_fluxfiles/usage.json` for
+- **Cache**: the result is cached per prefix in `_fluxfiles/usage-v2.json` (`usage-hidden.json` for `show_hidden` tokens) for
   `usage_cache_ttl` seconds (default 15 min). `?refresh=true`
   recomputes (rate-limited to 2/min, shared with the duplicate finder) — the UI's
   Refresh button is debounced 60s.

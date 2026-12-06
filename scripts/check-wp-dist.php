@@ -221,6 +221,9 @@ foreach ($files as $rel => $abs) {
         continue;
     }
     $src = (string) file_get_contents($abs);
+    if (str_contains($src, '@fluxfiles-dev-only')) {
+        $fail("$rel: a @fluxfiles-dev-only line was not stripped by the build");
+    }
     if (preg_match($procWords, $src, $m) === 1) {
         $fail("$rel: mentions {$m[0]} (the plugin runs no external program; use core-overrides/ExternalProcess.php)");
     }
@@ -232,7 +235,7 @@ foreach ($files as $rel => $abs) {
         }
         // `system(` is a T_STRING; `\system(` is a fully-qualified name token (PHP 8).
         if (!is_array($tok) || !in_array($tok[0], [T_STRING, T_NAME_FULLY_QUALIFIED], true)
-            || !in_array(strtolower(ltrim($tok[1], '\\')), ['system', 'exec'], true)) {
+            || !in_array(strtolower(ltrim($tok[1], '\\')), ['system', 'exec', 'touch'], true)) {
             continue;
         }
         $prev = null;
@@ -251,7 +254,9 @@ foreach ($files as $rel => $abs) {
         }
         $isMember = is_array($prev) && in_array($prev[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NEW, T_CONST], true);
         if ($next === '(' && !$isMember) {
-            $fail("$rel: calls {$tok[1]}() (the plugin runs no external program)");
+            $fail(strtolower(ltrim($tok[1], '\\')) === 'touch'
+                ? "$rel: calls touch() (a persistent marker file; keep such state in a transient — see core-overrides/WarnThrottle.php)"
+                : "$rel: calls {$tok[1]}() (the plugin runs no external program)");
             break;
         }
     }

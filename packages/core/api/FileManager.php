@@ -1336,8 +1336,12 @@ class FileManager
     {
         $this->assertDisk($disk);
         $this->assertPerm('delete');
+        $scoped = $this->scopedPath($path);
+        // A token that can't see a dotfile can't delete it by name either (module
+        // sweeps call deleteScoped() directly and are not affected).
+        $this->assertNotHidden($scoped);
 
-        return $this->deleteScoped($disk, $this->scopedPath($path));
+        return $this->deleteScoped($disk, $scoped);
     }
 
     /**
@@ -1408,8 +1412,10 @@ class FileManager
     {
         $this->assertDisk($disk);
         $this->assertPerm('delete');
+        $scoped = $this->scopedPath($path);
+        $this->assertNotHidden($scoped);   // same rule as delete()
 
-        return $this->trashScoped($disk, $this->scopedPath($path));
+        return $this->trashScoped($disk, $scoped);
     }
 
     /**
@@ -1990,6 +1996,10 @@ class FileManager
             return false;
         }
         if ($this->claims->ownerOnly && ($entry['deleted_by'] ?? null) !== $this->claims->userId) {
+            return false;
+        }
+        // A trashed dotfile stays out of a token's trash list, as it was out of its listing.
+        if ($this->isHiddenForToken((string) ($entry['original_key'] ?? ''))) {
             return false;
         }
         return true;
@@ -2857,6 +2867,7 @@ class FileManager
         }
         $scoped = $this->scopedPath($path);
         $this->assertNotSystem($scoped, $disk);
+        $this->assertNotHidden($scoped);   // as upload's validateUserPath() does
         $fs = $this->disks->disk($disk);
 
         // Refuse to "create" a folder that already exists (as a folder OR a file
@@ -3191,6 +3202,7 @@ class FileManager
 
         $scoped = $this->scopedPath($path);
         $this->assertNotSystem($scoped, $disk);
+        $this->assertNotHidden($scoped);   // as watermark() does
         $fs = $this->disks->disk($disk);
         // Must target an existing file: otherwise a stale backup would RECREATE a
         // deleted file (bypassing owner_only, quota and scanning).
@@ -5637,6 +5649,19 @@ class FileManager
     {
         $scopedPath = $this->claims->normalizeKey($scopedPath);
         $this->assertNotSystem($scopedPath, $disk);
+        return $scopedPath;
+    }
+
+    /**
+     * validateScopedPath() plus the token's show_hidden rule, for a READ of data
+     * about one path that is not the file's bytes (its metadata). Same checks as
+     * fileMeta(): a token that can't list a dotfile can't read what's recorded
+     * about it either. Returns the safe path.
+     */
+    public function assertCanReadScopedPath(string $scopedPath, string $disk = ''): string
+    {
+        $scopedPath = $this->validateScopedPath($scopedPath, $disk);
+        $this->assertNotHidden($scopedPath);
         return $scopedPath;
     }
 

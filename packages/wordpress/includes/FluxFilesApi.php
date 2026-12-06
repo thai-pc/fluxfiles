@@ -2373,6 +2373,24 @@ class FluxFilesApi
         }
     }
 
+    /**
+     * A stable fingerprint of where a disk's bytes live, for cache keys shared between
+     * requests. Only location fields count (the same list core's host locks use): no
+     * credential, and nothing that changes per request (a BYOB disk's pinned IP).
+     *
+     * @param array<string, mixed> $cfg
+     */
+    public static function storageIdentity(array $cfg): string
+    {
+        $where = [];
+        foreach (['driver', 'bucket', 'endpoint', 'region', 'prefix', 'root', 'host', 'port', 'path_style', 'username'] as $k) {
+            if (isset($cfg[$k]) && is_scalar($cfg[$k])) {
+                $where[$k] = (string) $cfg[$k];
+            }
+        }
+        return hash('sha256', (string) wp_json_encode($where));
+    }
+
     public function handleUsage(\WP_REST_Request $request): \WP_REST_Response
     {
         try {
@@ -2398,14 +2416,19 @@ class FluxFilesApi
             if ($refresh) {
                 $this->bucketLimit($claims, 'usage_refresh', 2);
             }
-            $cacheKey = 'fluxfiles_usage_' . md5($disk . '|' . $claims->pathPrefix . '|' . $top . '|' . $depth);
+            // The key names the storage itself, not just the disk name: two tokens may
+            // carry different BYOB buckets under the same disk name and prefix.
+            $cacheKey = 'fluxfiles_usage_' . hash('sha256', implode('|', [
+                $disk, self::storageIdentity($this->diskManager->config($disk)), $claims->pathPrefix, $top, $depth,
+                $claims->showHidden ? 'all' : 'visible',
+            ]));
             $ttl = $claims->usageCacheTtl > 0 ? (int) $claims->usageCacheTtl : 900;
             $cached = $refresh ? false : get_transient($cacheKey);
             if (is_array($cached) && isset($cached['at'], $cached['breakdown']) && is_array($cached['breakdown'])) {
                 $breakdown = $cached['breakdown'];
                 $age = max(0, time() - (int) $cached['at']);
             } else {
-                $breakdown = $quotaManager->getUsageBreakdown($disk, $claims->pathPrefix, $top, $depth);
+                $breakdown = $quotaManager->getUsageBreakdown($disk, $claims->pathPrefix, $top, $depth, $claims->showHidden);
                 set_transient($cacheKey, ['at' => time(), 'breakdown' => $breakdown], $ttl);
                 $age = 0;
             }

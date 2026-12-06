@@ -79,7 +79,8 @@ claims gate them (`media_preview`/`preview_url_ttl`/`max_preview_mb`/`stream_tok
   rename/move/copy, `_fluxfiles/`/`_variants/` blocked from list/search/ops,
   external tools (gs/ffmpeg/tesseract/c2patool/clamdscan) run only through
   `ExternalProcess` with `ProcessEnv::minimal()` so they never inherit secrets
-  (the WordPress build ships a no-op `ExternalProcess`); temp files go through `TempDir`.
+  (the WordPress build ships a no-op `ExternalProcess`); temp files go through `TempDir`,
+  lock files through `TempDir::lockDir()`, once-an-hour warning markers through `WarnThrottle`.
 - Prefer turning a request into a **variant of an existing pattern** over adding a
   new category (DB, public endpoint, realtime server). New storage = a Flysystem
   driver + `DiskManager` case; pipeline steps (AI tag, antivirus) = like

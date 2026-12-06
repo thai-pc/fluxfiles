@@ -105,7 +105,7 @@ final class UrlImporter
      * (claim, else FLUXFILES_IMPORT_CONCURRENCY, else 3; at most 50). Each running
      * import holds an exclusive flock on one of N slot files; the OS drops the lock
      * when the request ends, even on a crash, so a slot can never stay taken. The
-     * count is per server (slot files live in the system temp dir). If no slot file
+     * count is per server (slot files live in TempDir::lockDir()). If no slot file
      * can be opened at all, the import is not blocked (logged): the per-minute
      * `import_rate_limit` still applies.
      *
@@ -118,6 +118,10 @@ final class UrlImporter
             : (int) ($_ENV['FLUXFILES_IMPORT_CONCURRENCY'] ?? self::DEFAULT_CONCURRENCY);
         $limit = max(1, min(self::MAX_CONCURRENCY, $limit));
         $opened = false;
+        if (self::slotDir() === null) {
+            Log::warn('[fluxfiles] import_concurrency not enforced: no lock directory (TempDir::lockDir)');
+            return null;
+        }
         for ($i = 0; $i < $limit; $i++) {
             $fp = @fopen(self::slotFile($this->claims->userId, $i), 'c');
             if ($fp === false) {
@@ -140,16 +144,13 @@ final class UrlImporter
     public static function slotFile(string $userId, int $i): string
     {
         // __DIR__ keeps two installs on one host (same user ids) from sharing slots.
-        return self::slotDir() . '/' . hash('sha256', __DIR__ . "\0" . $userId) . '.' . $i . '.lock';
+        return (self::slotDir() ?? TempDir::path()) . '/' . hash('sha256', __DIR__ . "\0" . $userId) . '.' . $i . '.lock';
     }
 
-    private static function slotDir(): string
+    /** Null when there is no usable lock directory: acquireSlot() then lets the import through (logged). */
+    private static function slotDir(): ?string
     {
-        $dir = TempDir::path() . '/fluxfiles-import-slots';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0700, true);
-        }
-        return $dir;
+        return TempDir::lockDir('import-slots');
     }
 
     /**
