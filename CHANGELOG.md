@@ -8,9 +8,16 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.68] — 2026-12-06
+
+> Released: `core-v1.8.7`, then `wordpress-v1.3.10` (bundles core 1.8.7; floor stays `^1.8.5`) and `laravel-v1.1.5`.
+
+### Fixed
+- WordPress Plugin Check (1.3.10 release candidate): the one-off collation upgrade in schema 1.7.0 runs one prepared `ALTER TABLE %i MODIFY %i … COLLATE %i` per column instead of an interpolated statement; core's chunk-size error parameter is an integer, and `OptimizeModule` carries the same `InputNotSanitized` note as the other core files that read operator env vars. No behaviour change.
+
 ## [1.0.67] — 2026-12-06
 
-> Released: `core-v1.8.6`, then `laravel-v1.1.5`, `wordpress-v1.3.10` (bundles core 1.8.6; floor stays `^1.8.5`) and `mcp-v1.1.4`: the findings of a full security audit of core, the paid modules, every adapter and the docs.
+> Released: `core-v1.8.6` and `mcp-v1.1.4`; the Laravel and WordPress changes below shipped with [1.0.68] (`laravel-v1.1.5`, `wordpress-v1.3.10` bundling core 1.8.7): the findings of a full security audit of core, the paid modules, every adapter and the docs.
 
 ### Security
 - Core: the Apache guard that core writes into a local disk root (`UploadRootGuard`) only sandboxed names ending in `.html/.htm/.xhtml/.shtml/.xml/.svg/.svgz`. Apache's mod_mime maps every extension in a name, so `a.html.zz` and `a.svg.zz` were served as `text/html`/`image/svg+xml`, and `.xht`/`.xsl` were not covered at all: stored XSS for any user with `write` on Apache. The guard (v2) now sends `CSP: sandbox` for every file, forces download of the HTML/XML/SVG family including multi-extension names (`(\.|$)`), forces `application/octet-stream` on HTML/XML (and SVG without mod_headers), serves every file as `application/octet-stream` when mod_headers is missing, and replaces an unmodified older copy of its own file (an operator's `.htaccess`, or an edited copy of the guard, is never touched; the latter is logged). The nginx snippets in `docker/nginx.conf`, DEPLOYMENT and the WordPress README/notice add `.xht`/`.xsl`.

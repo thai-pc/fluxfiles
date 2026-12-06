@@ -64,7 +64,7 @@ class ChunkUploader
             }
             if ($partNumber > 1 && $this->uploadedBytes($client, $bucket, $key, $uploadId) > $declaredSize + self::CHUNK_SIZE) {
                 $this->abort($disk, $key, $uploadId);
-                throw new ApiException('Uploaded parts exceed the declared size', 413, 'upload_too_large', ['max' => $declaredSize . ' B']);
+                throw new ApiException('Uploaded parts exceed the declared size', 413, 'upload_too_large', ['max' => (int) $declaredSize]);
             }
         }
 

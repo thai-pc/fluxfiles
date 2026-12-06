@@ -240,27 +240,35 @@ CREATE TABLE {$tRate} (
     private static function binaryKeyColumns(string $bin): bool
     {
         global $wpdb;
+        $collation = trim(str_replace('COLLATE', '', $bin));
+        // table => [column => shape]; one prepared statement per column.
         $columns = [
-            'file_metadata' => ['disk' => 'varchar(64)|NOT NULL', 'owner' => 'varchar(191)|NULL'],
-            'directories' => ['disk' => 'varchar(64)|NOT NULL'],
-            'trash' => ['disk' => 'varchar(64)|NOT NULL', 'owner' => 'varchar(191)|NULL'],
-            'audit_log' => ['disk' => 'varchar(64)|NOT NULL', 'owner' => 'varchar(191)|NULL'],
-            'audit_chain_head' => ['disk' => 'varchar(64)|NOT NULL'],
-            'legal_holds' => ['disk' => 'varchar(64)|NOT NULL'],
-            'rate_limits' => ['identifier' => 'varchar(191)|NOT NULL'],
+            'file_metadata' => ['disk' => 'disk', 'owner' => 'owner'],
+            'directories' => ['disk' => 'disk'],
+            'trash' => ['disk' => 'disk', 'owner' => 'owner'],
+            'audit_log' => ['disk' => 'disk', 'owner' => 'owner'],
+            'audit_chain_head' => ['disk' => 'disk'],
+            'legal_holds' => ['disk' => 'disk'],
+            'rate_limits' => ['identifier' => 'identifier'],
         ];
         $suppressed = $wpdb->suppress_errors(true);
         try {
             foreach ($columns as $name => $cols) {
                 $table = $wpdb->prefix . 'fluxfiles_' . $name;
-                $parts = [];
-                foreach ($cols as $col => $def) {
-                    [$type, $null] = explode('|', $def);
-                    $parts[] = "MODIFY {$col} {$type}{$bin} {$null}";
-                }
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- one-off collation upgrade; $table is the plugin's own table, the rest are constants above
-                if ($wpdb->query("ALTER TABLE `{$table}` " . implode(', ', $parts)) === false) {
-                    return false;
+                foreach ($cols as $col => $shape) {
+                    if ($shape === 'disk') {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- one-off collation upgrade of the plugin's own table
+                        $ok = $wpdb->query($wpdb->prepare('ALTER TABLE %i MODIFY %i varchar(64) COLLATE %i NOT NULL', $table, $col, $collation));
+                    } elseif ($shape === 'owner') {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- one-off collation upgrade of the plugin's own table
+                        $ok = $wpdb->query($wpdb->prepare('ALTER TABLE %i MODIFY %i varchar(191) COLLATE %i NULL', $table, $col, $collation));
+                    } else {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- one-off collation upgrade of the plugin's own table
+                        $ok = $wpdb->query($wpdb->prepare('ALTER TABLE %i MODIFY %i varchar(191) COLLATE %i NOT NULL', $table, $col, $collation));
+                    }
+                    if ($ok === false) {
+                        return false;
+                    }
                 }
             }
         } finally {

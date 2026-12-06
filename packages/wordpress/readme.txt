@@ -197,7 +197,7 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 * Security: the uploads folder's protection files can no longer be deleted, renamed or replaced through the file manager.
 * Security: a FluxFiles token stops working as soon as its WordPress user is deleted or loses the capability that issued it, instead of at its expiry.
 * Security: the "send test notice" action is limited to 5 per minute.
-* Updates the bundled FluxFiles core to 1.8.6.
+* Updates the bundled FluxFiles core to 1.8.7.
 
 = 1.3.9 =
 * Security: a token that cannot see hidden files (names starting with a dot) can no longer read their metadata or legal-hold status, delete, trash or create them, remove a watermark from them, see them in the trash list, or see hidden folder names in the storage usage breakdown.
