@@ -268,11 +268,14 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         $like = $this->escapeLike($prefix) . '/%';
         $db = $this->wpdb;
         return (int) $db->query($db->prepare(
-            'DELETE FROM %i WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE \'\\\\\')',
+            'DELETE FROM %i WHERE disk = %s AND (CAST(path AS BINARY) = CAST(%s AS BINARY) OR (path LIKE %s ESCAPE \'\\\\\''
+            . ' AND CAST(LEFT(path, %d) AS BINARY) = CAST(%s AS BINARY)))',
             $this->tFileMeta,
             $disk,
             $prefix,
-            $like
+            $like,
+            mb_strlen($prefix . '/', 'UTF-8'),
+            $prefix . '/'
         ));
     }
 
@@ -380,7 +383,8 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         // %d = 0 switches the optional path-prefix scope off (same single literal either way).
         $db = $this->wpdb;
         $rows = $db->get_results($db->prepare(
-            'SELECT * FROM %i WHERE disk = %s AND (%d = 0 OR path = %s OR path LIKE %s ESCAPE \'\\\\\')'
+            'SELECT * FROM %i WHERE disk = %s AND (%d = 0 OR CAST(path AS BINARY) = CAST(%s AS BINARY) OR (path LIKE %s ESCAPE \'\\\\\''
+            . ' AND CAST(LEFT(path, %d) AS BINARY) = CAST(%s AS BINARY)))'
             . ' AND (LOWER(path) LIKE LOWER(%s) ESCAPE \'\\\\\' OR LOWER(title) LIKE LOWER(%s) ESCAPE \'\\\\\''
             . ' OR LOWER(alt_text) LIKE LOWER(%s) ESCAPE \'\\\\\' OR LOWER(caption) LIKE LOWER(%s) ESCAPE \'\\\\\''
             . ' OR LOWER(tags) LIKE LOWER(%s) ESCAPE \'\\\\\') ORDER BY id ASC LIMIT %d',
@@ -389,6 +393,8 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
             $prefix === '' ? 0 : 1,
             $prefix,
             $this->escapeLike($prefix) . '/%',
+            mb_strlen($prefix . '/', 'UTF-8'),
+            $prefix . '/',
             $likeQ,
             $likeQ,
             $likeQ,
@@ -625,11 +631,14 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         $like = $this->escapeLike($prefix) . '/%';
         $db = $this->wpdb;
         return (int) $db->query($db->prepare(
-            'DELETE FROM %i WHERE disk = %s AND (path = %s OR path LIKE %s ESCAPE \'\\\\\')',
+            'DELETE FROM %i WHERE disk = %s AND (CAST(path AS BINARY) = CAST(%s AS BINARY) OR (path LIKE %s ESCAPE \'\\\\\''
+            . ' AND CAST(LEFT(path, %d) AS BINARY) = CAST(%s AS BINARY)))',
             $this->tDirs,
             $disk,
             $prefix,
-            $like
+            $like,
+            mb_strlen($prefix . '/', 'UTF-8'),
+            $prefix . '/'
         ));
     }
 
@@ -641,13 +650,16 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
         $db = $this->wpdb;
         $rows = $db->get_results($db->prepare(
-            'SELECT path, created_at FROM %i WHERE disk = %s AND (%d = 0 OR path = %s OR path LIKE %s ESCAPE \'\\\\\')'
+            'SELECT path, created_at FROM %i WHERE disk = %s AND (%d = 0 OR CAST(path AS BINARY) = CAST(%s AS BINARY) OR (path LIKE %s ESCAPE \'\\\\\''
+            . ' AND CAST(LEFT(path, %d) AS BINARY) = CAST(%s AS BINARY)))'
             . ' AND LOWER(path) LIKE LOWER(%s) ESCAPE \'\\\\\' ORDER BY path ASC LIMIT %d',
             $this->tDirs,
             $disk,
             $prefix === '' ? 0 : 1,
             $prefix,
             $this->escapeLike($prefix) . '/%',
+            mb_strlen($prefix . '/', 'UTF-8'),
+            $prefix . '/',
             $likeQ,
             $cap
         ), ARRAY_A) ?: [];

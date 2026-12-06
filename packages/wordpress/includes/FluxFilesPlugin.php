@@ -333,7 +333,7 @@ class FluxFilesPlugin
     }
 
     /** Bump when the generated rules change, so existing installs get rewritten. */
-    private const PROTECT_VERSION = 1;
+    private const PROTECT_VERSION = 2;
     private const PROTECT_MARKER  = FluxFilesStorage::PROTECT_MARKER;
 
     /**
@@ -455,16 +455,22 @@ RemoveHandler .php .php3 .php4 .php5 .php7 .php8 .pht .phtml .phar .cgi .pl .py 
     </IfModule>
 </FilesMatch>
 
-# HTML-family documents are never rendered (works without mod_headers).
-<FilesMatch "\.(?i:html?|xhtml|shtml|xml)$">
+# HTML/XML-family documents are never rendered (works without mod_headers).
+# Apache maps EVERY extension in a name, so `a.html.zz` is text/html: match `(\.|$)`.
+<FilesMatch "\.(?i:html?|xht(ml)?|shtml?|xml|xslt?)(\.|$)">
     ForceType application/octet-stream
 </FilesMatch>
+<IfModule !mod_headers.c>
+    # No CSP sandbox available: no upload may render as a document (SVG, RDF,
+    # MathML, any +xml type), so every file is served as plain bytes.
+    ForceType application/octet-stream
+</IfModule>
 
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     # Images still display; scripts inside an SVG/HTML opened directly cannot run.
     Header always set Content-Security-Policy "sandbox"
-    <FilesMatch "\.(?i:html?|xhtml|shtml|xml|svg)$">
+    <FilesMatch "\.(?i:html?|xht(ml)?|shtml?|xml|xslt?|svgz?)(\.|$)">
         Header always set Content-Disposition "attachment"
     </FilesMatch>
 </IfModule>
@@ -960,11 +966,29 @@ HTACCESS;
      */
     private static function restrictActiveContent(array &$payload, int $userId): void
     {
-        if (!function_exists('user_can') || !function_exists('get_allowed_mime_types')) {
-            return;
+        $clamped = self::activeContentExtensions($payload['allowed_ext'] ?? null, $userId);
+        if ($clamped !== false) {
+            $payload['allowed_ext'] = $clamped;
         }
-        if (user_can($userId, 'unfiltered_html')) {
-            return;
+    }
+
+    /**
+     * The extension list a token for $userId may carry: false = leave it as is (the
+     * user has unfiltered_html, or this is not WordPress), otherwise the clamped list
+     * (see restrictActiveContent()). FluxFilesApi applies it again to every incoming
+     * Bearer token, so a token minted before a demotion, or signed outside
+     * generateToken(), cannot upload active content either.
+     *
+     * @param mixed $requested the token's allowed_ext (null = unrestricted)
+     * @return list<string>|false
+     */
+    public static function activeContentExtensions($requested, int $userId)
+    {
+        if (!function_exists('user_can') || !function_exists('get_allowed_mime_types')) {
+            return false;
+        }
+        if ($userId > 0 && user_can($userId, 'unfiltered_html')) {
+            return false;
         }
         // The token's user, not the current one: get_allowed_mime_types(null) would
         // judge whoever is logged in (an admin minting a token for an Author).
@@ -977,7 +1001,6 @@ HTACCESS;
                 }
             }
         }
-        $requested = $payload['allowed_ext'] ?? null;
         $candidates = is_array($requested)
             ? array_map(static fn ($e) => strtolower(ltrim(trim((string) $e), '.')), $requested)
             : array_keys($wpExt);
@@ -989,7 +1012,7 @@ HTACCESS;
             }
             $out[$ext] = true;
         }
-        $payload['allowed_ext'] = array_keys($out);
+        return array_keys($out);
     }
 
     /**
@@ -1072,7 +1095,8 @@ HTACCESS;
      * so the minted token can never exceed what they may do on the site.
      *
      *   manage_options       → admin  (read/write/delete/audit, cross-owner)
-     *   delete_others_posts  → admin  (an Editor already deletes other people's content)
+     *   delete_others_posts  → admin  (an Editor already deletes other people's content),
+     *                          minus `audit`, which only manage_options gets
      *   upload_files         → editor (read/write, owner_only)
      *   anything else        → viewer (read, owner_only)
      *
@@ -1595,10 +1619,17 @@ HTACCESS;
             if ($role !== null) {
                 $overrides['role']  = $role;
                 $bundle             = self::rolePreset($role);
-                $overrides['perms'] = array_values(array_intersect(
+                $perms = array_intersect(
                     $bundle['perms'] ?? [],
                     (array) get_option('fluxfiles_default_perms', ['read', 'write', 'delete'])
-                ));
+                );
+                // `audit` (activity log with IPs, legal holds, retention, audit purge) is
+                // administrators only, as the settings page promises: an Editor maps to the
+                // admin preset for cross-owner file work, never for the audit trail.
+                if (!current_user_can('manage_options')) {
+                    $perms = array_diff($perms, ['audit']);
+                }
+                $overrides['perms'] = array_values($perms);
             }
         }
 

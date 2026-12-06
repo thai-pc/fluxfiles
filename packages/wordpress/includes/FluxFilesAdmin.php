@@ -892,7 +892,7 @@ class FluxFilesAdmin
             . "        location ~* /_fluxfiles/ { deny all; }\n"
             . "        location ~ /\\. { deny all; }\n"
             . "        location ~* \\.(php[0-9]?|pht|phtml?|phar|phps|pgif|shtml?|stm|cgi|pl|py)$ { deny all; }\n"
-            . "        location ~* \\.(html?|xhtml|xml|svgz?)$ {\n"
+            . "        location ~* \\.(html?|xht(ml)?|shtml?|xml|xslt?|svgz?)$ {\n"
             . "            add_header X-Content-Type-Options \"nosniff\" always;\n"
             . "            add_header Content-Security-Policy \"sandbox\" always;\n"
             . "            add_header Content-Disposition \"attachment\" always;\n"
@@ -1304,7 +1304,31 @@ class FluxFilesAdmin
 
     public function sanitizeJwtSecret($v): string
     {
+        if (!self::canManageSecret()) {
+            // Whoever knows the secret can sign any token, including one for a
+            // super admin; on a network a site admin must not be able to choose it.
+            if (trim((string) $v) !== '') {
+                add_settings_error(
+                    'fluxfiles_secret',
+                    'fluxfiles_secret_network',
+                    esc_html__('On a multisite network only a super admin can change the FluxFiles secret; the stored one was kept.', 'fluxfiles')
+                );
+            }
+            return (string) get_option('fluxfiles_secret', '');
+        }
         return $this->keepSecret('fluxfiles_secret', false, 32)($v);
+    }
+
+    /**
+     * May the current user set the JWT secret? The secret signs every token, so
+     * knowing it is the same as holding any role. On multisite a site admin
+     * (manage_options) lacks unfiltered_html and must not be able to promote
+     * themselves this way, so only a super admin may change it there.
+     */
+    public static function canManageSecret(): bool
+    {
+        return !(function_exists('is_multisite') && is_multisite())
+            || current_user_can('manage_network_options');
     }
 
     public function sanitizeS3Secret($v): string
@@ -1325,6 +1349,15 @@ class FluxFilesAdmin
             $label,
             function () use ($name, $type, $args) {
                 $value = (string) get_option($name, '');
+                if ($name === 'fluxfiles_secret' && !self::canManageSecret()) {
+                    printf(
+                        '<p class="description">%s</p>',
+                        $value === ''
+                            ? esc_html__('No secret is set. On a multisite network only a super admin can set it.', 'fluxfiles')
+                            : esc_html__('A secret is set. On a multisite network only a super admin can change it.', 'fluxfiles')
+                    );
+                    return;
+                }
                 if ($type === 'password') {
                     // Never echo a stored secret back into the page source: a blank
                     // submit keeps it (keepSecret()), a new value replaces it.

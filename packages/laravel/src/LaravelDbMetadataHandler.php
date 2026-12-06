@@ -62,6 +62,29 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
         return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $value);
     }
 
+    /**
+     * Constrain $q to "path is $prefix or lies under $prefix/", byte-exact.
+     * SQLite's LIKE ignores ASCII case, so `LIKE 'DOCS/%'` alone also matched
+     * `docs/...` rows: deleting a folder wiped other users' owner rows (an
+     * owner_only bypass) and a tenant `acme` searched `ACME`'s rows. The LIKE
+     * stays for index use; the SUBSTR equality is the exact test.
+     *
+     * @param \Illuminate\Database\Query\Builder $q
+     */
+    private function whereUnder($q, string $prefix): void
+    {
+        $like = $this->escapeLike($prefix) . '/%';
+        $under = $prefix . '/';
+        $len = mb_strlen($under, 'UTF-8');
+        $fn = $this->db()->getDriverName() === 'sqlsrv' ? 'SUBSTRING' : 'SUBSTR';
+        $q->where(function ($w) use ($prefix, $like, $under, $len, $fn) {
+            $w->where('path', $prefix)->orWhere(function ($x) use ($like, $under, $len, $fn) {
+                $x->whereRaw('path LIKE ?' . self::LIKE_ESCAPE, [$like])
+                    ->whereRaw("{$fn}(path, 1, {$len}) = ?", [$under]);
+            });
+        });
+    }
+
     private function fetchRow(string $disk, string $key): ?array
     {
         $row = $this->table('fluxfiles_file_metadata')
@@ -180,13 +203,9 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function deleteChildren(string $disk, string $prefix): int
     {
-        $like = $this->escapeLike($prefix) . '/%';
-        return $this->table('fluxfiles_file_metadata')
-            ->where('disk', $disk)
-            ->where(function ($q) use ($prefix, $like) {
-                $q->where('path', $prefix)->orWhereRaw('path LIKE ?' . self::LIKE_ESCAPE, [$like]);
-            })
-            ->delete();
+        $q = $this->table('fluxfiles_file_metadata')->where('disk', $disk);
+        $this->whereUnder($q, $prefix);
+        return $q->delete();
     }
 
     public function renameChildren(string $disk, string $oldPrefix, string $newPrefix): int
@@ -272,10 +291,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
         $q = $this->table('fluxfiles_file_metadata')->where('disk', $disk);
         if ($prefix !== '') {
-            $like = $this->escapeLike($prefix) . '/%';
-            $q->where(function ($w) use ($prefix, $like) {
-                $w->where('path', $prefix)->orWhereRaw('path LIKE ?' . self::LIKE_ESCAPE, [$like]);
-            });
+            $this->whereUnder($q, $prefix);
         }
         $q->where(function ($w) use ($likeQ) {
             $w->whereRaw('LOWER(path) LIKE LOWER(?)' . self::LIKE_ESCAPE, [$likeQ])
@@ -481,13 +497,9 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
         if ($prefix === '' || $prefix === '_fluxfiles') {
             return 0;
         }
-        $like = $this->escapeLike($prefix) . '/%';
-        return $this->table('fluxfiles_directories')
-            ->where('disk', $disk)
-            ->where(function ($q) use ($prefix, $like) {
-                $q->where('path', $prefix)->orWhereRaw('path LIKE ?' . self::LIKE_ESCAPE, [$like]);
-            })
-            ->delete();
+        $q = $this->table('fluxfiles_directories')->where('disk', $disk);
+        $this->whereUnder($q, $prefix);
+        return $q->delete();
     }
 
     public function searchFolders(string $disk, string $query, int $limit = 50, string $pathPrefix = '', bool $includeHidden = false): array
@@ -498,10 +510,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
         $q = $this->table('fluxfiles_directories')->where('disk', $disk);
         if ($prefix !== '') {
-            $like = $this->escapeLike($prefix) . '/%';
-            $q->where(function ($w) use ($prefix, $like) {
-                $w->where('path', $prefix)->orWhereRaw('path LIKE ?' . self::LIKE_ESCAPE, [$like]);
-            });
+            $this->whereUnder($q, $prefix);
         }
         $q->whereRaw('LOWER(path) LIKE LOWER(?)' . self::LIKE_ESCAPE, [$likeQ]);
         $rows = $q->orderBy('path', 'asc')->limit($cap)->get(['path', 'created_at']);

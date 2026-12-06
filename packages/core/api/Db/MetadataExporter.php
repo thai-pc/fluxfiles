@@ -35,13 +35,12 @@ class MetadataExporter
     public function rows(string $disk, string $prefix = '', ?string $owner = null): \Generator
     {
         $prefix = trim($prefix, '/');
-        $esc = $this->db->dialect()->likeEscapeClause();
         $sql = 'SELECT disk, path, title, alt_text, caption, tags, mime, size, width, height, file_hash, owner, created_at, modified_at, object_uuid FROM file_metadata WHERE disk = ?';
         $params = [$disk];
         if ($prefix !== '') {
-            $sql .= " AND (path = ? OR path LIKE ? {$esc})";
-            $params[] = $prefix;
-            $params[] = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $prefix) . '/%';
+            [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
+            $sql .= " AND {$under}";
+            array_push($params, ...$uParams);
         }
         if ($owner !== null) {
             $sql .= ' AND owner = ?';

@@ -87,7 +87,7 @@ server {
         # Belt-and-braces: never hand a script-shaped upload to any handler.
         location ~* \.(php[0-9]?|pht|phtml?|phar|phps|pgif|shtml?|stm|cgi|pl|py|jsp|aspx?)$ { deny all; }
         # HTML/SVG are never safe to render inline — force download.
-        location ~* \.(html?|xhtml|shtml|xml|svg)$ {
+        location ~* \.(html?|xht(ml)?|shtml?|xml|xslt?|svgz?)$ {
             add_header X-Content-Type-Options "nosniff" always;
             add_header Content-Security-Policy "sandbox" always;
             add_header Content-Disposition "attachment" always;
@@ -196,13 +196,17 @@ Options -ExecCGI -Includes -Indexes
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always set Content-Security-Policy "sandbox"
-    <FilesMatch "\.(?i:html?|xhtml|shtml|xml|svg)$">
+    # Apache maps every extension in a name, so `a.html.zz` is text/html: match `(\.|$)`.
+    <FilesMatch "\.(?i:html?|xht(ml)?|shtml?|xml|xslt?|svgz?)(\.|$)">
         Header always set Content-Disposition "attachment"
     </FilesMatch>
 </IfModule>
+<FilesMatch "\.(?i:html?|xht(ml)?|shtml?|xml|xslt?)(\.|$)">
+    ForceType application/octet-stream
+</FilesMatch>
 ```
 
-Since this release core drops a smaller version of this file (nosniff, CSP `sandbox` + `attachment` for `.html/.htm/.xhtml/.xml/.svg`, deny `.php`-family names) into a **local** disk root on the first write, as a fallback: it never overwrites an existing `.htaccess` (yours, or the WordPress plugin's) and is skipped when the root holds an `index.php` (a site docroot). It needs `AllowOverride FileInfo AuthConfig` and does nothing on nginx, so keep the `add_header` rules above there.
+Core also drops a smaller version of this file (nosniff, CSP `sandbox` on every file, `attachment` for the HTML/XML/SVG family including multi-extension names such as `a.html.zz`, deny `.php`-family names) into a **local** disk root on the first write, as a fallback: it never overwrites an `.htaccess` you wrote (or the WordPress plugin's), only an older copy of its own (core 1.8.6 widened it) and is skipped when the root holds an `index.php` (a site docroot). It needs `AllowOverride FileInfo AuthConfig` and does nothing on nginx, so keep the `add_header` rules above there.
 
 ## Compression
 

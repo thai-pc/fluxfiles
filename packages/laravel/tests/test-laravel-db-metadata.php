@@ -468,6 +468,24 @@ test('directory index: searchFolders()/renameDirPrefix()/deleteDirPrefix() under
     assertTrue(!array_key_exists('team_b/photos', $repo->dirsCreated($disk)), 'child dir deleted');
 });
 
+test('audit 2026-12-06: prefix matches are byte-exact (SQLite LIKE ignores case)', function () use ($repo) {
+    $d = 'casecheck';
+    $repo->save($d, 'docs/report.txt', ['title' => 'Bob report', 'uploaded_by' => 'bob']);
+    $repo->save($d, 'DOCS/a.txt', ['title' => 'Alice report', 'uploaded_by' => 'alice']);
+    $repo->save($d, 'acme/x.txt', ['title' => 'tenant one report']);
+    $repo->save($d, 'ACME/y.txt', ['title' => 'tenant two report']);
+    $repo->deleteChildren($d, 'DOCS');
+    assertTrue($repo->get($d, 'docs/report.txt') !== null, 'deleting DOCS/ must not wipe docs/ rows (owner_only bypass)');
+    assertEqual(null, $repo->get($d, 'DOCS/a.txt'), 'DOCS/ rows are deleted');
+    assertEqual(['acme/x.txt'], array_column($repo->search($d, 'report', 50, 'acme'), 'file_key'), 'search scoped exactly');
+    $repo->trackDir($d, 'shared/inner');
+    $repo->trackDir($d, 'SHARED/inner');
+    $repo->deleteDirPrefix($d, 'SHARED');
+    $dirs = $repo->dirsCreated($d);
+    assertTrue(array_key_exists('shared/inner', $dirs) && !array_key_exists('SHARED/inner', $dirs), 'deleteDirPrefix exact');
+    assertEqual(['shared/inner'], array_column($repo->searchFolders($d, 'inner', 50, 'shared'), 'dir_key'), 'searchFolders exact');
+});
+
 // ═══════════════════════════════════════════════════════════════
 echo "\n{$yellow}► findByHash() scoping{$reset}\n";
 // ═══════════════════════════════════════════════════════════════

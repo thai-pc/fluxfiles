@@ -1878,6 +1878,16 @@ test('doctor: storage/app/public only counts when public/storage links to it', f
     assertEqual(null, \FluxFiles\Laravel\Doctor::webPath($ffTmp . '/site/storage/app/private', $pub), 'private stays private');
 });
 
+test('audit 2026-12-06: a web-served local root also warns about active content (svg/html on the app origin)', function () {
+    $pub = $GLOBALS['SMOKE_PUBLIC'];
+    $c = \FluxFiles\Laravel\Doctor::exposureChecks(['local' => ['driver' => 'local', 'root' => $pub . '/uploads/x']], $pub);
+    $ids = array_column($c, 'id');
+    assertTrue(in_array('active_content:local', $ids, true), 'active-content check present: ' . json_encode($ids));
+    $a = $c[array_search('active_content:local', $ids, true)];
+    assertEqual('warn', $a['status'], 'warns');
+    assertTrue(str_contains($a['fix'], 'Content-Disposition') && str_contains($a['fix'], 'FLUXFILES_LOCAL_PRIVATE'), 'fix names the nginx rule and the private root');
+});
+
 test('doctor: config drift lists missing and unknown top-level keys', function () {
     $d = \FluxFiles\Laravel\Doctor::configDrift(['secret' => 1, 'legacy' => 1], ['secret' => 1, 'claims_resolver' => null, 'storage_backend' => 'json']);
     assertEqual(['claims_resolver', 'storage_backend'], $d['missing'], 'missing');

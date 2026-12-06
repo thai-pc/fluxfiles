@@ -14,8 +14,49 @@ packages/core/storage/tus
 **/storage/rate_limit.d
 **/storage/demo_ip.json
 **/.env
+# .env backups the e2e global-setup scripts write (full copies, secret included)
+**/.env.*
+!**/.env.example
 # the license server's customer DB (emails + every issued key) from a dev checkout
 services/license-server/data
 **/test-results
 **/playwright-report
 *.log
+
+# ── Never in any image built from the repo root (Makefile, docker-compose, CI) ──
+# Signing keys (licence + release) and private docs that live in a dev checkout.
+docs/*.SECRET.txt
+docs/*.key
+docs/license-signing-key*
+docs/release-signing-key*
+docs/ROADMAP.md
+docs/FLUXFILES-ROADMAP.md
+docs/COMMERCIAL-STRATEGY.md
+docs/LICENSING-PLAN.md
+docs/LICENSE-SERVER-DEPLOYMENT.md
+docs/UPDATE-CHANNEL-DEPLOYMENT.md
+docs/PHASE2-OPTIMIZATION-PLAN.md
+# Proprietary paid modules and the Pro add-on (private repos, never public images).
+packages/optimize
+packages/share
+packages/intake
+packages/versioning
+packages/webhooks
+packages/ai
+packages/ocr
+packages/virus
+packages/backup
+packages/c2pa
+packages/audit-export
+packages/sso
+packages/dlp
+packages/legal-hold
+packages/wordpress-pro
+# Refreshed licence key, lock files, local databases, build output, agent notes.
+**/storage/license
+**/storage/locks
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
+build
+.claude/work

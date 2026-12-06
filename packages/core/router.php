@@ -158,7 +158,7 @@ if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
         header('X-Content-Type-Options: nosniff');
         header('Content-Security-Policy: sandbox');
         // HTML-family files are never safe to render inline — force download.
-        if (in_array($ext, ['html', 'htm', 'xhtml', 'shtml', 'xml', 'svg'], true)) {
+        if (in_array($ext, ['html', 'htm', 'xht', 'xhtml', 'shtml', 'shtm', 'xml', 'xsl', 'xslt', 'svg', 'svgz'], true)) {
             header('Content-Disposition: attachment; filename="' . basename($file) . '"');
         }
 

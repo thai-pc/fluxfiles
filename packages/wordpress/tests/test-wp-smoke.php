@@ -2049,6 +2049,14 @@ test('storage protection: .htaccess guards _fluxfiles/, scripts and active conte
     assertTrue(strpos($up, 'php[0-9]?|pht') !== false, 'php8/pht denied');
     assertTrue(strpos($up, 'Content-Security-Policy "sandbox"') !== false, 'csp sandbox');
     assertTrue(strpos($up, 'ForceType application/octet-stream') !== false, 'html never rendered');
+    // Apache maps every extension in a name: `a.html.zz`, `.xht`, `.xsl` must be caught too.
+    preg_match_all('/<FilesMatch "([^"]+)">/', $up, $fm);
+    $disp = '/' . end($fm[1]) . '/';
+    foreach (['a.html.zz', 'b.svg.zz', 'c.xht', 'd.xsl', 'e.SVG'] as $n) {
+        assertTrue(preg_match($disp, $n) === 1, "attachment misses {$n}");
+    }
+    assertTrue(preg_match($disp, 'photo.jpg') !== 1, 'attachment over-matches');
+    assertTrue(strpos($up, 'v2') !== false || strpos((string) file_get_contents($root . '/uploads/.htaccess', false, null, 0, 64), 'protection v2') !== false, 'guard version bumped');
     assertTrue(is_file($root . '/uploads/index.php'), 'no directory listing');
 
     // Never clobbers an operator-authored file…
@@ -5369,6 +5377,74 @@ if (interface_exists(\FluxFiles\Mail\MailTransportInterface::class)) {
         assertEqual(2, substr_count($notify, '$this->mailer('), 'both test and run use mailer()');
     });
 }
+
+test('audit 2026-12-06: on multisite only a super admin may change the JWT secret', function () {
+    require_once __DIR__ . '/../includes/FluxFilesAdmin.php';
+    $GLOBALS['WP_FIELDS'] = []; $GLOBALS['WP_SETTINGS'] = [];
+    $keep = [$GLOBALS['WP_MULTISITE'], $GLOBALS['WP_CAPS'], $GLOBALS['WP_OPTIONS']['fluxfiles_secret']];
+    $jwt = (string) $GLOBALS['WP_OPTIONS']['fluxfiles_secret'];
+    try {
+        $admin = (new ReflectionClass('FluxFilesAdmin'))->newInstanceWithoutConstructor();
+        $admin->registerSettings();
+        $san = static fn ($v) => ($GLOBALS['WP_SETTINGS']['fluxfiles_secret']['sanitize_callback'])($v);
+        $new = 'attacker-chosen-secret-0123456789abcdef';
+
+        $GLOBALS['WP_MULTISITE'] = true;
+        $GLOBALS['WP_CAPS'] = ['manage_options' => true, 'upload_files' => true, 'read' => true];   // a sub-site admin
+        $GLOBALS['WP_SETTINGS_ERRORS'] = [];
+        assertEqual($jwt, $san($new), 'a site admin on a network cannot set the secret');
+        assertEqual([['fluxfiles_secret', 'fluxfiles_secret_network']], $GLOBALS['WP_SETTINGS_ERRORS'], 'with a settings error');
+        ob_start(); ($GLOBALS['WP_FIELDS']['fluxfiles_secret'])(); $html = (string) ob_get_clean();
+        assertTrue(strpos($html, '<input') === false && strpos($html, 'super admin') !== false, 'no input field, a note instead');
+
+        $GLOBALS['WP_CAPS']['manage_network_options'] = true;                                          // a super admin
+        assertEqual($new, $san($new), 'a super admin can');
+        $GLOBALS['WP_MULTISITE'] = false;
+        unset($GLOBALS['WP_CAPS']['manage_network_options']);
+        assertEqual($new, $san($new), 'single site: manage_options is enough (unchanged)');
+    } finally {
+        [$GLOBALS['WP_MULTISITE'], $GLOBALS['WP_CAPS'], $GLOBALS['WP_OPTIONS']['fluxfiles_secret']] = $keep;
+    }
+});
+
+test('audit 2026-12-06: active-content clamp is applied to every incoming Bearer token too', function () {
+    $keepCaps = $GLOBALS['WP_CAPS'];
+    try {
+        $GLOBALS['WP_CAPS'] = ['upload_files' => true, 'read' => true];
+        $ext = FluxFilesPlugin::activeContentExtensions(null, 31);
+        assertTrue(is_array($ext) && $ext !== [] && !in_array('svg', $ext, true) && !in_array('html', $ext, true), 'null (all) becomes a safe list');
+        assertEqual(['jpg'], FluxFilesPlugin::activeContentExtensions(['jpg', 'svg', 'xhtml'], 31), 'an explicit list is clamped');
+        assertEqual([], FluxFilesPlugin::activeContentExtensions(['svg'], 0), 'a token whose sub is not a WP user fails closed');
+        $GLOBALS['WP_CAPS']['unfiltered_html'] = true;
+        assertEqual(false, FluxFilesPlugin::activeContentExtensions(null, 1), 'unfiltered_html: left as is');
+        assertEqual([], FluxFilesPlugin::activeContentExtensions(['svg'], 0), 'but never for sub 0, whatever the current user can do');
+    } finally {
+        $GLOBALS['WP_CAPS'] = $keepCaps;
+    }
+    $api = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    $claims = substr($api, strpos($api, 'private function claims('), 1800);
+    assertTrue(strpos($claims, 'FluxFilesPlugin::activeContentExtensions($claims->allowedExt') !== false, 'claims() clamps allowedExt per request');
+});
+
+test('audit 2026-12-06: an Editor (admin preset) never gets the audit perm', function () use ($secret) {
+    $keepUser = $GLOBALS['WP_OPTIONS']['_test_user_id'] ?? null;
+    $keepCaps = $GLOBALS['WP_CAPS'];
+    $keep = $GLOBALS['WP_OPTIONS']['fluxfiles_default_perms'] ?? null;
+    try {
+        $GLOBALS['WP_OPTIONS']['_test_user_id'] = 7;
+        $GLOBALS['WP_OPTIONS']['fluxfiles_default_perms'] = ['read', 'write', 'delete', 'audit'];
+        $GLOBALS['WP_CAPS'] = ['delete_others_posts' => true, 'upload_files' => true, 'read' => true];
+        $p = \FluxFiles\JwtCompat::decode(FluxFilesPlugin::tokenForCurrentUser(), $secret);
+        assertTrue(in_array('delete', $p->perms, true) && !in_array('audit', $p->perms, true), 'Editor: admin file perms, no audit');
+        $GLOBALS['WP_CAPS']['manage_options'] = true;
+        $p = \FluxFiles\JwtCompat::decode(FluxFilesPlugin::tokenForCurrentUser(), $secret);
+        assertTrue(in_array('audit', $p->perms, true), 'Administrator still gets it');
+    } finally {
+        $GLOBALS['WP_OPTIONS']['_test_user_id'] = $keepUser;
+        $GLOBALS['WP_CAPS'] = $keepCaps;
+        $GLOBALS['WP_OPTIONS']['fluxfiles_default_perms'] = $keep;
+    }
+});
 
 test('assets/fluxfiles.js (enqueued by the media modals) matches packages/sdk', function () {
     // The plugin ships its own copy of the browser SDK. It had drifted behind the SDK

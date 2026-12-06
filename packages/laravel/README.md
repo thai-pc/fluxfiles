@@ -36,7 +36,9 @@ For the default local disk, expose Laravel public storage once:
 php artisan storage:link
 ```
 
-The default `local` disk writes to `storage/app/public/fluxfiles/uploads` (override with `FLUXFILES_LOCAL_ROOT`) and returns URLs under `/storage/fluxfiles/uploads`.
+The default `local` disk writes to `storage/app/public/fluxfiles/uploads` (override with `FLUXFILES_LOCAL_ROOT`) and returns permanent URLs under `/storage/fluxfiles/uploads`.
+
+> **Security: uploads are served from your app's own origin.** An uploaded `.svg`, `.html` or `.xml` file opened from that URL runs its script as your app (it can read the CSRF token and act as whoever opens it) unless the web server forces it to download. Apache with `AllowOverride FileInfo` gets this from the `.htaccess` core writes into the disk root. **On nginx, Valet, Herd or `php artisan serve` you must add the rule in [Keep `_fluxfiles/` off the web](#keep-_fluxfiles-off-the-web)**, limit the token's `allowed_ext` to types without `html`/`htm`/`xhtml`/`xml`/`svg`, or use a private root (`FLUXFILES_LOCAL_PRIVATE=true` with a root outside `app/public`; picked-file URLs then expire with the stream token, so it does not suit content saved into an editor). `php artisan fluxfiles:doctor` warns when a root is web-served.
 
 ### Cloud storage (optional)
 
@@ -627,8 +629,10 @@ Prefer a disk root **outside** the web root. Note that the package default,
 `storage_path('app/public/fluxfiles/uploads')`, is only "outside `public/`" until you
 run `php artisan storage:link`: that makes `public/storage` a symlink to
 `storage/app/public`, so the default root **is** web-served at
-`/storage/fluxfiles/uploads/` (which is also why previews work out of the box).
-Pick one of:
+`/storage/fluxfiles/uploads/` (which is also why previews and picked URLs work). A web-served root exposes two things:
+`_fluxfiles/` (below), and uploads served from your app's origin, where an
+`.svg`/`.html`/`.xml` file runs script as your app unless the server forces it to
+download. Pick one of:
 
 1. **Truly private (recommended for anything sensitive).** Root
    `storage_path('app/fluxfiles')` (not under `app/public`) and
@@ -643,7 +647,22 @@ Pick one of:
 
 ```nginx
 location ~* /_fluxfiles/ { deny all; }
+# Uploads are data: an opened SVG/HTML/XML must not run script on the app's origin.
+location ^~ /storage/fluxfiles/uploads/ {
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "sandbox" always;
+    location ~* /_fluxfiles/ { deny all; }
+    location ~* \.(html?|xht(ml)?|shtml?|xml|xslt?|svgz?)$ {
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Security-Policy "sandbox" always;
+        add_header Content-Disposition "attachment" always;
+    }
+}
 ```
+
+On Apache with `AllowOverride FileInfo`, core writes the equivalent `.htaccess` into
+the disk root itself. Valet, Herd and `php artisan serve` have no such hook: limit
+`allowed_ext` or use a private root there.
 
 **Apache** — `public/.htaccess` (needs `AllowOverride` on), above the Laravel rewrite rules:
 

@@ -141,8 +141,10 @@ on demand by `wp fluxfiles verify`.
 The shortcode, block editor, media button and media-library integration only
 mint a token for users holding the REST routes' capability (`upload_files` by
 default — Author and up). The bundle then follows the user's capabilities:
-`manage_options` / `delete_others_posts` (Administrator, Editor) → admin;
-`upload_files` (Author) → editor (read/write, owner-only); anyone else → viewer.
+`manage_options` / `delete_others_posts` (Administrator, Editor) → admin, where
+only `manage_options` also gets the `audit` permission (activity log, legal holds,
+retention) when it is ticked in Settings; `upload_files` (Author) → editor
+(read/write, owner-only); anyone else → viewer.
 To let Subscribers browse via `[fluxfiles]`, lower the bar deliberately:
 
 ```php
@@ -157,6 +159,17 @@ grants that user, and never includes `html`/`htm`/`xhtml`/`svg`/`svgz`/`xml`/`js
 `mjs`/`php*`/`phtml` — whatever the override, the `fluxfiles_token_overrides` filter
 or the raw `claims` map says. Those files would otherwise render as active content
 in the same origin as wp-admin. An empty result means *nothing* may be uploaded.
+
+The same limit is applied again to every incoming token, for the user named in its
+`sub`, so a token issued before a demotion (or signed outside the plugin) cannot
+upload those types either. A token whose `sub` is not a WordPress user gets the
+safe list.
+
+**The secret signs every token.** Whoever knows it can sign a token for any user.
+On multisite only a Super Admin can change it (Settings › FluxFiles shows a note
+to site administrators instead of the field). Before plugin 1.3.10 a site
+administrator could change it, so after upgrading a network, have a Super Admin
+generate a new secret on each site.
 
 An unknown `role` override (e.g. a typo like `'veiwer'`) throws
 `InvalidArgumentException` instead of silently minting the site-wide default perms.
@@ -200,7 +213,7 @@ location ^~ /wp-content/uploads/fluxfiles/ {
         location ~* /_fluxfiles/ { deny all; }
         location ~ /\. { deny all; }
         location ~* \.(php[0-9]?|pht|phtml?|phar|phps|pgif|shtml?|stm|cgi|pl|py)$ { deny all; }
-        location ~* \.(html?|xhtml|xml|svg)$ {
+        location ~* \.(html?|xht(ml)?|shtml?|xml|xslt?|svgz?)$ {
             add_header X-Content-Type-Options "nosniff" always;
             add_header Content-Security-Policy "sandbox" always;
             add_header Content-Disposition "attachment" always;

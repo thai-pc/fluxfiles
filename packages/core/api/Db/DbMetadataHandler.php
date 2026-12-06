@@ -248,12 +248,9 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
 
     public function deleteChildren(string $disk, string $prefix): int
     {
-        $like = $this->escapeLike($prefix) . '/%';
-        $esc = $this->db->dialect()->likeEscapeClause();
-        $stmt = $this->db->pdo()->prepare(
-            "DELETE FROM file_metadata WHERE disk = ? AND (path = ? OR path LIKE ? {$esc})"
-        );
-        $stmt->execute([$disk, $prefix, $like]);
+        [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
+        $stmt = $this->db->pdo()->prepare("DELETE FROM file_metadata WHERE disk = ? AND {$under}");
+        $stmt->execute(array_merge([$disk], $uParams));
         return $stmt->rowCount();
     }
 
@@ -342,9 +339,9 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $sql = "SELECT * FROM file_metadata WHERE disk = ?";
         $params = [$disk];
         if ($prefix !== '') {
-            $sql .= " AND (path = ? OR path LIKE ? {$esc})";
-            $params[] = $prefix;
-            $params[] = $this->escapeLike($prefix) . '/%';
+            [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
+            $sql .= " AND {$under}";
+            array_push($params, ...$uParams);
         }
         $sql .= " AND (LOWER(path) LIKE LOWER(?) {$esc} OR LOWER(title) LIKE LOWER(?) {$esc}"
               . " OR LOWER(alt_text) LIKE LOWER(?) {$esc} OR LOWER(caption) LIKE LOWER(?) {$esc}"
@@ -545,10 +542,9 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         if ($prefix === '' || $prefix === '_fluxfiles') {
             return 0;
         }
-        $like = $this->escapeLike($prefix) . '/%';
-        $esc = $this->db->dialect()->likeEscapeClause();
-        $stmt = $this->db->pdo()->prepare("DELETE FROM directories WHERE disk = ? AND (path = ? OR path LIKE ? {$esc})");
-        $stmt->execute([$disk, $prefix, $like]);
+        [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
+        $stmt = $this->db->pdo()->prepare("DELETE FROM directories WHERE disk = ? AND {$under}");
+        $stmt->execute(array_merge([$disk], $uParams));
         return $stmt->rowCount();
     }
 
@@ -562,9 +558,9 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $sql = 'SELECT path, created_at FROM directories WHERE disk = ?';
         $params = [$disk];
         if ($prefix !== '') {
-            $sql .= " AND (path = ? OR path LIKE ? {$esc})";
-            $params[] = $prefix;
-            $params[] = $this->escapeLike($prefix) . '/%';
+            [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
+            $sql .= " AND {$under}";
+            array_push($params, ...$uParams);
         }
         $sql .= " AND LOWER(path) LIKE LOWER(?) {$esc}";
         $params[] = $likeQ;
