@@ -3458,8 +3458,7 @@ function fluxFilesApp() {
         get versionsErrorIsInstall() { return this._isInstallError(this.versionsErrorCode); },
 
         // ── AI Vision (paid `ai` module: bg-remove / upscale / smart-crop) ────
-        // Studio/Enterprise throw-in per docs/COMMERCIAL-STRATEGY.md — not a
-        // standalone SKU, gated the same way as every other paid module.
+        // Paid `ai` module; gated the same way as every other paid module.
         showAiVision: false,
         aiVisionTarget: null,       // the file the panel was opened for
         aiVisionBusyOp: '',         // '' | 'bg_remove' | 'upscale' | 'smart_crop'

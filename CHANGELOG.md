@@ -2453,8 +2453,7 @@ each fix — not taken on report alone.
   with the `--sites` / `--domains` flags, the `/issue` body fields and the
   `sites` column. Keys already in customers' hands still verify unchanged —
   unknown payload fields were always ignored, and a regression test now pins
-  that. `docs/ROADMAP.md`'s planned "soft site/domain warning" anti-piracy
-  control is withdrawn with them: the update channel's `updatesAllowed()` plus
+  that. The planned "soft site/domain warning" control is withdrawn with them: the update channel's `updatesAllowed()` plus
   the licence server's per-`jti` revocation check is the lever that actually
   works. An online activation server, if ever built, would mint a site-count
   field back in deliberately.
@@ -3593,7 +3592,7 @@ So the release immediately before this one, `wordpress 0.2.43`, was hollow in pr
 It opened the REST routes and stopped stripping `allow_share`/`allow_intake`, but the
 gate's first layer is `class_exists()`, and that still answered false — a WordPress
 customer could buy Pro, enter a valid key, unpack the zip correctly, and get
-`501 module_not_installed` from the channel `ROADMAP.md` calls the hero channel.
+`501 module_not_installed` from the WordPress channel.
 
 The registration now lives in its own file, `packages/core/modules-autoload.php`,
 reached two ways: core's `composer.json` lists it in `autoload.files` (so every library
@@ -3698,9 +3697,8 @@ than written from memory.
 
 ### Added — Share and Intake work on WordPress
 
-`ROADMAP.md` calls WordPress the hero channel for the file-portal story, and
-`COMMERCIAL-STRATEGY.md` calls persona A (agency/WP) the bread-and-butter of the funnel.
-Neither hero product worked there: the REST proxy exposed none of the endpoints and the
+WordPress is a primary channel for the file-portal story.
+Neither product worked there: the REST proxy exposed none of the endpoints and the
 plugin explicitly stripped `allow_share`/`allow_intake` from every token. A customer
 could buy Pro, and now enter their licence key, and still have nothing to click.
 
