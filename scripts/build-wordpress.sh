@@ -117,7 +117,8 @@ rm -f "$PLUGIN_DIR/api/RateLimiterFileStorage.php"
 # (ExternalProcess finds and runs nothing, so Ghostscript/ffmpeg features degrade as when the
 # tools are missing) and sanitizes request variables with WordPress's own functions
 # (RequestInput), and keeps warning throttles in transients instead of marker files
-# (WarnThrottle). Same class names and public API; copied over the core files.
+# (WarnThrottle), and creates directories with wp_mkdir_p()/wp_is_writable() (TempDir).
+# Same class names and public API; copied over the core files.
 for f in "$PLUGIN_DIR"/core-overrides/*.php; do
     [ -f "$PLUGIN_DIR/api/$(basename "$f")" ] || { echo "ERROR: core override $(basename "$f") has no core class to replace" >&2; exit 1; }
     cp "$f" "$PLUGIN_DIR/api/$(basename "$f")"

@@ -19,7 +19,7 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ### Changed
 - Core: `TempDir::useLockHost()` / `lockDir()` — one host-overridable place for lock files that outlive a request (per-disk metadata host locks, `/img` transform locks, URL-import slots). Standalone behaviour is unchanged. New `WarnThrottle` (marker file in TempDir) for the large-index warning.
-- WordPress: lock files live in `<storage>/locks/` under `wp_upload_dir()` (removed on uninstall), never in the plugin folder (`storage/locks`, where S3/SFTP metadata locks went before) or the temp dir; with no usable uploads dir, locks are skipped. `WarnThrottle` is a transient in the zip (`core-overrides/`). The nginx notice no longer derives a storage URL from `ABSPATH` + `site_url()`. `basePath()` is gone and `corePath()`'s monorepo fallback is stripped from the zip (`@fluxfiles-dev-only`). `check-wp-dist.php` rejects `touch()` and unstripped dev-only lines.
+- WordPress: lock files live in `<storage>/locks/` under `wp_upload_dir()` (removed on uninstall), never in the plugin folder (`storage/locks`, where S3/SFTP metadata locks went before) or the temp dir; with no usable uploads dir, locks are skipped. `WarnThrottle` is a transient and `TempDir` uses `wp_mkdir_p()`/`wp_is_writable()` in the zip (`core-overrides/`). The nginx notice no longer derives a storage URL from `ABSPATH` + `site_url()`. `basePath()` is gone and `corePath()`'s monorepo fallback is stripped from the zip (`@fluxfiles-dev-only`). `check-wp-dist.php` rejects `touch()` and unstripped dev-only lines.
 
 ## [1.0.65] — 2026-12-05
 
