@@ -110,11 +110,11 @@ final class Doctor
                     . 'Unless the web server forces them to download, an uploaded .svg/.html/.xml file runs script '
                     . 'as your app (it can read the CSRF token and act as whoever opens it). Core writes an Apache '
                     . '.htaccess for this; nginx, Valet, Herd and `php artisan serve` ignore it.',
-                'fix'     => "Move the root outside public/ (storage_path('app/fluxfiles/uploads') with FLUXFILES_LOCAL_PRIVATE=true), "
-                    . "or on nginx add inside the server block: location ^~ {$where}/ { add_header Content-Security-Policy \"sandbox\" always; "
+                'fix'     => "On nginx add inside the server block: location ^~ {$where}/ { add_header Content-Security-Policy \"sandbox\" always; "
                     . "add_header X-Content-Type-Options \"nosniff\" always; location ~* \\.(html?|xht(ml)?|shtml?|xml|xslt?|svgz?)\$ "
                     . "{ add_header Content-Security-Policy \"sandbox\" always; add_header Content-Disposition \"attachment\" always; } }, "
-                    . "or limit the token's allowed_ext to types without html/htm/xhtml/xml/svg.",
+                    . "or limit the token's allowed_ext to types without html/htm/xhtml/xml/svg, or move the root outside "
+                    . "public/ with FLUXFILES_LOCAL_PRIVATE=true (picked-file URLs then expire with the stream token).",
             ];
         }
         return $checks;

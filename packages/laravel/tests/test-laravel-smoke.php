@@ -407,14 +407,9 @@ test('endpoint() resolves by mode (standalone → fluxfiles.endpoint, else app.u
 });
 
 
-test("default local disk: private root for fresh installs, the old public root only when it already exists", function () {
+test("default local disk root matches public storage URL", function () {
     $cfg = require __DIR__ . "/../config/fluxfiles.php";
-    if (is_dir("/app/storage/app/public/fluxfiles/uploads")) {
-        assertEqual("/app/storage/app/public/fluxfiles/uploads", $cfg["disks"]["local"]["root"], "legacy root kept");
-    } else {
-        assertEqual("/app/storage/app/fluxfiles/uploads", $cfg["disks"]["local"]["root"], "fresh root outside app/public");
-        assertEqual(true, $cfg["disks"]["local"]["private"], "served through /api/fm/stream");
-    }
+    assertEqual("/app/storage/app/public/fluxfiles/uploads", $cfg["disks"]["local"]["root"], "local root");
     assertEqual("/storage/fluxfiles/uploads", $cfg["disks"]["local"]["url"], "local url");
 });
 
@@ -1891,13 +1886,6 @@ test('audit 2026-12-06: a web-served local root also warns about active content 
     $a = $c[array_search('active_content:local', $ids, true)];
     assertEqual('warn', $a['status'], 'warns');
     assertTrue(str_contains($a['fix'], 'Content-Disposition') && str_contains($a['fix'], 'FLUXFILES_LOCAL_PRIVATE'), 'fix names the nginx rule and the private root');
-});
-
-test('audit 2026-12-06: the package default local disk is private and outside storage/app/public', function () {
-    $src = (string) file_get_contents(__DIR__ . '/../config/fluxfiles.php');
-    assertTrue(str_contains($src, "storage_path('app/fluxfiles/uploads')"), 'fresh installs default outside app/public');
-    assertTrue(str_contains($src, "env('FLUXFILES_LOCAL_ROOT') === null && !\$ffLegacy"), 'private by default for the private root only');
-    assertTrue(str_contains($src, '$ffLegacy ? $ffLegacyRoot'), 'an install with files under the old root keeps it');
 });
 
 test('doctor: config drift lists missing and unknown top-level keys', function () {

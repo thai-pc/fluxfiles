@@ -30,9 +30,15 @@ Generate the secret with `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`.
 
 **`APP_URL` must be the address the browser uses for your app** (scheme, host and port), e.g. `http://127.0.0.1:8000` under `php artisan serve`. In proxy mode (the default) the SDK script and the file-manager iframe are loaded from `config('app.url')`, so a fresh app's `APP_URL=http://localhost` makes the panel stay blank. Run `php artisan config:clear` after changing it.
 
-The default `local` disk writes to `storage/app/fluxfiles/uploads`, outside the web root, and is **private**: files are served through the signed, token-checked `/api/fm/stream` route, so no `storage:link` is needed and an uploaded `.svg`/`.html` can never run as script on your app's origin. (Override with `FLUXFILES_LOCAL_ROOT` / `FLUXFILES_LOCAL_PRIVATE`.)
+For the default local disk, expose Laravel public storage once:
 
-> **Upgrading from laravel 1.1.4 or earlier:** an app that already has files under the old default `storage/app/public/fluxfiles/uploads` keeps that root (served at `/storage/fluxfiles/uploads` after `php artisan storage:link`). Then make the web server force active content to download, or move the files: see [Keep `_fluxfiles/` off the web](#keep-_fluxfiles-off-the-web). `php artisan fluxfiles:doctor` warns about both.
+```bash
+php artisan storage:link
+```
+
+The default `local` disk writes to `storage/app/public/fluxfiles/uploads` (override with `FLUXFILES_LOCAL_ROOT`) and returns permanent URLs under `/storage/fluxfiles/uploads`.
+
+> **Security: uploads are served from your app's own origin.** An uploaded `.svg`, `.html` or `.xml` file opened from that URL runs its script as your app (it can read the CSRF token and act as whoever opens it) unless the web server forces it to download. Apache with `AllowOverride FileInfo` gets this from the `.htaccess` core writes into the disk root. **On nginx, Valet, Herd or `php artisan serve` you must add the rule in [Keep `_fluxfiles/` off the web](#keep-_fluxfiles-off-the-web)**, limit the token's `allowed_ext` to types without `html`/`htm`/`xhtml`/`xml`/`svg`, or use a private root (`FLUXFILES_LOCAL_PRIVATE=true` with a root outside `app/public`; picked-file URLs then expire with the stream token, so it does not suit content saved into an editor). `php artisan fluxfiles:doctor` warns when a root is web-served.
 
 ### Cloud storage (optional)
 
@@ -619,12 +625,11 @@ sudo chmod -R u+rwX,g+rwX /path/to/public/uploads
 
 #### Keep `_fluxfiles/` off the web
 
-Prefer a disk root **outside** the web root, which is the package default since
-laravel 1.1.5 (`storage_path('app/fluxfiles/uploads')`, private). The old default,
-`storage_path('app/public/fluxfiles/uploads')` (still used when that folder already
-exists), is only "outside `public/`" until you run `php artisan storage:link`: that
-makes `public/storage` a symlink to `storage/app/public`, so the root **is**
-web-served at `/storage/fluxfiles/uploads/`. A web-served root exposes two things:
+Prefer a disk root **outside** the web root. Note that the package default,
+`storage_path('app/public/fluxfiles/uploads')`, is only "outside `public/`" until you
+run `php artisan storage:link`: that makes `public/storage` a symlink to
+`storage/app/public`, so the default root **is** web-served at
+`/storage/fluxfiles/uploads/` (which is also why previews and picked URLs work). A web-served root exposes two things:
 `_fluxfiles/` (below), and uploads served from your app's origin, where an
 `.svg`/`.html`/`.xml` file runs script as your app unless the server forces it to
 download. Pick one of:
@@ -656,8 +661,8 @@ location ^~ /storage/fluxfiles/uploads/ {
 ```
 
 On Apache with `AllowOverride FileInfo`, core writes the equivalent `.htaccess` into
-the disk root itself. Valet, Herd and `php artisan serve` have no such hook: use the
-private default there.
+the disk root itself. Valet, Herd and `php artisan serve` have no such hook: limit
+`allowed_ext` or use a private root there.
 
 **Apache** — `public/.htaccess` (needs `AllowOverride` on), above the Laravel rewrite rules:
 

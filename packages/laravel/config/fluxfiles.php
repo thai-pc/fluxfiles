@@ -1,13 +1,5 @@
 <?php
 
-// Default local disk root. Fresh installs keep files OUTSIDE storage/app/public and
-// serve them through the signed /api/fm/stream route (`private`), so an uploaded
-// .svg/.html can never run as script on the app's own origin (nginx, Valet, Herd
-// and `artisan serve` would serve it inline after `storage:link`). Installs that
-// already have files under the old public default keep that root and behaviour.
-$ffLegacyRoot = storage_path('app/public/fluxfiles/uploads');
-$ffLegacy = is_dir($ffLegacyRoot);
-
 return [
 
     /*
@@ -221,14 +213,13 @@ return [
     'disks' => [
         'local' => [
             'driver' => 'local',
-            'root'   => env('FLUXFILES_LOCAL_ROOT', $ffLegacy ? $ffLegacyRoot : storage_path('app/fluxfiles/uploads')),
+            'root'   => env('FLUXFILES_LOCAL_ROOT', storage_path('app/public/fluxfiles/uploads')),
             'url'    => '/storage/fluxfiles/uploads',
             // true = files are NOT served from the public 'url' above; the UI's
             // list() marks them gated and the embedded client fetches bytes via
             // the signed `/api/fm/stream` route instead (mirrors core's
-            // FLUXFILES_LOCAL_PRIVATE). On by default for the private default root;
-            // an explicit FLUXFILES_LOCAL_ROOT or the legacy public root keeps it off.
-            'private' => (bool) env('FLUXFILES_LOCAL_PRIVATE', env('FLUXFILES_LOCAL_ROOT') === null && !$ffLegacy),
+            // FLUXFILES_LOCAL_PRIVATE). Only matters once 'root' is not web-served.
+            'private' => (bool) env('FLUXFILES_LOCAL_PRIVATE', false),
         ],
         's3' => [
             'driver'     => 's3',
