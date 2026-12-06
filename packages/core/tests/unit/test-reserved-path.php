@@ -235,5 +235,14 @@ test('WarnThrottle: fires once per window per key', function () {
     assertTrue(\FluxFiles\WarnThrottle::due($k, 0) === true, 'an elapsed window fires again');
 });
 
+test('audit 2026-12-06: Windows aliases of _fluxfiles/_variants are reserved too', function () {
+    foreach (['_fluxfiles.', '_fluxfiles ', '_fluxfiles. .', '_fluxfiles::$INDEX_ALLOCATION', '_fluxfiles:x', '_FLUXF~1', 't/_variants./a.webp', '_VARIA~2/a'] as $k) {
+        assertTrue(\FluxFiles\FileManager::isReservedKey($k), "{$k} must be reserved");
+    }
+    foreach (['_fluxfilesx', 'photo~1', 'docs/notes. txt', 'fluxfiles'] as $k) {
+        assertTrue(!\FluxFiles\FileManager::isReservedKey($k), "{$k} is an ordinary name");
+    }
+});
+
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
 exit($failed > 0 ? 1 : 0);

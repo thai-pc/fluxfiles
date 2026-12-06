@@ -32,7 +32,7 @@ class ChunkUploader
         $result = $client->createMultipartUpload([
             'Bucket' => $bucket,
             'Key'    => $key,
-        ] + ($metadata !== [] ? ['Metadata' => $metadata] : []));
+        ] + FileManager::s3TypeHeaders($key) + ($metadata !== [] ? ['Metadata' => $metadata] : []));
 
         return [
             'upload_id'  => $result['UploadId'],
@@ -41,11 +41,32 @@ class ChunkUploader
         ];
     }
 
-    public function presignPart(string $disk, string $key, string $uploadId, int $partNumber, int $ttl = 3600): array
+    /**
+     * @param int|null $declaredSize the file size the client declared at init. When given,
+     *        the part number must fit it (ceil(size / CHUNK_SIZE)), and once parts exist
+     *        their total may not exceed it by more than one chunk: a presigned part PUT
+     *        cannot bind its own size (S3 never signs content-length), so this is the
+     *        check that stops a client parking unbounded bytes in an unfinished upload
+     *        that quota never sees. Over the limit, the upload is aborted (bytes freed).
+     */
+    public function presignPart(string $disk, string $key, string $uploadId, int $partNumber, int $ttl = 3600, ?int $declaredSize = null): array
     {
         $client = $this->diskManager->s3Client($disk);
         $config = $this->diskManager->config($disk);
         $bucket = $config['bucket'] ?? '';
+
+        if ($partNumber < 1 || $partNumber > 10000) {
+            throw new ApiException('Invalid part number', 400, 'invalid_parts');
+        }
+        if ($declaredSize !== null) {
+            if ($declaredSize <= 0 || $partNumber > (int) ceil($declaredSize / self::CHUNK_SIZE)) {
+                throw new ApiException('Part number exceeds the declared size', 400, 'invalid_parts');
+            }
+            if ($partNumber > 1 && $this->uploadedBytes($client, $bucket, $key, $uploadId) > $declaredSize + self::CHUNK_SIZE) {
+                $this->abort($disk, $key, $uploadId);
+                throw new ApiException('Uploaded parts exceed the declared size', 413, 'upload_too_large', ['max' => $declaredSize . ' B']);
+            }
+        }
 
         $cmd = $client->getCommand('UploadPart', [
             'Bucket'     => $bucket,
@@ -120,7 +141,18 @@ class ChunkUploader
             $size += (int) $stored['Size'];
         }
         if ($validate !== null) {
-            $validate($size);
+            try {
+                $validate($size);
+            } catch (\Throwable $e) {
+                // A refused upload must not leave its parts in the bucket: unfinished
+                // multipart bytes are billed but invisible to listings and quota.
+                try {
+                    $this->abort($disk, $key, $uploadId);
+                } catch (\Throwable $ignored) {
+                    // best effort; the original refusal is what the client needs
+                }
+                throw $e;
+            }
         }
 
         $args = [
@@ -146,6 +178,29 @@ class ChunkUploader
             'location' => $result['Location'] ?? '',
             'size'     => $size,
         ];
+    }
+
+    /** Total bytes already stored in an unfinished multipart upload. */
+    private function uploadedBytes($client, string $bucket, string $key, string $uploadId): int
+    {
+        $total = 0;
+        $marker = 0;
+        do {
+            $page = $client->listParts([
+                'Bucket' => $bucket, 'Key' => $key, 'UploadId' => $uploadId,
+                'PartNumberMarker' => $marker,
+            ]);
+            foreach ($page['Parts'] ?? [] as $part) {
+                $total += (int) ($part['Size'] ?? 0);
+            }
+            $truncated = (bool) ($page['IsTruncated'] ?? false);
+            $next = (int) ($page['NextPartNumberMarker'] ?? 0);
+            if ($truncated && $next <= $marker) {
+                break;
+            }
+            $marker = $next;
+        } while ($truncated);
+        return $total;
     }
 
     public function abort(string $disk, string $key, string $uploadId): array

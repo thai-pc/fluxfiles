@@ -245,6 +245,8 @@ export interface BaseTokenOptions {
   stripExif?: boolean;
   /** Allow presigned PUT (size is advisory). Default true; false leaves only the size-enforcing POST policy. */
   allowPresignPut?: boolean;
+  /** Allow the chunked S3/R2 multipart routes (`/chunk/*`). Default true. */
+  allowChunkUpload?: boolean;
   /** Render a poster thumbnail for uploaded PDFs/videos (needs gs/ffmpeg on the server). Default false — opt in. */
   mediaPosters?: boolean;
   /** Retention rules (legal-hold module): files under `path` untouched for `days` → trash/delete. */

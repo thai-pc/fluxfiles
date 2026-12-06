@@ -27,6 +27,8 @@ final class OptimizeModule
 {
     /** WebP quality is clamped to this range; default when the request omits it. */
     private const Q_MIN = 40;
+    /** Wall-clock budget for one batch request (env FLUXFILES_OPTIMIZE_BUDGET_SECONDS, 0 = none). */
+    private const BATCH_BUDGET_SECONDS = 25;
     private const Q_MAX = 95;
     private const Q_DEFAULT = 82;
 
@@ -94,7 +96,17 @@ final class OptimizeModule
             $items = [];
             $totalSaved = 0;
             $optimizedCount = 0;
-            foreach ($paths as $p) {
+            // A batch of large PDFs/images can run for minutes (Ghostscript per file)
+            // and pin a PHP worker. Stop starting new files after the wall-clock
+            // budget; the client sends the rest again (`truncated` + `remaining`).
+            $budget = (float) ($_ENV['FLUXFILES_OPTIMIZE_BUDGET_SECONDS'] ?? self::BATCH_BUDGET_SECONDS);
+            $started = microtime(true);
+            $remaining = [];
+            foreach ($paths as $i => $p) {
+                if ($budget > 0 && $items !== [] && microtime(true) - $started >= $budget) {
+                    $remaining = array_slice($paths, $i);
+                    break;
+                }
                 try {
                     $r = $this->optimizeOne($fm, $disks, $opt, $claims, $disk, $p, $quality, $keepOriginal, isset($body['dest']) ? (string) $body['dest'] : null, $pdfLevel);
                 } catch (ApiException $e) {
@@ -110,7 +122,12 @@ final class OptimizeModule
             if ($totalSaved > 0) {
                 OptimizeStats::record($disks->disk($disk), $claims->pathPrefix, $totalSaved, $optimizedCount);
             }
-            return ['items' => $items, 'total_saved_bytes' => $totalSaved, 'files_optimized' => $optimizedCount, 'count' => count($items)];
+            $out = ['items' => $items, 'total_saved_bytes' => $totalSaved, 'files_optimized' => $optimizedCount, 'count' => count($items)];
+            if ($remaining !== []) {
+                $out['truncated'] = true;
+                $out['remaining'] = $remaining;
+            }
+            return $out;
         }
 
         // Single.

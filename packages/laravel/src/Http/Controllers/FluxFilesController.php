@@ -2453,6 +2453,9 @@ class FluxFilesController
                 throw new ApiException('Missing required fields', 400);
             }
             $claims->requireDisk($disk);
+            if (!($claims->allowChunkUpload ?? true)) {
+                throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
+            }
 
             $sizeBytes = (int) ($request->input('size') ?? $request->input('size_bytes') ?? 0);
             if ($sizeBytes <= 0) {
@@ -2503,14 +2506,23 @@ class FluxFilesController
                 throw new ApiException('Missing required fields', 400);
             }
             $claims->requireDisk($disk);
+            if (!($claims->allowChunkUpload ?? true)) {
+                throw new ApiException('Chunked uploads are disabled for this token', 403, 'chunk_upload_disabled');
+            }
             if (!$claims->isPathInScope($key)) {
                 throw new ApiException('Access denied to path', 403, 'path_denied');
+            }
+            // The size declared at init bounds the part numbers and the stored bytes
+            // (a part PUT cannot bind its own size); core >= 1.8.6 enforces it.
+            $size = (int) $request->input('size', 0);
+            if ($size <= 0 || ($claims->maxUploadMb > 0 && $size > $claims->maxUploadMb * 1024 * 1024)) {
+                throw new ApiException('Invalid size', 413, 'upload_too_large', ['max' => $claims->maxUploadMb . 'MB']);
             }
             $key = $fm->validateScopedPath($key);
 
             $chunker = new ChunkUploader($this->diskManager);
 
-            return $this->ok($chunker->presignPart($disk, $key, $uploadId, (int) $partNumber));
+            return $this->ok($chunker->presignPart($disk, $key, $uploadId, (int) $partNumber, 3600, $size));
         } catch (ApiException $e) {
             return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
         }

@@ -305,6 +305,9 @@ class FluxFilesManager
         if (array_key_exists('allow_presign_put', $overrides)) {
             $payload['allow_presign_put'] = (bool) $overrides['allow_presign_put'];
         }
+        if (array_key_exists('allow_chunk_upload', $overrides)) {
+            $payload['allow_chunk_upload'] = (bool) $overrides['allow_chunk_upload'];
+        }
         if (array_key_exists('strip_exif', $overrides)) {
             $payload['strip_exif'] = (bool) $overrides['strip_exif'];
         }

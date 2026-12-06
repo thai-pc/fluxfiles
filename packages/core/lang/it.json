@@ -424,6 +424,8 @@
     "ocr_timeout": "La scansione OCR è andata in timeout.",
     "byob_disk_collision": "Questo nome di disco di archiviazione è in conflitto con un disco già configurato sul server.",
     "presign_put_disabled": "I caricamenti diretti PUT sono disattivati per questo account — usa un caricamento tramite modulo (POST)",
+    "chunk_upload_disabled": "I caricamenti a blocchi sono disattivati per questo account — usa il caricamento standard",
+    "path_case_mismatch": "Questo nome differisce da quello salvato per maiuscole o accenti — usa il nome esatto",
     "presign_post_unsupported": "Questo storage non supporta i caricamenti tramite modulo (POST) — usa il caricamento a blocchi",
     "presign_overwrite_versioned": "Questo file esiste già e ha una cronologia delle versioni, quindi non può essere sostituito con un caricamento diretto — usa il caricamento standard",
     "invalid_sort": "Ordinamento sconosciuto.",

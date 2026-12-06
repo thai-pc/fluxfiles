@@ -1179,8 +1179,38 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
             'fm-alt' => substr((string) ($data['alt_text'] ?? ''), 0, 1024),
             'fm-caption' => substr((string) ($data['caption'] ?? ''), 0, 1024),
             'fm-tags' => substr((string) ($data['tags'] ?? ''), 0, 1024),
-            'fm-uploaded-by' => substr((string) ($data['uploaded_by'] ?? ''), 0, 1024),
+            'fm-uploaded-by' => self::encodeOwnerHeader((string) ($data['uploaded_by'] ?? '')),
         ];
+    }
+
+    /**
+     * S3 user metadata is an HTTP header: printable ASCII only. A user id outside that
+     * range (`josé`, a CJK name) was dropped from presigned uploads and mangled by
+     * some S3-compatible stores, leaving the file ownerless (owner_only then let any
+     * user delete it). Such a value — and anything already starting with the prefix —
+     * is stored as `b64:` + base64; metaFromS3Headers() decodes it.
+     */
+    public static function encodeOwnerHeader(string $owner): string
+    {
+        if ($owner === '') {
+            return '';
+        }
+        if (preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/', $owner) === 1 && !str_starts_with($owner, 'b64:')) {
+            return substr($owner, 0, 1024);
+        }
+        return 'b64:' . base64_encode(substr($owner, 0, 760));
+    }
+
+    public static function decodeOwnerHeader(?string $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (str_starts_with($value, 'b64:')) {
+            $raw = base64_decode(substr($value, 4), true);
+            return ($raw === false || $raw === '') ? null : $raw;
+        }
+        return $value;
     }
 
     /**
@@ -1257,13 +1287,13 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
 
     private function metaFromS3Headers(array $meta): array
     {
-        $uploadedBy = $meta['fm-uploaded-by'] ?? null;
+        $uploadedBy = self::decodeOwnerHeader(isset($meta['fm-uploaded-by']) ? (string) $meta['fm-uploaded-by'] : null);
         return [
             'title' => $meta['fm-title'] ?? null,
             'alt_text' => $meta['fm-alt'] ?? null,
             'caption' => $meta['fm-caption'] ?? null,
             'tags' => $meta['fm-tags'] ?? null,
-            'uploaded_by' => ($uploadedBy === null || $uploadedBy === '') ? null : $uploadedBy,
+            'uploaded_by' => $uploadedBy,
         ];
     }
 

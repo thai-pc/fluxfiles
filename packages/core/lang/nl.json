@@ -424,6 +424,8 @@
     "ocr_timeout": "De OCR-scan is verlopen.",
     "byob_disk_collision": "Deze opslagschijfnaam komt in conflict met een schijf die al op de server is geconfigureerd.",
     "presign_put_disabled": "Directe PUT-uploads zijn uitgeschakeld voor dit account — gebruik een formulierupload (POST)",
+    "chunk_upload_disabled": "Uploads in delen zijn uitgeschakeld voor dit account — gebruik de gewone upload",
+    "path_case_mismatch": "Deze naam verschilt van de opgeslagen naam in hoofdletters of accenten — gebruik de exacte naam",
     "presign_post_unsupported": "Deze opslag ondersteunt geen formulieruploads (POST) — gebruik upload in delen",
     "presign_overwrite_versioned": "Dit bestand bestaat al en heeft een versiegeschiedenis, dus het kan niet via een directe upload worden vervangen — gebruik de standaard upload",
     "invalid_sort": "Onbekende sortering.",

@@ -580,6 +580,9 @@ function fluxfiles_apply_webp_claims(array &$payload, array $webp): void
     if (array_key_exists('allow_presign_put', $webp)) {
         $payload['allow_presign_put'] = (bool) $webp['allow_presign_put'];
     }
+    if (array_key_exists('allow_chunk_upload', $webp)) {
+        $payload['allow_chunk_upload'] = (bool) $webp['allow_chunk_upload'];
+    }
     if (array_key_exists('strip_exif', $webp)) {
         $payload['strip_exif'] = (bool) $webp['strip_exif'];
     }

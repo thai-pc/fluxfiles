@@ -24,7 +24,7 @@ defined('ABSPATH') || exit;
 class FluxFilesDbSchema
 {
     /** Bump whenever the SQL below changes; drives the admin_init upgrade check. */
-    public const VERSION = '1.6.0';
+    public const VERSION = '1.7.0';
 
     /** Retry a failed install at most this often from a request (seconds). */
     private const RETRY_AFTER = 300;
@@ -84,8 +84,8 @@ class FluxFilesDbSchema
 
         $sql = "CREATE TABLE {$tFileMeta} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  disk varchar(64) NOT NULL,
-  owner varchar(191) NULL,
+  disk varchar(64){$bin} NOT NULL,
+  owner varchar(191){$bin} NULL,
   path TEXT{$bin} NOT NULL,
   path_hash char(64) NOT NULL,
   title text NULL,
@@ -111,7 +111,7 @@ class FluxFilesDbSchema
 
 CREATE TABLE {$tDirs} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  disk varchar(64) NOT NULL,
+  disk varchar(64){$bin} NOT NULL,
   path TEXT{$bin} NOT NULL,
   path_hash char(64) NOT NULL,
   created_at bigint(20) NULL,
@@ -121,9 +121,9 @@ CREATE TABLE {$tDirs} (
 ) {$charsetCollate};
 
 CREATE TABLE {$tTrash} (
-  disk varchar(64) NOT NULL,
+  disk varchar(64){$bin} NOT NULL,
   id varchar(64) NOT NULL,
-  owner varchar(191) NULL,
+  owner varchar(191){$bin} NULL,
   original_key text NOT NULL,
   basename varchar(512) NULL,
   is_dir smallint(6) DEFAULT 0,
@@ -140,8 +140,8 @@ CREATE TABLE {$tTrash} (
 
 CREATE TABLE {$tAudit} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  disk varchar(64) NOT NULL,
-  owner varchar(191) NULL,
+  disk varchar(64){$bin} NOT NULL,
+  owner varchar(191){$bin} NULL,
   action varchar(191) NOT NULL,
   file_key text NULL,
   ip varchar(64) NULL,
@@ -159,7 +159,7 @@ CREATE TABLE {$tAudit} (
 ) {$charsetCollate};
 
 CREATE TABLE {$tHolds} (
-  disk varchar(64) NOT NULL,
+  disk varchar(64){$bin} NOT NULL,
   id varchar(64) NOT NULL,
   path TEXT{$bin} NOT NULL,
   is_dir smallint(6) DEFAULT 0,
@@ -175,14 +175,14 @@ CREATE TABLE {$tHolds} (
 ) {$charsetCollate};
 
 CREATE TABLE {$tChainHead} (
-  disk varchar(64) NOT NULL,
+  disk varchar(64){$bin} NOT NULL,
   head_hash char(64) NOT NULL,
   PRIMARY KEY  (disk)
 ) {$charsetCollate};
 
 CREATE TABLE {$tRate} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  identifier varchar(191) NOT NULL,
+  identifier varchar(191){$bin} NOT NULL,
   bucket varchar(16) NOT NULL,
   ts bigint(20) NOT NULL,
   PRIMARY KEY  (id),
@@ -214,6 +214,9 @@ CREATE TABLE {$tRate} (
             set_transient('fluxfiles_db_retry', 1, self::RETRY_AFTER);
             return false;
         }
+        if (is_string($previous) && $previous !== '' && version_compare($previous, '1.7.0', '<') && $bin !== '') {
+            self::binaryKeyColumns($bin);
+        }
         update_option('fluxfiles_db_version', self::VERSION);
         delete_option('fluxfiles_db_error');
         delete_transient('fluxfiles_db_retry');
@@ -222,6 +225,41 @@ CREATE TABLE {$tRate} (
             FluxFilesPlugin::removeLegacyRateLimitFiles();
         }
         return true;
+    }
+
+    /**
+     * Before 1.7.0 the disk/owner/identifier columns used the site's default collation,
+     * which is case-insensitive: `owner = 'alice'` also matched `Alice`'s rows (owner_only,
+     * trash and audit filters). dbDelta compares column types only, never collations, so
+     * switch them to the binary collation here, once.
+     */
+    private static function binaryKeyColumns(string $bin): void
+    {
+        global $wpdb;
+        $columns = [
+            'file_metadata' => ['disk' => 'varchar(64)|NOT NULL', 'owner' => 'varchar(191)|NULL'],
+            'directories' => ['disk' => 'varchar(64)|NOT NULL'],
+            'trash' => ['disk' => 'varchar(64)|NOT NULL', 'owner' => 'varchar(191)|NULL'],
+            'audit_log' => ['disk' => 'varchar(64)|NOT NULL', 'owner' => 'varchar(191)|NULL'],
+            'audit_chain_head' => ['disk' => 'varchar(64)|NOT NULL'],
+            'legal_holds' => ['disk' => 'varchar(64)|NOT NULL'],
+            'rate_limits' => ['identifier' => 'varchar(191)|NOT NULL'],
+        ];
+        $suppressed = $wpdb->suppress_errors(true);
+        try {
+            foreach ($columns as $name => $cols) {
+                $table = $wpdb->prefix . 'fluxfiles_' . $name;
+                $parts = [];
+                foreach ($cols as $col => $def) {
+                    [$type, $null] = explode('|', $def);
+                    $parts[] = "MODIFY {$col} {$type}{$bin} {$null}";
+                }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- one-off collation upgrade; $table is the plugin's own table, the rest are constants above
+                $wpdb->query("ALTER TABLE `{$table}` " . implode(', ', $parts));
+            }
+        } finally {
+            $wpdb->suppress_errors($suppressed);
+        }
     }
 
     /** Drop the pre-1.6.0 indexes REBUILT_INDEXES lists, where they exist. */

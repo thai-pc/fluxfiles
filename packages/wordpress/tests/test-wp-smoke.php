@@ -4522,7 +4522,7 @@ test('core\'s own limiters (share/intake pages, notice caps) are routed to the p
 test('the schema creates the rate_limits table', function () {
     $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesDbSchema.php');
     assertTrue(strpos($src, 'fluxfiles_rate_limits') !== false && strpos($src, 'KEY identifier_bucket_ts (identifier(150),bucket,ts)') !== false && strpos($src, 'KEY bucket_ts (bucket,ts)') !== false, 'table + indexes');
-    assertEqual('1.6.0', FluxFilesDbSchema::VERSION, 'schema version bumped so existing installs dbDelta it');
+    assertEqual('1.7.0', FluxFilesDbSchema::VERSION, 'schema version bumped so existing installs dbDelta it');
 });
 
 test('upgrading from schema 1.5.0 drops the re-prefixed indexes for dbDelta and removes the legacy rate-limit files', function () {

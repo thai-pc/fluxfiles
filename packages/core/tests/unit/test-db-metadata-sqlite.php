@@ -642,6 +642,11 @@ test('audit 2026-12-06: prefix matches are byte-exact (SQLite LIKE ignores case)
 
     $rows = iterator_to_array((new \FluxFiles\Db\MetadataExporter($conn))->rows($d, 'acme'), false);
     assertEqual(['acme/x.txt'], array_column($rows, 'path'), 'export is exact');
+    $repo->save($d, 'acme/.env', ['title' => 'secret']);
+    $fm = new \FluxFiles\FileManager(new \FluxFiles\DiskManager(['local' => ['driver' => 'local', 'root' => sys_get_temp_dir()]]),
+        new \FluxFiles\Claims('u', ['read'], ['local'], 'acme', 10, null, 0), $repo);
+    $rows = iterator_to_array((new \FluxFiles\Db\MetadataExporter($conn))->rows($d, 'acme', null, fn (string $p): bool => $fm->isPathVisibleToToken($p)), false);
+    assertEqual(['acme/x.txt'], array_column($rows, 'path'), 'export skips dotfiles without show_hidden');
 });
 
 @unlink($dbFile);

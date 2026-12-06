@@ -424,6 +424,8 @@
     "ocr_timeout": "A digitalização OCR expirou.",
     "byob_disk_collision": "Este nome de disco de armazenamento entra em conflito com um disco já configurado no servidor.",
     "presign_put_disabled": "Os envios diretos via PUT estão desativados para esta conta — use um envio por formulário (POST)",
+    "chunk_upload_disabled": "Envios em partes estão desativados para esta conta — use o envio padrão",
+    "path_case_mismatch": "Este nome difere do nome salvo em maiúsculas ou acentos — use o nome exato",
     "presign_post_unsupported": "Este armazenamento não suporta envios por formulário (POST) — use o envio em partes",
     "presign_overwrite_versioned": "Este arquivo já existe e tem histórico de versões, por isso não pode ser substituído por um envio direto — use o envio padrão",
     "invalid_sort": "Opção de ordenação desconhecida.",

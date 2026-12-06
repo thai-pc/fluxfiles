@@ -2173,7 +2173,7 @@ function fluxFilesApp() {
 
                 // Get presigned URL for this part
                 const presignData = await this.api('POST', '/api/fm/chunk/presign', {
-                    disk, key, upload_id: uploadId, part_number: partNumber
+                    disk, key, upload_id: uploadId, part_number: partNumber, size: file.size
                 });
 
                 // Upload chunk directly to S3/R2 — retry a couple of times on a
@@ -5307,8 +5307,13 @@ function fluxFilesApp() {
                     : { disk: this.currentDisk, paths };
                 // The optimize module recompresses to WebP. (AVIF is delivered free
                 // on-the-fly by /api/fm/img, so there's no at-rest format choice.)
-                const data = await this.api('POST', '/api/fm/optimize', body);
-                const saved = data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
+                let data = await this.api('POST', '/api/fm/optimize', body);
+                let saved = data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
+                // A long batch stops at the server's time budget and lists the rest.
+                for (let guard = 0; data.truncated && Array.isArray(data.remaining) && data.remaining.length && guard < 50; guard++) {
+                    data = await this.api('POST', '/api/fm/optimize', { disk: this.currentDisk, paths: data.remaining });
+                    saved += data.total_saved_bytes || 0;
+                }
                 if (saved > 0) {
                     this.showToast(this.t('optimize.saved', { size: this.formatSize(saved), pct: data.saved_pct != null ? data.saved_pct : '' }) || ('Saved ' + this.formatSize(saved)));
                 } else {

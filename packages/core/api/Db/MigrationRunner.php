@@ -73,6 +73,13 @@ class MigrationRunner
             if (isset($already[$filename])) {
                 continue;
             }
+            // `NNNN_name.<dialect>.sql` runs on that engine only (e.g. MySQL's
+            // case-insensitive default collation needs columns switched to binary;
+            // PostgreSQL and SQLite already compare bytes).
+            if (preg_match('/\.(mysql|pgsql|sqlite)\.sql$/', $filename, $m) === 1
+                && $m[1] !== $this->db->dialect()->name()) {
+                continue;
+            }
 
             $sql = $this->render((string) file_get_contents($path));
             $statements = array_filter(array_map('trim', explode(';', $sql)), static fn($s) => $s !== '');

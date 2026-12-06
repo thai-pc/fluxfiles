@@ -711,7 +711,7 @@ class MediaEndpoint
                 $etag = '"' . substr(hash('sha256', $disk . '|' . $cacheKey), 0, 32) . '"';
             }
         }
-        try { $fs->write($cacheKey, $out['data']); } catch (\Throwable $e) { /* best-effort cache */ }
+        try { $fs->write($cacheKey, $out['data'], StorageMetadataHandler::INTERNAL_WRITE); } catch (\Throwable $e) { /* best-effort cache */ }
         $this->serveBytes($out['data'], $outMime, true, !empty($scope['byob']), $etag);
     }
 
