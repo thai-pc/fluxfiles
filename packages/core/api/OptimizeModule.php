@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FluxFiles;
 
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- JSON API exceptions: the message travels in the JSON error envelope and is never rendered as HTML
+// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- operator configuration read from the environment/server (not user input); core is a WordPress-independent library
 
 /**
  * Image + PDF optimization — recompresses an image to a smaller WebP at the SAME
@@ -99,7 +100,7 @@ final class OptimizeModule
             // A batch of large PDFs/images can run for minutes (Ghostscript per file)
             // and pin a PHP worker. Stop starting new files after the wall-clock
             // budget; the client sends the rest again (`truncated` + `remaining`).
-            $budget = (float) ($_ENV['FLUXFILES_OPTIMIZE_BUDGET_SECONDS'] ?? self::BATCH_BUDGET_SECONDS);
+            $budget = (int) ($_ENV['FLUXFILES_OPTIMIZE_BUDGET_SECONDS'] ?? self::BATCH_BUDGET_SECONDS);
             $started = microtime(true);
             $remaining = [];
             foreach ($paths as $i => $p) {
