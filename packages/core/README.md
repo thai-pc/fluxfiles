@@ -53,7 +53,7 @@ Copy this package's [`.env.example`](.env.example) to `.env` (the API loads it f
 the package root) and set at least:
 
 ```env
-FLUXFILES_SECRET=your-random-secret-key-min-32-chars
+FLUXFILES_SECRET=<paste the output of: openssl rand -hex 32>
 FLUXFILES_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8080
 ```
 

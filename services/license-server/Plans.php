@@ -78,10 +78,9 @@ final class Plans
             'renews' => ['lifetime', 'studio-renewal'],
             'ttlDays' => 365, 'graceDays' => 0, 'enforcement' => 'perpetual',
         ],
-        // Support = a pure service commitment (no code, no module) — see
-        // docs/ROADMAP.md Phase 4 #10. modules=[] means LicenseManager::licensed()
-        // never unlocks anything; the record exists only so the operator knows who
-        // is on a priority queue. Subscription enforcement because the commitment
+        // Support = a pure service commitment (no code, no module). modules=[] means
+        // LicenseManager::licensed() never unlocks anything; the record exists only so
+        // the operator knows who is on a priority queue. Subscription enforcement because the commitment
         // stops the moment payment stops, unlike perpetual software licenses.
         'support' => [
             'edition' => 'support',

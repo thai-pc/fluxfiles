@@ -25,12 +25,12 @@
 ```bash
 # One secret (>= 32 bytes), shared by this server and by whatever backend mints your tokens
 echo "FLUXFILES_SECRET=$(openssl rand -hex 32)" >> .env
-docker run -d --name fluxfiles -p 8080:80 --env-file .env ghcr.io/thai-pc/fluxfiles:latest
+docker run -d --name fluxfiles -p 127.0.0.1:8080:80 --env-file .env ghcr.io/thai-pc/fluxfiles:latest
 TOKEN=$(docker exec fluxfiles php -r 'require "/app/packages/core/embed.php"; echo fluxfiles_token(["user" => "demo", "perms" => ["read","write","delete"], "disks" => ["local"]]);')
 echo "http://localhost:8080/public/index.html?token=$TOKEN"
 ```
 
-Open the printed URL. The `?token=` URL is only for trying it locally; in a real app the SDK hands the token to the iframe, and it never appears in a URL.
+Open the printed URL. The port is bound to loopback on purpose: `-p 8080:80` would publish the app on every network interface. The `?token=` URL is only for trying it locally; in a real app the SDK hands the token to the iframe, and it never appears in a URL.
 
 The UI never advertises the paid add-ons unless you opt in: with the `pro_hints` claim set to `true` (`'claims' => ['pro_hints' => true]`), an unlicensed, non-framed standalone UI shows locked "Pro" entries; embedded (framed) UIs never show them. See [CONFIG.md](docs/reference/CONFIG.md).
 

@@ -19,7 +19,7 @@ Install paths:
   ```bash
   # One secret (>= 32 bytes), shared by this server and by whatever backend mints your tokens
   echo "FLUXFILES_SECRET=$(openssl rand -hex 32)" >> .env
-  docker run -d --name fluxfiles -p 8080:80 --env-file .env ghcr.io/thai-pc/fluxfiles:latest
+  docker run -d --name fluxfiles -p 127.0.0.1:8080:80 --env-file .env ghcr.io/thai-pc/fluxfiles:latest
   TOKEN=$(docker exec fluxfiles php -r 'require "/app/packages/core/embed.php"; echo fluxfiles_token(["user" => "demo", "perms" => ["read","write","delete"], "disks" => ["local"]]);')
   echo "http://localhost:8080/public/index.html?token=$TOKEN"
   ```

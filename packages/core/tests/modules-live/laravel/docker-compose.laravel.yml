@@ -12,7 +12,7 @@ services:
     image: ff-live-laravel:latest
     pull_policy: never
     build: .
-    ports: ["8290:8290"]
+    ports: ["127.0.0.1:8290:8290"]
     env_file: .stage/laravel.env
     depends_on: [ff-ai, ff-hooks, localstack, ff-presidio]
   ff-ai:             # self-hosted image-model stand-in for AI Vision (provider=http)
@@ -21,7 +21,7 @@ services:
   ff-hooks:          # webhook receiver; tests read GET /events
     <<: *base
     command: ["php", "-S", "0.0.0.0:8193", "/fixtures/hooks.php"]
-    ports: ["8293:8193"]
+    ports: ["127.0.0.1:8293:8193"]
   localstack:        # second disk (S3) for the Backup module
     image: localstack/localstack:4
     environment: { SERVICES: s3 }

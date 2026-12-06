@@ -196,7 +196,7 @@ make down
 
 # Build + run the production image (nginx + php-fpm)
 docker build -f docker/Dockerfile.prod -t fluxfiles/fluxfiles:latest .
-docker run -p 8080:80 -e FLUXFILES_SECRET=<32+ bytes> fluxfiles/fluxfiles:latest
+docker run -p 127.0.0.1:8080:80 -e FLUXFILES_SECRET=<32+ bytes> fluxfiles/fluxfiles:latest
 ```
 
 WordPress package:

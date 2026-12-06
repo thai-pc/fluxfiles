@@ -17,9 +17,16 @@
  *     → return a SIGNED manifest token {module,version,url,sha256,expires} signed
  *       with the RELEASE private key (whose public key is embedded in UpdateClient)
  *
- * Keep TWO private keys offline (never in any repo):
+ * Two private keys, kept apart (neither ever in a repo):
  *   - LICENSE signing key  → mints customer license keys (LicenseManager pubkey).
- *   - RELEASE signing key   → signs these manifests (UpdateClient pubkey 'r1').
+ *                            Stays OFFLINE; this server only VERIFIES licences with
+ *                            the public key and never holds it.
+ *   - RELEASE signing key   → signs these manifests (UpdateClient pubkey 'r1'). Each
+ *                            manifest is short-lived and built per request (after the
+ *                            licence check), so it cannot be pre-signed: this server
+ *                            needs the key at runtime. Keep it only in the host's
+ *                            secrets manager (FLUXFILES_RELEASE_PRIVATE_KEY), never on
+ *                            disk or in git, and rotate it via a new `kid`.
  *
  * This file is documentation, not shipped runtime. Adapt to your host (plain PHP,
  * a Cloudflare Worker, etc.). Serve the zips from anywhere (CDN / private GitHub

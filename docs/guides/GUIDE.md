@@ -104,10 +104,18 @@ The standalone app (nginx + php-fpm) is published to GHCR — no PHP/Composer on
 your host. Pull and run:
 
 ```bash
-docker run -d --name fluxfiles -p 8080:80 \
-  -e FLUXFILES_SECRET="$(openssl rand -hex 32)" \
+# Generate the secret ONCE and keep it. A new secret on every `docker run` breaks
+# everything signed with the old one (share links, the HMAC audit chain) even when
+# the data volume survives.
+[ -f fluxfiles.env ] || echo "FLUXFILES_SECRET=$(openssl rand -hex 32)" > fluxfiles.env
+chmod 600 fluxfiles.env
+docker run -d --name fluxfiles -p 127.0.0.1:8080:80 \
+  --env-file fluxfiles.env \
   ghcr.io/thai-pc/fluxfiles:latest
 ```
+
+`127.0.0.1:` keeps the port on loopback; `-p 8080:80` publishes the app on every
+network interface of the host, so put a TLS reverse proxy in front before doing that.
 
 Open **http://localhost:8080/public/index.html** with a token: the page needs one
 to load files (`?token=` is for local testing only). Mint one inside the container:
@@ -119,8 +127,8 @@ docker exec fluxfiles php -r 'require "/app/packages/core/embed.php"; echo fluxf
 Persist uploads + runtime state with a volume, and add cloud creds as needed:
 
 ```bash
-docker run -p 8080:80 \
-  -e FLUXFILES_SECRET="$(openssl rand -hex 32)" \
+docker run -p 127.0.0.1:8080:80 \
+  --env-file fluxfiles.env \
   -e AWS_BUCKET=my-bucket -e AWS_ACCESS_KEY_ID=... -e AWS_SECRET_ACCESS_KEY=... \
   -v fluxfiles-data:/app/packages/core/storage \
   ghcr.io/thai-pc/fluxfiles:latest
@@ -188,7 +196,7 @@ for the full breakdown.
 At minimum FluxFiles needs these two settings:
 
 ```env
-FLUXFILES_SECRET=your-random-secret-key-min-32-chars
+FLUXFILES_SECRET=<paste the output of: openssl rand -hex 32>
 FLUXFILES_ALLOWED_ORIGINS=http://localhost:3000,https://yourapp.com
 ```
 
@@ -1230,7 +1238,7 @@ $token = fluxfiles_token([
 
 > **Warning:** `owner_only` is a safety layer, NOT a replacement for `prefix` isolation. Always use `prefix` to scope users to their own directory. `owner_only` only protects against delete/rename/move — it does NOT prevent users from reading or downloading each other's files.
 
-> **Note:** Files uploaded before `owner_only` was enabled lack ownership metadata and will be accessible to all users unless you import them with owner assignment or readonly mode.
+> **Note:** A file with no owner metadata (uploaded before `owner_only` was enabled, or written outside FluxFiles) is NOT protected: `owner_only` treats it as legacy and allows the operation. Backfill owners with `bin/fluxfiles index --disk=<disk> --path=<prefix> --owner=<user-id>` (or `--readonly` to give them an owner no normal user matches); add `--overwrite` for files that already have index entries.
 
 ---
 
@@ -1442,9 +1450,10 @@ Mitigations regardless of delivery:
 - [ ] Set `FLUXFILES_SECRET` to a cryptographically random string (min 32 chars)
 - [ ] Set `FLUXFILES_ALLOWED_ORIGINS` to your production domain(s)
 - [ ] Use HTTPS everywhere
+- [ ] Set `FLUXFILES_FRAME_ANCESTORS` (CSP `frame-ancestors` for the UI) to your app's exact origin(s); without it and `FLUXFILES_ALLOWED_ORIGINS`, any site can frame the UI
 - [ ] Deliver tokens via the SDK/`postMessage` (not `?token=` URLs) in production; keep `ttl` short
 - [ ] Block public access to `.env`, `vendor/`, `storage/` runtime state (`rate_limit.json`, `rate_limit.d/`, `tus/`) and `_fluxfiles/`
-- [ ] Set `storage/` directory permissions to 755, `.env` to 600
+- [ ] Own `storage/` by the PHP-FPM user with directories 0750 / files 0640 (never 755/777: it holds the licence key, audit log and tus staging), `.env` 600
 - [ ] Never commit `.env` with real credentials to git
 - [ ] Review and rotate API keys periodically
 
