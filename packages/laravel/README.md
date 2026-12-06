@@ -22,11 +22,11 @@ php artisan vendor:publish --tag=fluxfiles-config
 Add to your `.env`:
 
 ```env
-FLUXFILES_SECRET=your-random-32-char-secret
+FLUXFILES_SECRET=<paste the output of: php -r 'echo bin2hex(random_bytes(32));'>
 APP_URL=http://127.0.0.1:8000
 ```
 
-Generate the secret with `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`.
+Generate the secret with that command (or `openssl rand -hex 32`); it must be at least 32 bytes and must not be a guessable value.
 
 **`APP_URL` must be the address the browser uses for your app** (scheme, host and port), e.g. `http://127.0.0.1:8000` under `php artisan serve`. In proxy mode (the default) the SDK script and the file-manager iframe are loaded from `config('app.url')`, so a fresh app's `APP_URL=http://localhost` makes the panel stay blank. Run `php artisan config:clear` after changing it.
 

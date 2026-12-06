@@ -248,12 +248,20 @@ mode, whose page embeds a per-visitor token).
 cd /var/www/fluxfiles/packages/core   # the `root` of the nginx block above
 chown -R www-data:www-data storage/
 
-# Writable directories
-chmod -R 755 storage/
+# Owner-only: directories 0750, files 0640 (no world access)
+find storage -type d -exec chmod 750 {} +
+find storage -type f -exec chmod 640 {} +
 chmod 600 .env
 chmod 600 storage/rate_limit.json   # if exists
 chmod -R go-rwx storage/rate_limit.d # if exists (per-user rate-limit shards)
 ```
+
+Do not use `chmod -R 755 storage/` (or `777`): `storage/` holds the licence key
+file, the audit log (with client IPs), tus staging and lock files, none of which
+should be readable by other local users. The owner must be the PHP-FPM user. If
+nginx/Apache runs as a different user and serves a public disk directly, grant it
+read access to that disk root only (a shared group, or the `0755` folders described
+below), not to all of `storage/`.
 
 **Folders on a public local disk** (one the web server serves directly, i.e. not
 `FLUXFILES_LOCAL_PRIVATE=true`) are created `0755`, so nginx/Apache can read them
@@ -279,6 +287,32 @@ the same user (or group, with the folders opened to it) as php-fpm.
 **multi-node** deployment behind a load balancer, either share
 `<FLUXFILES_STORAGE_PATH>/tus/` between the nodes or use sticky sessions — a tus
 `PATCH` must reach the node that holds the upload's partial bytes.
+
+## Quota and abandoned uploads
+
+The `max_storage` quota is checked before a write and without a lock (FluxFiles
+keeps no server-side state to serialise writers). N concurrent uploads can
+therefore overshoot it by up to about (N-1) x `max_upload`. Treat the quota as a
+soft limit, not a hard billing boundary.
+
+On S3/R2 disks, chunked uploads that are started and never finished leave
+incomplete multipart parts in the bucket. They are invisible to the quota but still
+billed. Add a lifecycle rule that aborts them, for example after 1 day:
+
+```json
+{"Rules":[{"ID":"abort-incomplete-multipart","Status":"Enabled","Filter":{"Prefix":""},
+  "AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}
+```
+
+## Who may frame the UI (`FLUXFILES_FRAME_ANCESTORS`)
+
+`FLUXFILES_FRAME_ANCESTORS` is the source list FluxFiles sends as the CSP
+`frame-ancestors` directive on `/public/` and the public module pages, so only your
+app can embed the UI (clickjacking). When it is unset the list falls back to
+`'self'` plus `FLUXFILES_ALLOWED_ORIGINS`; if neither is set no header is sent and
+any site can frame the UI (SSO and demo pages default to `'self'`). Set both in
+production, to your app's exact origins. `X-Frame-Options` is deliberately not
+sent: it has no multi-origin form.
 
 ## Upload size limits (three layers)
 

@@ -12,7 +12,7 @@ services:
     image: ff-live-wp:latest
     pull_policy: never
     build: .
-    ports: ["8390:8390"]
+    ports: ["127.0.0.1:8390:8390"]
     env_file: .stage/wp.env
     depends_on: [ff-db, ff-ai, ff-hooks, localstack, ff-presidio]
   ff-db:
@@ -24,7 +24,7 @@ services:
   ff-hooks:          # webhook receiver; tests read GET /events
     <<: *app
     command: ["php", "-S", "0.0.0.0:8193", "/fixtures/hooks.php"]
-    ports: ["8393:8193"]
+    ports: ["127.0.0.1:8393:8193"]
   localstack:        # S3 disk (Backup target), configured through the plugin's S3 options
     image: localstack/localstack:4
     environment: { SERVICES: s3 }

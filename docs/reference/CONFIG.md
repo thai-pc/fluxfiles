@@ -84,7 +84,7 @@ and [CompleteMultipartUpload](https://docs.aws.amazon.com/AmazonS3/latest/API/AP
 ### 2.2 Access & permissions
 | Claim | Type | Default | Notes |
 |---|---|---|---|
-| `owner_only` | bool | `false` | Restrict delete/rename/move to the uploader. |
+| `owner_only` | bool | `false` | Restrict delete/rename/move to the uploader. A file with no owner metadata (uploaded before owner tracking, or written outside FluxFiles) is **not** protected: it is treated as legacy and allowed. Backfill owners with `fluxfiles index --disk=<disk> --path=<prefix> --owner=<user-id>` (`--readonly` assigns an owner no normal user matches; `--overwrite` re-indexes files that already have entries). |
 | `allow_download` | bool | `true` | `false` = preview-only (withholds `url`/`variants`; original presign, ZIP download and `GET /content` → 403). `/img` also refuses to fall through to the untransformed source: a client accepting neither AVIF nor WebP gets WebP anyway, and an untransformable image (SVG, animated GIF) → 415 instead of the original bytes. Only as private as the disk: on a web-served local root or a public bucket the original stays fetchable at its public URL. |
 | `allow_chmod` | bool | `true`; `false` when `owner_only` is set and `allow_chmod` is absent | Allow `POST /api/fm/chmod` on SFTP disks. The WordPress plugin forces it `false` (see `allow_code_edit`) and answers the route with 403. An `owner_only` token gets it only by setting `allow_chmod: true` explicitly (the role presets already set it either way). A folder target also needs the caller to own everything inside it, and the tenant root itself is never a target (`403 chmod_root_forbidden`). |
 | `allow_code_edit` | bool | `false` | Allow editing file text via `PUT /api/fm/content` (config/code editor). Unlike an upload, this skips the dangerous-extension block (editing an existing `.php` is the point on a server you manage). **The WordPress plugin forces `allow_code_edit`, `allow_chmod` and `terminal_pty_url` off on every token and answers `PUT /content` with 403**; read-only preview (`GET /content`) stays. |
@@ -107,7 +107,7 @@ and [CompleteMultipartUpload](https://docs.aws.amazon.com/AmazonS3/latest/API/AP
 | Claim | Type | Unit | Default | Notes |
 |---|---|---|---|---|
 | `max_upload` | int | MB | `10` | Max size per uploaded file. |
-| `max_storage` | int | MB | `0` | Total quota under the prefix. `0` = unlimited. |
+| `max_storage` | int | MB | `0` | Total quota under the prefix. `0` = unlimited. The quota is checked before a write, without a lock, so N concurrent uploads can overshoot it by up to about (N-1) x `max_upload` (accepted: FluxFiles keeps no server-side state to serialise writers). Abandoned chunked uploads on S3/R2 are invisible to the quota until the multipart upload is aborted; see the bucket lifecycle rule in [DEPLOYMENT.md](../guides/DEPLOYMENT.md#quota-and-abandoned-uploads). |
 | `max_files` | int | count | `0` | Total file count under the prefix. `0` = unlimited. |
 | `allowed_ext` | string[]\|null | — | `null` | Lowercase, no dot. `null` = all non-dangerous types (dangerous always blocked). |
 | `upload_collision` | enum | — | `rename` | `rename` (keep both) / `reject` (409) / `overwrite`. The only way to overwrite on upload: `force_upload=1` only skips the duplicate-content check, and `/import-url`'s `overwrite` follows this policy too. |
@@ -156,7 +156,7 @@ and [CompleteMultipartUpload](https://docs.aws.amazon.com/AmazonS3/latest/API/AP
 | `media_preview` | bool | — | `true` | Inline video/audio preview (else download link). |
 | `preview_url_ttl` | int | s | `7200` | Presigned TTL for media (longer, so long videos don't 403). Cap 24h. |
 | `max_preview_mb` | int | MB | `500` | Max media size eligible for inline preview. |
-| `stream_token_ttl` | int | s | `3600` | TTL of the per-file stream token (gated local media, `FLUXFILES_LOCAL_PRIVATE`) and of the `/img` token in a listing's `img_base`. An `/img` token expires up to a quarter of the TTL (at most 15 min) early, never late: its start is rounded down so re-listing a folder returns the same URL. Proxied by the Laravel/WordPress adapters too. |
+| `stream_token_ttl` | int | s | `3600` | TTL of the per-file stream token (gated local media, `FLUXFILES_LOCAL_PRIVATE`) and of the `/img` token in a listing's `img_base`. An `/img` token expires up to a quarter of the TTL (at most 15 min) early, never late: its start is rounded down so re-listing a folder returns the same URL. Proxied by the Laravel/WordPress adapters too. `0` or absent = `3600`. Core applies no other upper bound, so keep it as short as playback needs (the token is a bearer secret inside a URL). A token for a BYOB disk is capped at `1800` because it carries the encrypted disk config. |
 
 ### 2.8 Optimization (free/core; `POST /api/fm/optimize`)
 | Claim | Type | Unit | Default | Notes |

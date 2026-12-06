@@ -235,11 +235,11 @@ WordPress.org rules) · `docker-build`. Publishing is separate (`split` /
 ## 7. A request, end to end (standalone core)
 
 ```
-browser <iframe src=/public/index.html?token=…>
+browser <iframe src=/public/index.html>   (the SDK posts the JWT in via postMessage; never in the URL)
   └─ GET /public/index.html ──► api/index.php serves the HTML
         · injects __FM_LOCALE__ (server-side i18n)
         · rewrites asset URLs to fm.js?v=<hash> / fm.css?v=<hash>  (cache-busting)
-  └─ fm.js (Alpine) boots, reads the token, calls the API:
+  └─ fm.js (Alpine) boots, receives the token over postMessage, calls the API:
         Authorization: Bearer <JWT>
         └─ api/index.php
              · JwtMiddleware → Claims (verify + decode; typed share/intake/stream tokens refused)

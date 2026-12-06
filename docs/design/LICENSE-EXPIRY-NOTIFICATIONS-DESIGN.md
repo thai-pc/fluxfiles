@@ -50,7 +50,7 @@ License status is **computed correctly** but **surfaced only on request**:
    `\FluxFiles\LicenseManager::fromEnv()->info()` is the same in-process call
    the controller makes — nothing wraps it for reuse outside a request.
 4. **No proactive email/webhook reminders anywhere.** The vendor back-office
-   (`services/license-server/`) is request-driven only — `php -S 0.0.0.0:9000
+   (`services/license-server/`) is request-driven only — `php -S 127.0.0.1:9000
    server.php`, no daemon, no cron wired (verified: no cron/systemd-timer
    file in that directory). `LicenseMailer.php` is solid and already used for
    the *initial* key-delivery email (`sendLicense()` → `renderBody()` /
