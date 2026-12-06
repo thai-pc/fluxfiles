@@ -35,7 +35,7 @@ FF_LIVE_REUSE=1 npx playwright test   # use an already-running stack (fast loop)
 ```
 
 Needs: Docker, the 13 private module repos checked out under `packages/<id>/`, and
-the vendor's local license-signing key (`docs/license-signing-key.SECRET.txt`) —
+the vendor's local license-signing key (`license-signing-key.SECRET.txt` in `$FLUXFILES_KEYS_DIR`, `~/.fluxfiles-keys/`, or the legacy `docs/`) —
 `stage.sh` mints a 30-day all-modules license with it and never prints the key or the
 license. Without the key the run stops at staging, so this is a **local** suite, not CI.
 

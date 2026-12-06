@@ -5,7 +5,10 @@
 declare(strict_types=1);
 [$self, $repo, $out] = $argv + [null, null, null];
 require "$repo/packages/core/vendor/autoload.php";
-$keyFile = "$repo/docs/license-signing-key.SECRET.txt";
+$keyFile = '';
+foreach ([getenv('FLUXFILES_KEYS_DIR') ?: '', (getenv('HOME') ?: '') . '/.fluxfiles-keys', "$repo/docs"] as $d) {
+    if ($d !== '' && is_file("$d/license-signing-key.SECRET.txt")) { $keyFile = "$d/license-signing-key.SECRET.txt"; break; }
+}
 if (!is_file($keyFile)) { fwrite(STDERR, "no signing key on this machine\n"); exit(3); }
 $secret = '';
 foreach (preg_split('/\R/', (string) file_get_contents($keyFile)) ?: [] as $line) {

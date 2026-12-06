@@ -164,7 +164,7 @@ file_put_contents($routerBoth, "<?php\nrequire_once '{$coreDir}/vendor/autoload.
 /** A real license, or '' when the offline signing key isn't on this box. */
 function mintLicense(string $repoRoot, string $modules): string {
     $gen = "{$repoRoot}/scripts/license-gen.php";
-    $keyFile = "{$repoRoot}/docs/license-signing-key.SECRET.txt";
+    $keyFile = (static function () use ($repoRoot): string { foreach ([getenv('FLUXFILES_KEYS_DIR') ?: '', (getenv('HOME') ?: '') . '/.fluxfiles-keys', "{$repoRoot}/docs"] as $d) { if ($d !== '' && is_file("{$d}/license-signing-key.SECRET.txt")) { return "{$d}/license-signing-key.SECRET.txt"; } } return ''; })(); // vendor key: $FLUXFILES_KEYS_DIR, ~/.fluxfiles-keys, or docs/ (legacy)
     if (!is_file($gen) || !is_file($keyFile) || !function_exists('sodium_crypto_sign_detached')) { return ''; }
     $secret = '';
     foreach (preg_split('/\R/', (string) file_get_contents($keyFile)) ?: [] as $line) {
