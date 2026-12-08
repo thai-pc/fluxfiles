@@ -88,7 +88,7 @@ cp -r "$CORE_DIR/lang"   "$PLUGIN_DIR/lang"
 # with ABSPATH checks. Of api/Db/ only what FluxFilesDbMetadataHandler and FluxFilesCli use
 # stays (JsonToDbMigrator, MetadataRowLogic, MigrationImportInterface); see below.
 # The share/intake pages are redirect stubs in core and are served by the paid modules.
-for f in index helpers LicenseManager LicenseKeyFile LicenseRefresh UpdateClient OidcDiscovery SsoStateToken SsoBootToken DemoMode TusServer; do
+for f in index helpers LicenseManager LicenseKeyFile LicenseRefresh LicenseAutoRefresh UpdateClient OidcDiscovery SsoStateToken SsoBootToken DemoMode TusServer; do
     rm -f "$PLUGIN_DIR/api/$f.php"
 done
 rm -f "$PLUGIN_DIR/public/share.html" "$PLUGIN_DIR/public/intake.html"

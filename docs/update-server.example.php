@@ -59,11 +59,14 @@ use FluxFiles\LicenseManager;
  *   - `$latest` (a first install of a plugin bundle, see $BUNDLES): there is no installed core
  *     to compare against yet, so the newest release is served and the signed manifest's
  *     `requires_core` is what the client's own boot guard / updater checks.
+ *   - `$releasedBy` (a lapsed annual key, see fluxfiles_update_window()): only releases whose
+ *     `released` timestamp (set by scripts/pack-modules.php from the tag) is on or before it
+ *     qualify. A release with no `released` is NEVER served that way: when in doubt, refuse.
  *
  * @param array<string,mixed> $entry
  * @return array<string,mixed>|null
  */
-function fluxfiles_pick_release(array $entry, ?string $coreVersion, bool $latest = false): ?array
+function fluxfiles_pick_release(array $entry, ?string $coreVersion, bool $latest = false, ?int $releasedBy = null): ?array
 {
     $assumed = $coreVersion !== null && CoreVersion::normalize($coreVersion) !== null
         ? $coreVersion
@@ -72,6 +75,9 @@ function fluxfiles_pick_release(array $entry, ?string $coreVersion, bool $latest
     $best = null;
     foreach ($candidates as $c) {
         if (!is_array($c) || ($c['version'] ?? '') === '' || ($c['sha256'] ?? '') === '' || ($c['zip'] ?? '') === '') {
+            continue;
+        }
+        if ($releasedBy !== null && (!is_int($c['released'] ?? null) || $c['released'] > $releasedBy)) {
             continue;
         }
         $need = (string) ($c['requires_core'] ?? '');
@@ -122,6 +128,29 @@ function fluxfiles_entitled(string $module, LicenseManager $lm, array $bundles):
     return false;
 }
 
+/**
+ * Where is this licence relative to its update window?
+ *
+ *   'open'   — `expires` is in the future (or unset): newest build, as ever.
+ *   'pinned' — an annual ("perpetual") key past `expires`: it keeps what it paid for, so a
+ *              rebuilt vendor/ (every CI / Forge / Docker deploy) may re-download the newest
+ *              build RELEASED ON OR BEFORE `expires`, never a later one.
+ *   'closed' — anything else (a subscription past expiry, which stops working outright; an
+ *              unverified key, which carries no expiry and is refused by entitlement anyway).
+ *
+ * @return 'open'|'pinned'|'closed'
+ */
+function fluxfiles_update_window(LicenseManager $lm): string
+{
+    if ($lm->updatesAllowed()) {
+        return 'open';
+    }
+    if ($lm->enforcement() === 'perpetual' && $lm->expiresAt() !== null) { // an unverified key has no expiry
+        return 'pinned';
+    }
+    return 'closed';
+}
+
 if (defined('FLUXFILES_UPDATE_SERVER_FUNCTIONS_ONLY')) {
     return; // tests load the helper above without running the request
 }
@@ -162,6 +191,8 @@ $FREE_MODULES = ['wordpress'];
 // fluxfiles_entitled(). Phase 2 of the Pro add-on adds 'versioning','webhooks','ai','ocr'.
 $BUNDLES = fluxfiles_bundles();
 
+$releasedBy = null; // set to the window end for a lapsed annual key: serve only in-term builds
+
 // ── request ─────────────────────────────────────────────────────────────────
 $module  = preg_replace('/[^a-z0-9-]/', '', (string) ($_GET['module'] ?? basename($_SERVER['PATH_INFO'] ?? '')));
 // The licence arrives as a bearer credential in the header, never as a query
@@ -188,15 +219,20 @@ if (!in_array($module, $FREE_MODULES, true)) {
         http_response_code(402);
         exit('license does not entitle this module');
     }
-    // 2. Updates only while the support/update window is open (perpetual installs keep
-    //    running their current build; they just can't pull new ones until they renew).
-    if (!$lm->updatesAllowed()) {
+    // 2. NEW builds only while the support/update window is open. Past it, an annual key
+    //    still re-downloads the newest build released inside its window ('pinned', the
+    //    manifest says so) so a rebuilt vendor/ does not lose the modules it owns.
+    $window = fluxfiles_update_window($lm);
+    if ($window === 'closed') {
         http_response_code(402);
         exit('update window expired — renew to pull new builds');
     }
+    if ($window === 'pinned') {
+        $releasedBy = $lm->expiresAt();
+    }
     // Revocation is intentionally checked only here, never at runtime: installed
-    // self-hosted modules remain usable offline, but a refunded/revoked key cannot
-    // fetch another build. The licence server authenticates this private endpoint
+    // self-hosted modules remain usable offline, but a refunded/revoked key loses
+    // updates and support, i.e. it cannot fetch another build (pinned or not). The licence server authenticates this private endpoint
     // with a distinct machine credential, not the broad admin token.
     if ($LICENSE_STATUS_URL === '' || $LICENSE_STATUS_TOKEN === '' || $lm->id() === null) {
         http_response_code(503);
@@ -238,7 +274,13 @@ if (!in_array($module, $FREE_MODULES, true)) {
 $coreVersion = is_string($_GET['core_version'] ?? null) ? CoreVersion::normalize($_GET['core_version']) : null;
 // `install=1` (bundles only): a first install has no core to report, so offer the newest.
 $latest = isset($BUNDLES[$module]) && ($_GET['install'] ?? '') === '1';
-$entry = fluxfiles_pick_release($CATALOGUE[$module], $coreVersion, $latest);
+$entry = fluxfiles_pick_release($CATALOGUE[$module], $coreVersion, $latest, $releasedBy);
+if ($entry === null && $releasedBy !== null) {
+    // Lapsed key and no dated in-term release (or none this core can host): same answer as a
+    // closed window, so the client tells the customer to renew.
+    http_response_code(402);
+    exit('update window expired — renew to pull new builds');
+}
 if ($entry === null) {
     http_response_code(409);
     exit('no release of this module is compatible with core ' . ($coreVersion ?? '(unreported, assumed 1.0.3)') . ' - update core first');
@@ -259,6 +301,13 @@ if (!empty($entry['requires_core'])) {
 // the plugin's updater can hold the update back on an older PHP.
 if (!empty($entry['requires_php'])) {
     $payload['requires_php'] = (string) $entry['requires_php'];
+}
+
+// Lapsed annual key: tell the client this is the newest in-term build, not the newest build.
+// Same 200 + manifest shape; the extra signed fields are ignored by older clients.
+if ($releasedBy !== null) {
+    $payload['pinned'] = true;
+    $payload['window_ends'] = $releasedBy;
 }
 
 $b64url = static fn (string $s): string => rtrim(strtr(base64_encode($s), '+/', '-_'), '=');

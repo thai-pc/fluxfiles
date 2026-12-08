@@ -63,9 +63,10 @@ token = create_token(user_id="user-42", role="editor")
 token = create_token(user_id="tenant-9", edition="enterprise")
 ```
 
-> The `enterprise` edition turns on `allow_virus_scan` and `allow_dlp_scan`, which are
-> **fail-closed**: on a server without the module, licence or scanning engine, uploads
-> for that token are refused rather than stored unscanned.
+> No edition turns on `allow_virus_scan` or `allow_dlp_scan` (not even `enterprise`):
+> they are **fail-closed**, so on a server without the module, licence or scanning
+> engine, uploads for that token are refused rather than stored unscanned. Pass them
+> explicitly (`allow_virus_scan=True`, `allow_dlp_scan=True`) where the engine is set up.
 
 ### Enable Import from URL
 

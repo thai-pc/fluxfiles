@@ -263,9 +263,12 @@ The duplicate finder (`GET /api/fm/duplicates`, free) has no claim of its own �
 
 > The `edition` preset (`pro`/`agency`/`studio`/`enterprise`) defaults some of these on;
 > an explicit claim always wins. The **license** still gates the actual code — and for
-> the two **fail-closed** claims (`allow_virus_scan`, `allow_dlp_scan`, both in the
-> `enterprise` preset) a missing module or engine means writes are *refused*, not
-> silently unscanned.
+> the two **fail-closed** claims (`allow_virus_scan`, `allow_dlp_scan`) a missing module
+> or engine means writes are *refused*, not silently unscanned. For that reason **no
+> edition preset turns them on** (not even `enterprise`): enable them explicitly with
+> their own option or the `claims` map, only where the engine is configured. (Earlier
+> releases had the `enterprise` preset include both, so every upload was refused without
+> ClamAV/Presidio or after a licence lapse.)
 
 ### 2.14 Static SFTP disk config keys (`config/disks.php` / BYOB `byob_disks`)
 
@@ -391,6 +394,7 @@ private-local-media requirement.
 | `FLUXFILES_MODULES_PATH` | — | Absolute directory that holds paid modules as `<path>/<module>/`. `fluxfiles update <module>` installs there and the module autoloader searches it first, so it can be a persistent volume that survives a Docker image upgrade or a `composer install`. Unset: the host project's `vendor/fluxfiles/<module>` when core is a Composer dependency, else core's own `vendor/fluxfiles/<module>`. Relative paths are ignored. Must be writable by the user who runs `fluxfiles update` and readable by PHP-FPM. |
 | `FLUXFILES_LICENSE_FILE` | `<FLUXFILES_STORAGE_PATH>/license/license-refresh.json` (else `packages/core/storage/license/license-refresh.json`) | Absolute path of the server-local file where `fluxfiles license refresh` stores the newest key of your subscription (JSON; 0600, or 0640 with the storage directory's group when the CLI runs as another group than PHP-FPM; its directory is created 0750 with a deny-all `.htaccess`). Used instead of `FLUXFILES_LICENSE_KEY` only when it was derived from that exact key and is newer. Delete it to revert. Keep it outside `vendor/` on Composer installs. Never web-served (`/storage/` is denied). |
 | `FLUXFILES_LICENSE_REFRESH` | `true` | `false` stops `fluxfiles update` (and FluxFiles Pro's updater/cron, as a `wp-config.php` constant) from fetching a renewed key automatically. An explicit `fluxfiles license refresh` still runs. For air-gapped installs. |
+| `FLUXFILES_LICENSE_AUTO_REFRESH` | `false` | Opt-in in-process key refresh for **monthly** (`subscription`) keys, for installs without the `fluxfiles license refresh` cron. When on, a standalone API request that finds the effective key within 7 days of `expires` (or past it) refreshes it **after the response is sent** (`fastcgi_finish_request()` when available), at most once per 6 h per installation, behind a lock, swallowing and logging (once per 6 h) every error. Same verify-then-store rules as the CLI. It phones home to the vendor licence server (`FLUXFILES_LICENSE_SERVER_URL`) only when on and near expiry. `FLUXFILES_LICENSE_REFRESH=false` still wins. Not in the WordPress plugin (FluxFiles Pro has its own cron). |
 | `FLUXFILES_LICENSE_SERVER_URL` | `https://fluxfiles-license.thai-pc.com` | Vendor licence server used for key refresh (`POST /refresh`, key sent as a Bearer header). https only (http to loopback for tests). WordPress: `wp-config.php` constant read by FluxFiles Pro. |
 | `FLUXFILES_DEMO` | `false` | Public "try it live" mode: `/public/` mints a hardened per-visitor token (own `demo/<id>/` sandbox, images only, small caps, owner-only, dangerous claims off) injected as `window.__FM_BOOT__` — safe to embed by iframe on a marketing site. |
 | `FLUXFILES_DEMO_ALLOWED_EXT` | `jpg,jpeg,png,gif,webp,avif` | Comma list of extensions demo visitors may upload (e.g. `jpg,png,pdf,txt,md`). Sanitized to `[a-z0-9]`; active/dangerous types (`svg`, `html`, `htm`, `xml`, `js`, `php`, ...) are always dropped, and an empty result falls back to the image default. SVG is deliberately not in the default: it is a stored-XSS vector on a public stranger-upload instance. |
