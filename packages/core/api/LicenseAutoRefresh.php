@@ -23,6 +23,16 @@ namespace FluxFiles;
  *     (a non-blocking flock in {@see TempDir::lockDir()});
  *   - every error is swallowed; a failure is logged at most once per {@see INTERVAL}.
  *
+ * Only on a SAPI that can flush the response early (`fastcgi_finish_request()` under PHP-FPM,
+ * `litespeed_finish_request()` under LiteSpeed): on mod_php, `php -S` or CGI the work would
+ * run before the connection closes and delay the visitor, so nothing is scheduled there (use
+ * the `fluxfiles license refresh` cron). The shutdown function is registered from inside a
+ * shutdown function, so it runs AFTER the ones already queued, notably the metadata index
+ * batch flush that releases its locks.
+ *
+ * It stops trying once the key is more than {@see GIVE_UP} past `expires`, and after an
+ * `invalid`/`unavailable`/`rejected` answer it waits {@see BACKOFF} before the next call.
+ *
  * It phones home only when opted in AND near expiry. The WordPress build leaves this class
  * out (FluxFiles Pro has its own cron refresh; scripts/build-wordpress.sh).
  */
@@ -32,6 +42,10 @@ final class LicenseAutoRefresh
     public const WINDOW = 7 * 86400;
     /** At most one attempt per installation in this many seconds. */
     public const INTERVAL = 6 * 3600;
+    /** Stop trying this long after `expires` (7 days of grace + 14 days): the key is not coming back. */
+    public const GIVE_UP = 21 * 86400;
+    /** Wait this long after an invalid / unavailable / rejected answer. */
+    public const BACKOFF = 86400;
 
     /** Is the opt-in set (and the general kill switch FLUXFILES_LICENSE_REFRESH=false not)? */
     public static function enabled(array $env): bool
@@ -53,11 +67,13 @@ final class LicenseAutoRefresh
         }
         $lm = new LicenseManager(LicenseKeyFile::effectiveKey($env));
         $exp = $lm->expiresAt();
+        $now ??= time();
         return $lm->isVerified()
             && $lm->enforcement() === 'subscription'
             && $lm->modules() !== []
             && $exp !== null
-            && $exp - ($now ?? time()) <= self::WINDOW;
+            && $exp - $now <= self::WINDOW
+            && $now <= $exp + self::GIVE_UP;
     }
 
     /**
@@ -66,20 +82,29 @@ final class LicenseAutoRefresh
      *
      * @param (callable(string,string,array<string,string>,?string,int):array<string,mixed>)|null $http test seam
      * @param (callable(callable():void):mixed)|null $register test seam, default register_shutdown_function
+     * @param bool|null $canFlush test seam: can this SAPI send the response before shutdown work? Default: detect
      */
-    public static function schedule(array $env, ?callable $http = null, ?int $now = null, ?callable $register = null): bool
+    public static function schedule(array $env, ?callable $http = null, ?int $now = null, ?callable $register = null, ?bool $canFlush = null): bool
     {
         try {
-            if (!self::enabled($env) || !self::needed($env, $now)) {
+            $canFlush ??= function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request');
+            if (!$canFlush || !self::enabled($env) || !self::needed($env, $now)) {
                 return false;
             }
-            ($register ?? 'register_shutdown_function')(static function () use ($env, $http): void {
-                // Flush first: the visitor must not wait for the licence server.
-                if (function_exists('fastcgi_finish_request')) {
-                    @fastcgi_finish_request();
-                }
-                ignore_user_abort(true);
-                self::attempt($env, $http);
+            $register ??= 'register_shutdown_function';
+            // Registered late: this outer callback runs in its turn, and only then queues the real
+            // work, which therefore runs after every shutdown function registered during the request.
+            $register(static function () use ($env, $http, $register): void {
+                $register(static function () use ($env, $http): void {
+                    // Flush first: the visitor must not wait for the licence server.
+                    if (function_exists('fastcgi_finish_request')) {
+                        @fastcgi_finish_request();
+                    } elseif (function_exists('litespeed_finish_request')) {
+                        @litespeed_finish_request();
+                    }
+                    ignore_user_abort(true);
+                    self::attempt($env, $http);
+                });
             });
             return true;
         } catch (\Throwable) {
@@ -108,6 +133,12 @@ final class LicenseAutoRefresh
             // One installation = one key file. The marker restarts its window on a failure too,
             // so a dead licence server is asked at most every INTERVAL, not on every request.
             $id = hash('sha256', LicenseKeyFile::path($env) . '|' . LicenseKeyFile::anchor((string) ($env['FLUXFILES_LICENSE_KEY'] ?? '')));
+            // After an invalid/unavailable/rejected answer the next call waits BACKOFF (held under the lock).
+            $backoff = $dir . '/auto-' . substr($id, 0, 16) . '.next';
+            $next = is_file($backoff) ? (int) @file_get_contents($backoff) : 0;
+            if ($next > time()) {
+                return 'skipped';
+            }
             if (!WarnThrottle::due('license-auto-refresh:' . $id, self::INTERVAL)) {
                 return 'skipped';
             }
@@ -119,6 +150,11 @@ final class LicenseAutoRefresh
             }
             @set_time_limit(20);
             $res = LicenseKeyFile::refresh($env, $http, true);
+            if (in_array($res['outcome'], ['invalid', 'unavailable', 'rejected'], true)) {
+                @file_put_contents($backoff, (string) (time() + self::BACKOFF), LOCK_EX);
+            } elseif ($next !== 0) {
+                @unlink($backoff);
+            }
             if (!in_array($res['outcome'], ['refreshed', 'current', 'nothing'], true)
                 && WarnThrottle::due('license-auto-refresh-warn:' . $id, self::INTERVAL)) {
                 // The message never contains the key (LicenseKeyFile::refresh guarantees it).

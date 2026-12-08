@@ -45,6 +45,12 @@ $mint = static function (array $modules, array $over = []) use ($b64, $kp): stri
 file_put_contents("$tmp/update-router.php", <<<'PHP'
 <?php
 $m = basename(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
+$auth = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+// Probe keys the CLI cannot verify locally: the server answers for them.
+if ($auth === 'Bearer aaa.bbb.ccc') { http_response_code(402); echo 'license does not entitle this module'; return; }   // invalid key: refuses everything
+if ($auth === 'Bearer ggg.hhh.iii') { if ($m === 'ai') { http_response_code(402); echo 'license does not entitle this module'; return; } http_response_code(404); echo 'unknown module'; return; }
+if ($m === 'virus') { http_response_code(404); echo 'Not Found'; return; }   // a 404 that is NOT the update server's own
+if ($m === 'ai') { http_response_code(402); echo 'license does not entitle this module'; return; }
 if ($m === 'share') { http_response_code(402); echo "license does not\nentitle this module\x07"; return; }
 if ($m === 'ocr') { http_response_code(503); return; }
 http_response_code(404); echo 'unknown module';
@@ -145,6 +151,44 @@ test('update --all: an installed module the licence does not entitle is skipped 
     }
 });
 
+test('update --all: a 404 that is not the update server\'s own "unknown module" is a failure', function () use ($cli, $mint) {
+    [$code, $out, $err] = $cli(['update', '--all'], ['FLUXFILES_LICENSE_KEY' => $mint(['virus'])]);
+    assertEqual(1, $code);
+    assertTrue(str_contains($err, 'virus: update check failed (HTTP 404): Not Found'), $err);
+    assertTrue(str_contains($out, '1 failed (virus)'), $out);
+});
+
+test('update --all with a key that does not verify locally asks the server about every module', function () use ($cli) {
+    // ggg: the server entitles all but "ai" (skipped) and has no release of anything: nothing failed
+    [$code, $out, $err] = $cli(['update', '--all'], ['FLUXFILES_LICENSE_KEY' => 'ggg.hhh.iii']);
+    assertEqual(0, $code, $out . $err);
+    assertTrue(str_contains($err, 'does not verify locally'), $err);
+    assertTrue(str_contains($out, '== legal-hold ==') && str_contains($out, 'ai: the update server does not entitle this module'), $out);
+    // a real failure among them still fails the run
+    [$code2, $out2] = $cli(['update', '--all'], ['FLUXFILES_LICENSE_KEY' => 'ddd.eee.fff']);
+    assertEqual(1, $code2);
+    assertTrue(str_contains($out2, 'share') && str_contains($out2, 'failed'), $out2);
+});
+
+test('update --all: a server that refuses EVERY module for an unverifiable key is a failure (invalid licence), not a skip', function () use ($cli) {
+    [$code, $out, $err] = $cli(['update', '--all'], ['FLUXFILES_LICENSE_KEY' => 'aaa.bbb.ccc']);
+    assertEqual(1, $code, $out . $err);
+    assertTrue(str_contains($err, 'entitles none of the modules for this key'), $err);
+});
+
+test('update --all with no key at all exits 1 with a clear message', function () use ($cli) {
+    [$code, , $err] = $cli(['update', '--all'], []);
+    assertEqual(1, $code);
+    assertTrue(str_contains($err, 'No FLUXFILES_LICENSE_KEY set'), $err);
+});
+
+test('a relative / root / UNC FLUXFILES_MODULES_PATH is reported on stderr and not used', function () use ($cli, $mint) {
+    foreach (['modules', '/', '//host/share'] as $bad) {
+        [, , $err] = $cli(['update', '--all'], ['FLUXFILES_LICENSE_KEY' => $mint([]), 'FLUXFILES_MODULES_PATH' => $bad]);
+        assertTrue(str_contains($err, 'FLUXFILES_MODULES_PATH is ignored'), $bad . ': ' . $err);
+    }
+});
+
 test('update --all with nothing entitled or installed says so and exits 0', function () use ($cli, $mint) {
     [$code, $out] = $cli(['update', '--all'], ['FLUXFILES_LICENSE_KEY' => $mint([])]);
     assertEqual(0, $code);
@@ -191,8 +235,9 @@ test('status with no key / a key that does not verify warns on stderr', function
     [$c1, $o1, $e1] = $cli(['license', 'status'], []);
     assertEqual(0, $c1);
     assertTrue(str_contains($o1, 'Edition          free') && str_contains($e1, 'No FLUXFILES_LICENSE_KEY'), $o1 . $e1);
-    [, , $e2] = $cli(['license', 'status'], ['FLUXFILES_LICENSE_KEY' => 'aaa.bbb.ccc']);
+    [$c2, , $e2] = $cli(['license', 'status'], ['FLUXFILES_LICENSE_KEY' => 'aaa.bbb.ccc']);
     assertTrue(str_contains($e2, 'did not verify'), $e2);
+    assertEqual(1, $c2, 'a key that does not verify exits 1');
 });
 
 test('license with a bad subcommand prints both usages', function () use ($cli) {

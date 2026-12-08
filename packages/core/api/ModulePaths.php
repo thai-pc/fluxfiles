@@ -28,6 +28,41 @@ final class ModulePaths
         return $base === null ? null : rtrim($base, '/\\');
     }
 
+    /**
+     * Why a set FLUXFILES_MODULES_PATH is not used (or will not work yet), else null. Shown by
+     * the CLI and `fluxfiles about`, so a typo does not silently put modules somewhere else.
+     *
+     * @param array<string,mixed>|null $env
+     */
+    public static function envProblem(?array $env = null): ?string
+    {
+        $raw = trim((string) (($env ?? $_ENV)['FLUXFILES_MODULES_PATH'] ?? ''));
+        if ($raw === '') {
+            return null;
+        }
+        if (defined('ABSPATH')) {
+            return 'FLUXFILES_MODULES_PATH is ignored inside WordPress (the plugin has its own module folders).';
+        }
+        if (ModuleAutoloader::normalizeEnv($raw) === null) {
+            return 'FLUXFILES_MODULES_PATH is ignored: it must be an absolute local directory (not relative, a UNC path or a filesystem root).';
+        }
+        if (!is_dir($raw)) {
+            return 'FLUXFILES_MODULES_PATH points at a directory that does not exist yet; create it (writable by the user running `fluxfiles update`, readable by PHP-FPM).';
+        }
+        return null;
+    }
+
+    /** Is `<module>` present as a directory under any base an install can land in? @param array<string,mixed>|null $env */
+    public static function isInstalled(string $module, string $coreRoot, ?array $env = null): bool
+    {
+        foreach (self::bases($coreRoot, $env) as $base) {
+            if (is_dir($base . '/' . $module)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** `<host vendor>/fluxfiles` when core is a Composer dependency, else null. */
     public static function hostBase(string $coreRoot): ?string
     {

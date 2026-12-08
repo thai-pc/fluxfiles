@@ -134,9 +134,12 @@ if ($command === 'license' && ($argv[2] ?? '') === 'status') {
     if ($src === 'unreadable') {
         $out['warnings'][] = 'The refreshed key file is unreadable or invalid; the env key is in use.';
     }
+    // Non-zero when the licence cannot be trusted as shown: a key is set but does not verify, or
+    // ext-sodium is missing (every key then reads as free). No key at all is a valid free install.
+    $statusExit = (!$sodium || ($hasKey && !$lm->isVerified())) ? 1 : 0;
     if ($json) {
         fwrite(STDOUT, json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
-        exit(0);
+        exit($statusExit);
     }
     $srcLabel = ['env' => 'env (FLUXFILES_LICENSE_KEY)', 'refreshed' => 'refreshed key file', 'unreadable' => 'env (refreshed file unreadable)', 'none' => 'none'][$src] ?? $src;
     $status = (string) $out['status'];
@@ -160,7 +163,7 @@ if ($command === 'license' && ($argv[2] ?? '') === 'status') {
     foreach ($out['warnings'] as $w2) {
         fwrite(STDERR, 'WARNING: ' . $w2 . "\n");
     }
-    exit(0);
+    exit($statusExit);
 }
 
 if ($command === 'license') {
@@ -249,9 +252,11 @@ function fluxfiles_dir_creatable(string $dir): bool
 /**
  * Install/update one module. Prints its own progress.
  *
- * @return int 0 ok (installed, current, or --check done) · 1 failed · 2 skipped (the server has no release of it; only when $skipNoRelease)
+ * @param bool $skipNoRelease   --all: the update server's own "unknown module" 404 means no release yet, not a failure
+ * @param bool $skipNotEntitled --all with a key the CLI cannot verify: the server's "does not entitle this module" 402 is a skip
+ * @return int 0 ok (installed, current, or --check done) · 1 failed · 2 skipped (no release) · 3 skipped (the server says the key does not entitle it)
  */
-function fluxfiles_update_module(string $module, string $license, string $updateBase, bool $checkOnly, bool $force, bool $skipNoRelease): int
+function fluxfiles_update_module(string $module, string $license, string $updateBase, bool $checkOnly, bool $force, bool $skipNoRelease, bool $skipNotEntitled = false): int
 {
     $dest = \FluxFiles\ModulePaths::installDir($module, dirname(__DIR__), $_ENV);
 
@@ -290,9 +295,15 @@ function fluxfiles_update_module(string $module, string $license, string $update
         fwrite(STDERR, ($msg !== '' ? $msg : "No release of {$module} is compatible with this core - update core first.") . "\n");
         return 1;
     }
-    if ($status === 404 && $skipNoRelease) {
+    // Only the update server's own "unknown module" answer means "no release yet"; any other
+    // 404 (a wrong FLUXFILES_UPDATE_URL, a proxy's error page) is a real failure.
+    if ($status === 404 && $skipNoRelease && is_string($body) && trim($body) === 'unknown module') {
         fwrite(STDOUT, "{$module}: no release available - skipped.\n");
         return 2;
+    }
+    if ($status === 402 && $skipNotEntitled && is_string($body) && str_contains($body, 'does not entitle this module')) {
+        fwrite(STDOUT, "{$module}: the update server does not entitle this module for your key - skipped.\n");
+        return 3;
     }
     if ($body === false || $status !== 200) {
         // Show the server's own reason when it gave one (e.g. "license does not entitle this module").
@@ -310,7 +321,13 @@ function fluxfiles_update_module(string $module, string $license, string $update
         return 1;
     }
     $version = (string) ($manifest['version'] ?? '');
-    fwrite(STDOUT, "Latest {$module}: {$version}" . ($installed ? '' : ' (not currently installed)') . "\n");
+    if (($manifest['pinned'] ?? false) === true) {
+        // A lapsed annual key: the newest build released inside its update window, not the newest build.
+        $ends = is_numeric($manifest['window_ends'] ?? null) ? gmdate('Y-m-d', (int) $manifest['window_ends']) : 'unknown';
+        fwrite(STDOUT, "Newest build inside your update window (ended {$ends}) for {$module}: {$version}" . ($installed ? '' : ' (not currently installed)') . "\n");
+    } else {
+        fwrite(STDOUT, "Latest {$module}: {$version}" . ($installed ? '' : ' (not currently installed)') . "\n");
+    }
     if ($installed && !\FluxFiles\UpdateClient::isNewer($version, $current)) {
         fwrite(STDOUT, "Already current ({$current}).\n");
         return 0;
@@ -382,7 +399,16 @@ function fluxfiles_update_module(string $module, string $license, string $update
     }
     // No `composer dump-autoload` needed: ModuleAutoloader finds the module by path.
     fwrite(STDOUT, "Installed {$module} {$version} → {$dest}\n");
+    $GLOBALS['fluxfiles_installed_any'] = true;
     return 0;
+}
+
+/** After an install/update: opcache with validate_timestamps=0 (the Docker image) keeps serving the old build. */
+function fluxfiles_reload_hint(): void
+{
+    if (($GLOBALS['fluxfiles_installed_any'] ?? false) === true) {
+        fwrite(STDOUT, "Reload PHP-FPM or restart the container so the new build is loaded (the Docker image sets opcache.validate_timestamps=0, so an UPDATED module is not picked up until then; a first install needs no reload).\n");
+    }
 }
 
 if ($command === 'update') {
@@ -410,9 +436,12 @@ if ($command === 'update') {
     \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::cliDirs(__DIR__));
     $updateBase = rtrim((string) ($_ENV['FLUXFILES_UPDATE_URL'] ?? 'https://fluxfiles-updates.thai-pc.com'), '/');
     $license = (string) ($_ENV['FLUXFILES_LICENSE_KEY'] ?? '');
-    if ($license === '') {
-        fwrite(STDERR, "No FLUXFILES_LICENSE_KEY set — updates require a license.\n");
+    if (trim($license) === '') {
+        fwrite(STDERR, "No FLUXFILES_LICENSE_KEY set — updates require a license. Put it in .env or the environment.\n");
         exit(1);
+    }
+    if (($problem = \FluxFiles\ModulePaths::envProblem($_ENV)) !== null) {
+        fwrite(STDERR, 'WARNING: ' . $problem . "\n");
     }
 
     // A renewed perpetual licence only opens the update window with its NEWEST key, so
@@ -437,40 +466,58 @@ if ($command === 'update') {
     $license = trim(\FluxFiles\LicenseKeyFile::effectiveKey($_ENV));
 
     if (!$all) {
-        exit(fluxfiles_update_module($module, $license, $updateBase, $checkOnly, $force, false));
+        $r = fluxfiles_update_module($module, $license, $updateBase, $checkOnly, $force, false);
+        fluxfiles_reload_hint();
+        exit($r === 0 ? 0 : 1);
     }
 
-    if (!\FluxFiles\LicenseManager::sodiumAvailable()) {
-        fwrite(STDERR, "WARNING: ext-sodium is not loaded, so the licence cannot be read locally; only already-installed modules are updated.\n");
-    }
-    // Entitled by the licence (offline read) plus whatever is installed, in registry order.
     $lm = \FluxFiles\LicenseManager::fromEnv($_ENV);
     $entitled = $lm->modules();
-    $targets = array_values(array_filter(
-        \FluxFiles\ModuleRegistry::ids(),
-        static fn (string $id): bool => in_array($id, $entitled, true) || \FluxFiles\ModuleRegistry::installed($id)
-    ));
+    $coreRoot = dirname(__DIR__);
+    $verified = $lm->isVerified();
+    if ($verified) {
+        // Entitled by the licence (offline read) plus whatever is installed (a directory under an
+        // install base: never class_exists, an incompatible module would fatal before it is updated).
+        $targets = array_values(array_filter(
+            \FluxFiles\ModuleRegistry::ids(),
+            static fn (string $id): bool => in_array($id, $entitled, true) || \FluxFiles\ModulePaths::isInstalled($id, $coreRoot, $_ENV)
+        ));
+    } else {
+        // A key is set but cannot be read here (garbage, or no ext-sodium in this CLI): the server
+        // verifies it itself, so ask it about every module.
+        fwrite(STDERR, "WARNING: the licence key does not verify locally"
+            . (\FluxFiles\LicenseManager::sodiumAvailable() ? ' (truncated, edited, or signed by an unknown key)' : ': ext-sodium is not loaded')
+            . "; asking the update server about every module.\n");
+        $targets = \FluxFiles\ModuleRegistry::ids();
+    }
     if ($targets === []) {
         fwrite(STDOUT, "No modules to update (the licence entitles none and none are installed).\n");
         exit(0);
     }
-    $ok = $failed = $skipped = 0;
+    $ok = $failed = $skipped = $notEntitled = 0;
     $failedIds = [];
     foreach ($targets as $id) {
-        // Installed but not in the licence (a downgrade): not ours to fail a deploy over. Only decidable
-        // locally when the key verifies; otherwise let the server answer.
-        if ($lm->isVerified() && !in_array($id, $entitled, true)) {
+        // Installed but not in the licence (a downgrade): not ours to fail a deploy over.
+        if ($verified && !in_array($id, $entitled, true)) {
             fwrite(STDERR, "{$id}: installed but not in your {$lm->edition()} licence; skipped (it keeps running only if your licence allows it).\n");
             $skipped++;
             continue;
         }
         fwrite(STDOUT, "== {$id} ==\n");
-        $r = fluxfiles_update_module($id, $license, $updateBase, $checkOnly, $force, true);
+        $r = fluxfiles_update_module($id, $license, $updateBase, $checkOnly, $force, true, !$verified);
         if ($r === 0) { $ok++; }
         elseif ($r === 2) { $skipped++; }
+        elseif ($r === 3) { $skipped++; $notEntitled++; }
         else { $failed++; $failedIds[] = $id; }
     }
+    if (!$verified && $notEntitled === count($targets)) {
+        // The server refused EVERY module: that is an invalid or expired key, not a plan without them.
+        fwrite(STDERR, "The update server entitles none of the modules for this key: it is invalid, revoked or expired. Check FLUXFILES_LICENSE_KEY (fluxfiles license status).\n");
+        $failed++;
+        $failedIds[] = '(licence)';
+    }
     fwrite(STDOUT, "\nDone: {$ok} ok, {$skipped} skipped, {$failed} failed" . ($failedIds !== [] ? ' (' . implode(', ', $failedIds) . ')' : '') . ".\n");
+    fluxfiles_reload_hint();
     exit($failed > 0 ? 1 : 0);
 }
 

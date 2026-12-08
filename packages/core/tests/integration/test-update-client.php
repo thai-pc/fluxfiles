@@ -400,6 +400,12 @@ test('pack-modules history: released is kept, backfilled from the tag, or left o
     assertEqual(null, fluxfiles_pack_parse_released('2026-01-01'));
     $src = (string) file_get_contents(__DIR__ . '/../../../../scripts/pack-modules.php');
     assertTrue(str_contains($src, "\$entry['released']"), 'pack-modules writes released into the entry');
+    assertTrue(str_contains($src, '%(taggerdate:unix)') && !str_contains($src, 'creatordate'), 'annotated-tag date only: a lightweight tag has no tagger date');
+    // same build re-packed: the recorded date is kept; a different sha is a different build
+    $e = ['version' => '1.2.0', 'sha256' => 'aa', 'released' => 999];
+    assertEqual(200, fluxfiles_pack_carry_released($e, ['version' => '1.2.0', 'sha256' => 'aa', 'released' => 200])['released']);
+    assertEqual(999, fluxfiles_pack_carry_released($e, ['version' => '1.2.0', 'sha256' => 'bb', 'released' => 200])['released']);
+    assertEqual(999, fluxfiles_pack_carry_released($e, null)['released']);
 });
 
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";

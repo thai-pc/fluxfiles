@@ -99,6 +99,7 @@ final class AboutInfo
                 'sodium' => !class_exists(LicenseManager::class) || LicenseManager::sodiumAvailable(),
             ],
             'modules' => $modules,
+            'modules_path_problem' => ModulePaths::envProblem($env),
             'scanning' => [
                 'virus' => (bool) ($modules['virus']['enabled'] ?? false),
                 'dlp' => (bool) ($modules['dlp']['enabled'] ?? false),
@@ -142,6 +143,9 @@ final class AboutInfo
             if (!empty($src['warning'])) {
                 $add('Licence file warning', (string) $src['warning']);
             }
+        }
+        if (!empty($info['modules_path_problem'])) {
+            $add('Modules path warning', (string) $info['modules_path_problem']);
         }
         foreach ($info['modules'] as $id => $m) {
             if (!$m['installed']) {

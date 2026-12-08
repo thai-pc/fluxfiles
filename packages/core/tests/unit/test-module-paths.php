@@ -122,5 +122,32 @@ test('env base is searched before the stock bases (precedence matches the instal
     }
 });
 
+echo "\n{$cyan}══ Unusable values, installed detection, WordPress ══{$reset}\n\n";
+
+test('a filesystem root, a UNC path and a relative path are refused; the reason is reported', function () use ($root) {
+    foreach (['/', '//', '///', '//srv/share', '\\\\srv\\share', 'C:\\', 'C:', 'rel/dir'] as $bad) {
+        assertEqual(null, ModuleAutoloader::envBase(['FLUXFILES_MODULES_PATH' => $bad]), $bad);
+        assertTrue(str_contains((string) ModulePaths::envProblem(['FLUXFILES_MODULES_PATH' => $bad]), 'is ignored'), $bad);
+    }
+    assertEqual(null, ModulePaths::envProblem([]), 'unset is not a problem');
+    assertTrue(str_contains((string) ModulePaths::envProblem(['FLUXFILES_MODULES_PATH' => $root . '/nope']), 'does not exist'));
+    assertEqual(null, ModulePaths::envProblem(['FLUXFILES_MODULES_PATH' => $root]));
+});
+
+test('isInstalled looks for the directory under every install base (no class loading)', function () use ($cloneCore, $root) {
+    assertTrue(!ModulePaths::isInstalled('ffmpfour', $cloneCore, []));
+    mkdir($cloneCore . '/vendor/fluxfiles/ffmpfour', 0777, true);
+    assertTrue(ModulePaths::isInstalled('ffmpfour', $cloneCore, []));
+    mkdir($root . '/vol2/ffmpfive', 0777, true);
+    assertTrue(ModulePaths::isInstalled('ffmpfive', $cloneCore, ['FLUXFILES_MODULES_PATH' => $root . '/vol2']));
+    assertTrue(!ModulePaths::isInstalled('ffmpfive', $cloneCore, []));
+});
+
+test('inside WordPress (ABSPATH) FLUXFILES_MODULES_PATH is not honoured', function () use ($root) {
+    define('ABSPATH', $root . '/');   // last test: a constant cannot be undefined
+    assertEqual(null, ModuleAutoloader::envBase(['FLUXFILES_MODULES_PATH' => $root]));
+    assertTrue(str_contains((string) ModulePaths::envProblem(['FLUXFILES_MODULES_PATH' => $root]), 'WordPress'));
+});
+
 echo "\n" . ($failed === 0 ? $green : $red) . "{$passed} passed, {$failed} failed{$reset}\n";
 exit($failed === 0 ? 0 : 1);

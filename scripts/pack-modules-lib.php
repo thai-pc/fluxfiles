@@ -84,12 +84,33 @@ function fluxfiles_pack_history(array $entry, ?array $prior, callable $backfill,
 }
 
 /**
- * Unix time a tag was cut, from `git for-each-ref --format=%(creatordate:unix)`
- * (tagger date of an annotated tag, commit date of a lightweight one), or null when the
- * output is not a positive integer.
+ * Unix time an ANNOTATED tag was cut, from `git for-each-ref --format=%(taggerdate:unix)`,
+ * or null when the output is not a positive integer. A lightweight tag has no tagger date
+ * (git prints nothing), so it stays undated and is never served to a lapsed key: its commit
+ * date can predate the real release, which would let an old window reach a newer build.
  */
 function fluxfiles_pack_parse_released(string $gitOutput): ?int
 {
     $t = trim($gitOutput);
     return ctype_digit($t) && (int) $t > 0 ? (int) $t : null;
+}
+
+/**
+ * A re-pack of the same build (same version + sha256) keeps the `released` the catalogue
+ * already recorded, instead of whatever the tag says now (a tag moved or re-created later
+ * must not change when an existing build counts as released).
+ *
+ * @param array<string,mixed>      $entry the entry just built
+ * @param array<string,mixed>|null $prior the entry in the existing catalogue
+ * @return array<string,mixed>
+ */
+function fluxfiles_pack_carry_released(array $entry, ?array $prior): array
+{
+    if (is_array($prior)
+        && ($prior['version'] ?? null) === ($entry['version'] ?? false)
+        && ($prior['sha256'] ?? null) === ($entry['sha256'] ?? false)
+        && is_int($prior['released'] ?? null) && $prior['released'] > 0) {
+        $entry['released'] = $prior['released'];
+    }
+    return $entry;
 }

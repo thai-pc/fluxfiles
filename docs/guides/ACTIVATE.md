@@ -91,8 +91,11 @@ docker exec fluxfiles php /app/packages/core/bin/fluxfiles license status
 
 PHP-FPM runs as `www-data`: the files `docker exec` creates (as root) are readable by it,
 so nothing more is needed. If you run the exec as another user, it must be able to write
-to the volume. Restart the container (or PHP-FPM) once after the first install. Because
-the modules sit on the volume, a new image only needs the same `-v` and `-e` flags.
+to the volume. The image sets `opcache.validate_timestamps=0`, so PHP never re-reads a file
+it has already compiled: **reload PHP-FPM or restart the container after EVERY
+`fluxfiles update`** (the CLI prints this reminder). A first install of a module needs no
+reload, an update of one that is already running does. Because the modules sit on the
+volume, a new image only needs the same `-v` and `-e` flags.
 
 ### Laravel
 

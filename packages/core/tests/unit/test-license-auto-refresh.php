@@ -103,9 +103,36 @@ test('schedule registers a shutdown callback only when opted in AND needed; neve
     assertEqual(false, LicenseAutoRefresh::schedule(['FLUXFILES_LICENSE_KEY' => $near], null, null, $register), 'opt-in missing');
     assertEqual(false, LicenseAutoRefresh::schedule($envFor($i, $mint(['expires' => time() + 30 * 86400])), null, null, $register), 'not near expiry');
     assertEqual([], $reg);
-    assertEqual(true, LicenseAutoRefresh::schedule($envFor($i, $near), null, null, $register));
+    assertEqual(false, LicenseAutoRefresh::schedule($envFor($i, $near), null, null, $register, false), 'SAPI cannot flush the response early (mod_php, php -S, CGI)');
+    assertEqual([], $reg);
+    assertEqual(true, LicenseAutoRefresh::schedule($envFor($i, $near), null, null, $register, true));
     assertEqual(1, count($reg), 'exactly one callback, nothing ran yet');
     assertTrue(!is_file($i['file']), 'registering does no work on the request path');
+    // the real work is queued only when the outer callback runs, i.e. after everything registered before it
+    $reg[0]();
+    assertEqual(2, count($reg), 'the attempt is registered from inside the shutdown phase');
+});
+
+test('needed: gives up once the key is 21 days past expiry', function () use ($fresh, $envFor, $mint) {
+    $i = $fresh();
+    $k = $mint(['expires' => 1000000]);
+    assertTrue(LicenseAutoRefresh::needed($envFor($i, $k), 1000000 + 20 * 86400), 'still inside grace + 14 days');
+    assertTrue(!LicenseAutoRefresh::needed($envFor($i, $k), 1000000 + 22 * 86400), 'given up');
+});
+
+test('after an invalid / unavailable / rejected answer the next attempt waits 24 hours', function () use ($fresh, $envFor, $mint, $stub) {
+    $i = $fresh();
+    $env = $envFor($i, $mint());
+    $http = $stub(['status' => 401, 'headers' => [], 'body' => ''], $calls);
+    assertEqual('invalid', LicenseAutoRefresh::attempt($env, $http));
+    // the 6 h window is gone in this simulated future (marker removed), but the 24 h back-off holds
+    foreach (glob($i['dir'] . '/tmp/fluxfiles-warn-*') ?: [] as $f) { touch($f, time() - 2 * 86400); }
+    assertEqual('skipped', LicenseAutoRefresh::attempt($env, $http), 'backed off');
+    assertEqual(1, count($calls));
+    // a day later it asks again
+    foreach (glob($i['dir'] . '/locks/*/auto-*.next') ?: [] as $f) { file_put_contents($f, (string) (time() - 5)); }
+    assertEqual('invalid', LicenseAutoRefresh::attempt($env, $http), 'asks again after the back-off');
+    assertEqual(2, count($calls));
 });
 
 echo "\n{$cyan}══ LicenseAutoRefresh: attempt ══{$reset}\n\n";
