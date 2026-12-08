@@ -38,6 +38,9 @@ if (!class_exists(\FluxFiles\ModuleAutoloader::class, false)) {
 // Only the layouts a real install produces (see ModuleAutoloader). Registering again, from
 // here or from a host that adds its own bases, never installs a second autoloader.
 \FluxFiles\ModuleAutoloader::register([
-    __DIR__ . '/vendor/fluxfiles/',    // standalone / monorepo / WP plugin bundle
     __DIR__ . '/../../fluxfiles/',     // installed as a dependency → host vendor/
+    __DIR__ . '/vendor/fluxfiles/',    // standalone / git clone / Docker image / WP plugin bundle
 ]);
+// FLUXFILES_MODULES_PATH (an operator-chosen dir, e.g. a Docker volume) is searched first by
+// ModuleAutoloader itself, read lazily because .env loads after this file. Same precedence
+// as ModulePaths, which decides where `fluxfiles update` installs.
