@@ -91,7 +91,13 @@ final class AboutInfo
             'php' => ['version' => PHP_VERSION],
             'storage_backend' => $backend,
             'disks' => $diskList,
-            'license' => ['edition' => (string) ($info['edition'] ?? 'free'), 'status' => $license->status(), 'key_source' => $keySource],
+            'license' => [
+                'edition' => (string) ($info['edition'] ?? 'free'),
+                'status' => $license->status(),
+                'key_source' => $keySource,
+                // false = licence keys cannot be verified here (every key reads as free); the WordPress.org build has no verifier
+                'sodium' => !class_exists(LicenseManager::class) || LicenseManager::sodiumAvailable(),
+            ],
             'modules' => $modules,
             'scanning' => [
                 'virus' => (bool) ($modules['virus']['enabled'] ?? false),
@@ -125,6 +131,9 @@ final class AboutInfo
         $disks = array_map(static fn ($d) => $d['name'] . ' (' . $d['driver'] . ')', $info['disks']);
         $add('Disks', $disks === [] ? 'none' : implode(', ', $disks), true);
         $add('Licence', $info['license']['edition'] . ' / ' . $info['license']['status'], true);
+        if (($info['license']['sodium'] ?? true) === false) {
+            $add('Licence warning', 'ext-sodium is not loaded: licence keys cannot be verified, so paid modules stay off');
+        }
         $src = $info['license']['key_source'] ?? null;
         if (is_array($src)) {
             $add('Licence source', $src['source'] === 'refreshed'

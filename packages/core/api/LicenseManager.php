@@ -104,7 +104,15 @@ class LicenseManager implements LicenseCheckInterface
      */
     private static function verify(#[\SensitiveParameter] ?string $key, array $publicKeys): ?array
     {
-        if (!is_string($key) || $key === '' || !function_exists('sodium_crypto_sign_verify_detached')) {
+        if (!is_string($key) || $key === '') {
+            return null;
+        }
+        if (!self::sodiumAvailable()) {
+            // A key is configured but cannot be checked: the install silently runs as free,
+            // which looks exactly like "the licence is broken". Say why, at most hourly.
+            if (WarnThrottle::due('license-sodium-missing', 3600)) {
+                Log::warn('FluxFiles: ext-sodium is not loaded, so FLUXFILES_LICENSE_KEY cannot be verified and paid modules stay off. Enable the sodium extension (php -m | grep sodium).');
+            }
             return null;
         }
         $parts = explode('.', trim($key));
@@ -144,6 +152,12 @@ class LicenseManager implements LicenseCheckInterface
             return null;
         }
         return $payload;
+    }
+
+    /** Can licence signatures be verified here? Without ext-sodium every key reads as free. */
+    public static function sodiumAvailable(): bool
+    {
+        return function_exists('sodium_crypto_sign_verify_detached');
     }
 
     // ── Public API ──────────────────────────────────────────────────────────

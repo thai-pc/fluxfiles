@@ -82,6 +82,7 @@ php packages/core/tests/e2e/test-write-policy-http.php        # quota/owner poli
 php packages/core/tests/e2e/test-cli-ai-doctor-http.php       # CLI `ai:test` / `doctor` vs a fake provider — ephemeral port
 php packages/core/tests/e2e/test-disks-config-http.php        # broken FLUXFILES_DISKS_CONFIG answers a generic 500 — ephemeral port
 php packages/core/tests/e2e/test-html-etag-http.php           # /public/index.html ETag — ephemeral port
+php packages/core/tests/e2e/test-cli-modules-http.php        # CLI `update` (server reason, --all) + `license status` vs a fake update server — ephemeral port
 php packages/core/tests/e2e/test-license-refresh-http.php     # CLI `license refresh` / `update` vs fake servers — ephemeral ports
 ```
 

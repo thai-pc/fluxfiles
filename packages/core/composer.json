@@ -39,6 +39,7 @@
         "fluxfiles/audit-export": "<1.1.0"
     },
     "suggest": {
+        "ext-sodium": "Required to verify paid-module licence keys; without it every key reads as the free edition (bundled with PHP >= 7.2 on most builds, a separate package on some distros)",
         "ext-pdo": "Required when FLUXFILES_STORAGE_BACKEND=db (any driver)",
         "ext-pdo_sqlite": "Required when FLUXFILES_STORAGE_BACKEND=db with a sqlite: DSN",
         "ext-pdo_mysql": "Required when FLUXFILES_STORAGE_BACKEND=db with a mysql: DSN",
