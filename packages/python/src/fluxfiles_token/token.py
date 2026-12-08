@@ -81,11 +81,9 @@ EDITION_PRESETS: dict[str, dict[str, bool]] = {
         "allow_webhooks": True,
         "allow_ai_vision": True,
         "allow_ocr": True,
-        "allow_virus_scan": True,
         "allow_c2pa": True,
         "allow_backup": True,
         "allow_audit_export": True,
-        "allow_dlp_scan": True,
         "allow_legal_hold": True,
     },
 }

@@ -123,10 +123,11 @@
       "input": { "user_id": "u", "edition": "enterprise" },
       "expect_true": [
         "allow_optimize", "allow_share", "allow_intake", "allow_versioning",
-        "allow_webhooks", "allow_ai_vision", "allow_ocr", "allow_virus_scan",
+        "allow_webhooks", "allow_ai_vision", "allow_ocr",
         "allow_c2pa", "allow_backup", "allow_audit_export",
-        "allow_dlp_scan", "allow_legal_hold"
-      ]
+        "allow_legal_hold"
+      ],
+      "expect_absent": ["allow_virus_scan", "allow_dlp_scan"]
     },
     {
       "name": "studio_excludes_enterprise_only_claims",
@@ -177,10 +178,11 @@
       },
       "expect_true": [
         "allow_optimize", "allow_share", "allow_intake", "allow_versioning",
-        "allow_webhooks", "allow_ai_vision", "allow_ocr", "allow_virus_scan",
+        "allow_webhooks", "allow_ai_vision", "allow_ocr",
         "allow_c2pa", "allow_backup", "allow_audit_export",
-        "allow_dlp_scan", "allow_legal_hold"
+        "allow_legal_hold"
       ],
+      "expect_absent": ["allow_virus_scan", "allow_dlp_scan"],
       "expect_byob_disks_present": true
     },
     {

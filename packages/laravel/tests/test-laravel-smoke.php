@@ -631,9 +631,10 @@ test('allow_dlp_scan (+ its 4 tuning claims) forwards in proxy mode', function (
     assertEqual(512, $p->dlp_max_scan_kb ?? 0, 'dlp_max_scan_kb forwarded');
     assertEqual(0.8, $p->dlp_min_score ?? 0, 'dlp_min_score forwarded');
 
-    // …including via the enterprise edition preset.
+    // …but the enterprise edition preset must NOT turn it on: DLP is fail-closed.
     $ent = \FluxFiles\JwtCompat::decode($mgr->token(8, ['edition' => 'enterprise']), $secret);
-    assertEqual(true, $ent->allow_dlp_scan ?? null, 'enterprise edition preset lights up allow_dlp_scan');
+    assertEqual(null, $ent->allow_dlp_scan ?? null, 'enterprise edition preset leaves allow_dlp_scan off (fail-closed)');
+    assertEqual(null, $ent->allow_virus_scan ?? null, 'enterprise edition preset leaves allow_virus_scan off (fail-closed)');
 });
 
 test('allow_legal_hold forwards in proxy mode', function () use ($secret) {
