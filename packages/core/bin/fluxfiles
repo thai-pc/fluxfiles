@@ -220,7 +220,8 @@ if ($command === 'license') {
 //   fluxfiles update optimize [--check] [--force] [--no-refresh]
 //   fluxfiles update --all [--check] [--force] [--no-refresh]
 // --all handles every module the licence entitles (a module with no release is skipped) plus
-// every module already installed; it carries on past a failure and exits 1 if any failed.
+// every module already installed (one the licence does not entitle is skipped with a warning,
+// not a failure); it carries on past a failure and exits 1 if any failed.
 // Before asking, it refreshes the licence key (best-effort, never blocks the update; skipped by
 // --no-refresh or FLUXFILES_LICENSE_REFRESH=false) and sends the effective, newest key.
 // A release whose `requires_core` the running core doesn't satisfy is refused;
@@ -443,7 +444,8 @@ if ($command === 'update') {
         fwrite(STDERR, "WARNING: ext-sodium is not loaded, so the licence cannot be read locally; only already-installed modules are updated.\n");
     }
     // Entitled by the licence (offline read) plus whatever is installed, in registry order.
-    $entitled = \FluxFiles\LicenseManager::fromEnv($_ENV)->modules();
+    $lm = \FluxFiles\LicenseManager::fromEnv($_ENV);
+    $entitled = $lm->modules();
     $targets = array_values(array_filter(
         \FluxFiles\ModuleRegistry::ids(),
         static fn (string $id): bool => in_array($id, $entitled, true) || \FluxFiles\ModuleRegistry::installed($id)
@@ -455,6 +457,13 @@ if ($command === 'update') {
     $ok = $failed = $skipped = 0;
     $failedIds = [];
     foreach ($targets as $id) {
+        // Installed but not in the licence (a downgrade): not ours to fail a deploy over. Only decidable
+        // locally when the key verifies; otherwise let the server answer.
+        if ($lm->isVerified() && !in_array($id, $entitled, true)) {
+            fwrite(STDERR, "{$id}: installed but not in your {$lm->edition()} licence; skipped (it keeps running only if your licence allows it).\n");
+            $skipped++;
+            continue;
+        }
         fwrite(STDOUT, "== {$id} ==\n");
         $r = fluxfiles_update_module($id, $license, $updateBase, $checkOnly, $force, true);
         if ($r === 0) { $ok++; }

@@ -129,6 +129,22 @@ test('update --all: only skips (no release anywhere) exits 0', function () use (
     assertTrue(str_contains($out, '0 failed'), $out);
 });
 
+test('update --all: an installed module the licence does not entitle is skipped with a warning, not a failure', function () use ($cli, $mint, $coreDir) {
+    // Plant a module so ModuleRegistry sees it as installed; share is not in this licence.
+    $dir = $coreDir . '/vendor/fluxfiles/share/src';
+    if (is_dir($coreDir . '/vendor/fluxfiles/share') || class_exists('FluxFiles\\Share\\ShareModule')) { return; }   // never touch a real install
+    mkdir($dir, 0777, true);
+    file_put_contents($dir . '/ShareModule.php', "<?php\nnamespace FluxFiles\\Share;\nclass ShareModule {}\n");
+    try {
+        [$code, $out, $err] = $cli(['update', '--all'], ['FLUXFILES_LICENSE_KEY' => $mint(['intake'])]);
+        assertEqual(0, $code, $out . $err);
+        assertTrue(str_contains($err, 'share: installed but not in your studio licence; skipped'), $err);
+        assertTrue(str_contains($out, '0 failed'), $out);
+    } finally {
+        @unlink($dir . '/ShareModule.php'); @rmdir($dir); @rmdir(dirname($dir)); 
+    }
+});
+
 test('update --all with nothing entitled or installed says so and exits 0', function () use ($cli, $mint) {
     [$code, $out] = $cli(['update', '--all'], ['FLUXFILES_LICENSE_KEY' => $mint([])]);
     assertEqual(0, $code);
