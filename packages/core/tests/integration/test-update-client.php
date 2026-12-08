@@ -353,5 +353,54 @@ test('pack-modules reads require[fluxfiles/fluxfiles] from the tagged composer.j
     assertTrue(str_contains($src, "\$entry['requires_core']"), 'writes requires_core into the entry');
 });
 
+// ── lapsed annual key: newest in-term build ────────────────────────────────
+
+test('server: releasedBy serves only dated releases on or before the window end', function () {
+    $r = static fn (string $v, ?int $at): array => array_filter(['version' => $v, 'zip' => "share-$v.zip", 'sha256' => str_repeat('a', 64), 'requires_core' => '^1.0.3', 'released' => $at], static fn ($x) => $x !== null);
+    $e = $r('1.5.0', 3000) + ['releases' => [$r('1.4.0', 2000), $r('1.3.0', 1000), $r('1.2.0', null)]];
+    assertEqual('1.5.0', fluxfiles_pick_release($e, '1.0.4')['version'] ?? null, 'no cap -> newest');
+    assertEqual('1.4.0', fluxfiles_pick_release($e, '1.0.4', false, 2500)['version'] ?? null);
+    assertEqual('1.4.0', fluxfiles_pick_release($e, '1.0.4', false, 2000)['version'] ?? null, 'on the boundary is in term');
+    assertEqual('1.3.0', fluxfiles_pick_release($e, '1.0.4', false, 1999)['version'] ?? null);
+    assertEqual(null, fluxfiles_pick_release($e, '1.0.4', false, 999), 'only the undated one is left -> refuse');
+    assertEqual('1.5.0', fluxfiles_pick_release($e, '1.0.4', false, 99999)['version'] ?? null);
+    $undated = ['version' => '1.0.0', 'zip' => 'z', 'sha256' => 'h'];
+    assertEqual(null, fluxfiles_pick_release($undated, null, false, 99999), 'never serve an undated build to a lapsed key');
+});
+
+test('server: fluxfiles_update_window open / pinned / closed', function () {
+    $kp = sodium_crypto_sign_keypair();
+    $b64 = static fn (string $x): string => rtrim(strtr(base64_encode($x), '+/', '-_'), '=');
+    $mint = static function (array $p) use ($kp, $b64): string {
+        $h = $b64((string) json_encode(['alg' => 'Ed25519', 'kid' => 't']));
+        $q = $b64((string) json_encode($p));
+        return "$h.$q." . $b64(sodium_crypto_sign_detached("$h.$q", sodium_crypto_sign_secretkey($kp)));
+    };
+    $keys = ['t' => base64_encode(sodium_crypto_sign_publickey($kp))];
+    $now = 1_800_000_000;
+    $lm = static fn (array $p) => new \FluxFiles\LicenseManager($p === [] ? '' : $mint($p), $keys, $now);
+    assertEqual('open', fluxfiles_update_window($lm(['modules' => ['share'], 'expires' => $now + 100])));
+    assertEqual('open', fluxfiles_update_window($lm(['modules' => ['share']])), 'no expiry');
+    assertEqual('pinned', fluxfiles_update_window($lm(['modules' => ['share'], 'expires' => $now - 100])), 'annual, lapsed');
+    assertEqual('closed', fluxfiles_update_window($lm(['modules' => ['share'], 'expires' => $now - 100, 'enforcement' => 'subscription'])), 'subscription stays refused');
+    assertEqual('closed', fluxfiles_update_window($lm([])), 'unverified key');
+});
+
+test('pack-modules history: released is kept, backfilled from the tag, or left off', function () {
+    $mk = static fn (string $v, array $x = []): array => ['version' => $v, 'zip' => "m-$v.zip", 'sha256' => str_repeat('b', 64), 'requires_core' => '^1.0.3'] + $x;
+    $entry = $mk('1.3.0', ['released' => 300]);
+    $prior = $mk('1.2.0', ['released' => 200]) + ['releases' => [$mk('1.1.0'), $mk('1.0.0')]];
+    $h = fluxfiles_pack_history($entry, $prior, fn () => null, static fn (string $v): ?int => $v === '1.1.0' ? 100 : null);
+    $by = array_column($h, null, 'version');
+    assertEqual(200, $by['1.2.0']['released'] ?? null, 'kept as recorded');
+    assertEqual(100, $by['1.1.0']['released'] ?? null, 'backfilled from the tag');
+    assertTrue(!array_key_exists('released', $by['1.0.0']), 'undatable stays undated');
+    assertEqual(500, fluxfiles_pack_parse_released("500\n"));
+    assertEqual(null, fluxfiles_pack_parse_released(''));
+    assertEqual(null, fluxfiles_pack_parse_released('2026-01-01'));
+    $src = (string) file_get_contents(__DIR__ . '/../../../../scripts/pack-modules.php');
+    assertTrue(str_contains($src, "\$entry['released']"), 'pack-modules writes released into the entry');
+});
+
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
 exit($failed > 0 ? 1 : 0);

@@ -78,6 +78,7 @@ php packages/core/tests/e2e/test-tus-http.php                 # resumable tus up
 php packages/core/tests/e2e/test-sso-http.php                 # SSO bridge (OIDC exchange) — ports 8130-8135
 php packages/core/tests/e2e/test-dlp-http.php                 # DLP fail-closed gate — port 8151
 php packages/core/tests/e2e/test-ai-test-http.php            # POST /ai/test vs a fake provider (own temp storage) — ephemeral ports
+php packages/core/tests/e2e/test-update-server-pinned-http.php # docs/update-server.example.php: lapsed annual key gets the newest in-term build (CLI process per request + stub status server) — ephemeral port
 php packages/core/tests/e2e/test-write-policy-http.php        # quota/owner policy on writes (DB backend) — ephemeral port
 php packages/core/tests/e2e/test-cli-ai-doctor-http.php       # CLI `ai:test` / `doctor` vs a fake provider — ephemeral port
 php packages/core/tests/e2e/test-disks-config-http.php        # broken FLUXFILES_DISKS_CONFIG answers a generic 500 — ephemeral port

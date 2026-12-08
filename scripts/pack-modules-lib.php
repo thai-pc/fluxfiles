@@ -38,10 +38,16 @@ function fluxfiles_pack_requires_core(?string $composerJson): ?string
  *
  * @param array<string,mixed>      $entry    the entry just built
  * @param array<string,mixed>|null $prior    the entry in the existing catalogue
+ * Every kept entry also carries `released` (unix seconds the tag was cut). The update
+ * server uses it to serve a lapsed annual key the newest build released inside its window,
+ * so an entry built before the field existed is dated via $backfillReleased(version) and
+ * simply left undated when that fails (an undated release is never served to a lapsed key).
+ *
  * @param callable(string):?string $backfill returns the release's composer.json, or null
+ * @param (callable(string):?int)|null $backfillReleased returns the release tag's unix time, or null
  * @return list<array<string,mixed>> newest first, max 10
  */
-function fluxfiles_pack_history(array $entry, ?array $prior, callable $backfill): array
+function fluxfiles_pack_history(array $entry, ?array $prior, callable $backfill, ?callable $backfillReleased = null): array
 {
     $history = is_array($prior) ? array_values($prior['releases'] ?? []) : [];
     if (is_array($prior) && ($prior['version'] ?? $entry['version']) !== $entry['version']) {
@@ -64,8 +70,26 @@ function fluxfiles_pack_history(array $entry, ?array $prior, callable $backfill)
             }
         }
         $r['requires_core'] = $need;
+        if (!is_int($r['released'] ?? null) || $r['released'] <= 0) {
+            unset($r['released']);
+            $when = $backfillReleased !== null ? $backfillReleased((string) $r['version']) : null;
+            if ($when !== null && $when > 0) {
+                $r['released'] = $when;
+            }
+        }
         $seen[(string) $r['version']] = true;
         $kept[] = $r;
     }
     return array_slice($kept, 0, 10);
+}
+
+/**
+ * Unix time a tag was cut, from `git for-each-ref --format=%(creatordate:unix)`
+ * (tagger date of an annotated tag, commit date of a lightweight one), or null when the
+ * output is not a positive integer.
+ */
+function fluxfiles_pack_parse_released(string $gitOutput): ?int
+{
+    $t = trim($gitOutput);
+    return ctype_digit($t) && (int) $t > 0 ? (int) $t : null;
 }

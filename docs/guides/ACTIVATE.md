@@ -102,11 +102,12 @@ Or use the tier preset, which sets the claims an edition includes:
 $token = fluxfiles_token(['user' => 'user-42', 'edition' => 'pro']);
 ```
 
-> **Virus and DLP scanning are fail-closed.** The `enterprise` preset turns on
-> `allow_virus_scan` and `allow_dlp_scan`. With either claim on, an upload is
-> **refused** (not stored unscanned) whenever the scan can't run — module not
-> installed, licence missing, or the engine (ClamAV/VirusTotal, Presidio) unreachable.
-> Only grant them where the engine is configured.
+> **Virus and DLP scanning are fail-closed, so no edition preset turns them on.**
+> The `enterprise` preset does *not* include `allow_virus_scan` or `allow_dlp_scan`;
+> set them explicitly (own option or the `claims` map). With either claim on, an
+> upload is **refused** (not stored unscanned) whenever the scan can't run — module
+> not installed, licence missing or lapsed, or the engine (ClamAV/VirusTotal,
+> Presidio) unreachable. Only grant them where the engine is configured.
 
 WordPress mints tokens for you. The free plugin has no licence or module-engine settings;
 the FluxFiles Pro add-on provides the licence field and per-role toggles for Share and Intake
@@ -221,8 +222,22 @@ wipes (the CLI warns): set `FLUXFILES_LICENSE_FILE` to a path outside it, for ex
 `/var/www/app/storage/app/fluxfiles-license.json`. Exit codes: `0` refreshed or current, `1` usage/config,
 `2` network/server (retry), `3` not available for this licence (revoked, unknown, too old,
 or a plan change that would shorten the term: paste the key from your e-mail).
-Refresh never runs inside a web request, and `FLUXFILES_LICENSE_REFRESH=false` stops the
-automatic call in `fluxfiles update` for air-gapped servers.
+Refresh never runs inside a web request by default, and `FLUXFILES_LICENSE_REFRESH=false`
+stops the automatic call in `fluxfiles update` for air-gapped servers.
+
+**No cron? Opt in to in-process refresh.** Set `FLUXFILES_LICENSE_AUTO_REFRESH=1` (default
+off) on the standalone/Composer API and a monthly key that is within 7 days of its `expires`
+(or past it, inside the grace) refreshes itself: after a response has been sent, one
+request asks the licence server for the newest key and stores it exactly as
+`fluxfiles license refresh` would (verified offline, strictly newer, derived from your
+`FLUXFILES_LICENSE_KEY`). It tries at most once per 6 hours, never delays a response
+(`fastcgi_finish_request()` where PHP-FPM has it), swallows every error and logs a failure
+once per 6 hours. The trade-off: with this on, your server contacts the vendor licence
+server (the same `POST /refresh` the CLI makes, key in an `Authorization` header) when a
+monthly key nears expiry, and only then; annual keys never do. PHP-FPM must be able to write
+`FLUXFILES_LICENSE_FILE` (the cron path usually runs as the web user for that reason). It
+does nothing in the WordPress plugin: FluxFiles Pro refreshes from its own cron. A working
+cron is still the more predictable choice.
 
 The free WordPress plugin has no updater of its own: install a newer ZIP from the
 [releases page](https://github.com/thai-pc/fluxfiles/releases?q=wordpress-v). The FluxFiles
@@ -234,6 +249,14 @@ ends — renewal only restores new builds and support. Monthly subscriptions hav
 seven-day payment-recovery grace; after it ends paid-module endpoints are disabled until
 renewal, but FluxFiles never deletes files, module records, versions, audit data, or
 shares.
+
+An annual key whose term has ended can still re-download the newest build of a module
+**released on or before its end date** (a Composer/CI/Docker rebuild of `vendor/` does not
+lose the modules you own); builds released after it need a renewal. That download is marked
+`pinned` in the signed manifest, and an annual key never gets a later build than its window.
+A **refunded or revoked** key loses updates and support (the update server refuses it);
+what is already installed is not removed. Monthly subscription keys stop at expiry (plus the
+grace above).
 
 ---
 

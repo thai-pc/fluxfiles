@@ -246,7 +246,10 @@ stays refused (ambiguous) until you resolve it by hand.
   key, never a duplicate.
 - **Revoke** sets a DB status. Offline runtime verification cannot retroactively kill
   a key already in the wild, but the update server calls `/update-status` with its
-  separate machine credential, so a revoked/refunded key cannot pull new builds.
+  separate machine credential, so a revoked/refunded key loses updates and support (it cannot
+  pull new builds); a monthly subscription key stops at expiry. A lapsed ANNUAL key that is
+  still active is the exception for the update server: it re-serves the newest build released
+  on or before its `expires` (`pinned` manifest), never a later one.
 - **Device limits**: offline can't hard-cap installs, and the key carries no
   site/domain fields (removed 2026-09-26 — nothing read them, every plan is unlimited
   sites). The update-channel gate is the lever; add an online activation counter only

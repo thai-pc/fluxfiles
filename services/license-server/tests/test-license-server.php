@@ -949,6 +949,17 @@ test('pro download: licence goes in the Authorization header only, link comes ba
     assertEqual('Authorization: Bearer ' . $rec['license_key'], $seen[1][0]);
 });
 
+test('pro download: a pinned in-term manifest (lapsed annual key) is handed on like any other', function () use ($secretB64, $fakeManifest) {
+    // ProDownload does not gate on the update window itself: the update server decides, and for a lapsed
+    // annual key it answers 200 with the newest in-term build marked pinned. Same shape, so same link.
+    $rec = issuer($secretB64)->issue(['email'=>'a@b.co','plan'=>'pro','order_id'=>'pd-pin'])['record'];
+    $out = ProDownload::fetch($rec, 3600, fn () => [200, $fakeManifest(['version' => '1.2.0', 'pinned' => true, 'window_ends' => time() - 86400])], 'https://upd.example');
+    assertTrue($out !== null && str_contains($out['url'], '.zip'), 'link returned for a pinned build');
+    assertEqual('1.2.0', $out['version']);
+    // and a refused lapsed key (no qualifying build) stays a soft null, never an error
+    assertEqual(null, ProDownload::fetch($rec, 3600, fn () => [402, 'update window expired — renew to pull new builds'], 'https://upd.example'));
+});
+
 test('pro download: fails soft (null) on unset base, support plan, non-200, wrong module, bad/insecure url', function () use ($secretB64, $fakeManifest) {
     $iss = issuer($secretB64);
     $rec = $iss->issue(['email'=>'a@b.co','plan'=>'pro','order_id'=>'pd-f'])['record'];
