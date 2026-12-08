@@ -115,14 +115,16 @@ test('layer 1: legal-hold is mapped like every other paid module (installed only
     expectApi(fn () => ModuleRegistry::require('legal-hold', lic(['legal-hold'], $SEC, $KEYS, $NOW), claims(true)), 501, 'module_not_installed');
 });
 
-test('layer 2: installed but unlicensed → 402 license_required', function () use ($SEC, $KEYS, $NOW) {
+test('layer 2: installed but unlicensed → 402 license_required (no key) / module_not_in_plan (key lacks it)', function () use ($SEC, $KEYS, $NOW) {
     ModuleRegistry::register('demo', FakeModule::class);
     try {
         // free license (no modules)
         $e = expectApi(fn () => ModuleRegistry::require('demo', lic(null, $SEC, $KEYS, $NOW), claims(true)), 402, 'license_required');
         assertEqual('free', $e->getErrorParams()['status'] ?? null);
-        // licensed for a DIFFERENT module
-        expectApi(fn () => ModuleRegistry::require('demo', lic(['optimize'], $SEC, $KEYS, $NOW), claims(true)), 402, 'license_required');
+        // licensed for a DIFFERENT module: a valid licence whose plan lacks it is module_not_in_plan
+        $e = expectApi(fn () => ModuleRegistry::require('demo', lic(['optimize'], $SEC, $KEYS, $NOW), claims(true)), 402, 'module_not_in_plan');
+        assertEqual('demo', $e->getErrorParams()['module'] ?? null);
+        assertTrue(str_contains($e->getMessage(), "does not include the 'demo' module"), $e->getMessage());
     } finally { ModuleRegistry::reset(); }
 });
 

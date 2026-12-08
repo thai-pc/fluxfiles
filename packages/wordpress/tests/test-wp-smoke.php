@@ -2939,7 +2939,7 @@ eval('namespace FluxFiles; class WpSmokeLicense implements LicenseCheckInterface
     public ?string $key;
     public function __construct(?string $key = null) { $this->key = $key; }
     public function licensed(string $module): bool { return in_array($GLOBALS["CUR"], $GLOBALS["LIC"], true); }
-    public function status(): string { return "active"; }
+    public function status(): string { return in_array($GLOBALS["CUR"], $GLOBALS["LIC"], true) ? "active" : "free"; }
     public function info(): array { return []; }
 }');
 file_put_contents($tree . '/share.html', "<!doctype html><html><head><title>t</title></head><body>page</body></html>");
