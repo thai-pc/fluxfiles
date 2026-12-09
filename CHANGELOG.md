@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.75] — 2026-12-09
+
+> Released: `core-v1.9.5`.
+
+### Fixed
+- UI: the storage meter is refreshed after every successful write (upload, delete, trash, move, copy, extract, …), debounced so a bulk action makes one `/quota` call. Before, it loaded only at start-up and on a disk switch, so the 1.9.4 server-side refresh did not show until a reload.
+
 ## [1.0.74] — 2026-12-09
 
 > Released: `core-v1.9.4`.

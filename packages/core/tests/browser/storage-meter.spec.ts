@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mintTokenWithClaims, openManager } from './helpers';
+import { mintTokenWithClaims, openManager, uploadFile, createFolder, cardByName } from './helpers';
 
 /**
  * The sidebar storage meter must show the exact usage under 1 MB. The server rounds
@@ -32,4 +32,25 @@ test('storage meter: with a quota, shows the exact usage over the limit, not "0 
   await expect(meter).toBeVisible();
   await expect(meter).not.toContainText('0 / 20 MB');
   await expect(meter).toContainText(/21\d(\.\d)? KB \/ 20 MB/);
+});
+
+test('storage meter: refreshes after an upload and after an api() write (real server, quota set)', async ({ page }) => {
+  let quotaCalls = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/fm/quota')) quotaCalls++; });
+  await openManager(page, mintTokenWithClaims({ prefix: `meter-live-${Date.now()}`, max_storage: 20 }));
+  const meter = page.locator('.ff-storage-meter');
+  await expect(meter).toContainText('/ 20 MB');
+  const before = await meter.innerText();
+  const afterBoot = quotaCalls;
+
+  await uploadFile(page, { name: 'grow.txt', mimeType: 'text/plain', buffer: Buffer.alloc(150_000, 'x') });
+  await expect(cardByName(page, 'grow.txt')).toBeVisible({ timeout: 15_000 });
+  // The server commits the write to the meter cache; the UI asks again on its own.
+  await expect(meter).not.toHaveText(before, { timeout: 5_000 });
+  await expect(meter).toContainText(/1\d\d(\.\d)? KB \/ 20 MB/);
+  expect(quotaCalls).toBeGreaterThan(afterBoot);
+
+  const n = quotaCalls;
+  await createFolder(page, page, 'm-folder');                 // a write through api()
+  await expect.poll(() => quotaCalls, { timeout: 5_000 }).toBeGreaterThan(n);
 });
