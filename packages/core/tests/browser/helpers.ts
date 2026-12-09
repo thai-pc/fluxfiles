@@ -61,7 +61,17 @@ export function cardByName(scope: Page | FrameLocator, name: string) {
 }
 
 /** Open the standalone UI in picker-less standalone mode with a valid token. */
-export async function openManager(page: Page, token: string) {
+/**
+ * The harness has no paid modules installed, so GET /api/fm/modules/unavailable would list
+ * every paid claim a token turns on and the UI would hide those buttons. Specs that drive the
+ * Share/Intake/ops UI against mocked module routes need them visible, so this answers "all
+ * available" unless `realModuleAvailability` is set (the spec that tests the hiding itself).
+ */
+export async function openManager(page: Page, token: string, opts: { realModuleAvailability?: boolean } = {}) {
+  if (!opts.realModuleAvailability) {
+    await page.route('**/api/fm/modules/unavailable', (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { unavailable: [] }, error: null }) }));
+  }
   await page.goto(`/public/index.html?token=${token}&disk=local`);
   await expect(page.locator('.ff-app')).toBeVisible({ timeout: 15_000 });
 }

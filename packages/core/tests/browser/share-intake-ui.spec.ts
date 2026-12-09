@@ -258,3 +258,15 @@ test('list: columns render, and Revoke confirms then re-fetches', async ({ page 
   await expect.poll(() => listCalls).toBeGreaterThan(before);
   expect(revoked).toEqual([{ disk: 'local', jti: 'keep-1' }]);
 });
+
+test('claim on but the module is not installed here → the server says so and the Links button stays hidden', async ({ page }) => {
+  const seen: string[] = [];
+  page.on('response', async (r) => {
+    if (r.url().includes('/api/fm/modules/unavailable')) seen.push(JSON.stringify((await r.json()).data));
+  });
+  await openManager(page, mintTokenWithClaims({ allow_share: true, allow_intake: true }), { realModuleAvailability: true });
+  await expect.poll(() => seen.length).toBeGreaterThan(0);
+  expect(JSON.parse(seen[0]).unavailable).toEqual(['share', 'intake']);
+  await expect(page.locator(LINKS_BTN)).not.toBeVisible();
+  await expect(page.locator(LOCK)).not.toBeVisible();
+});
