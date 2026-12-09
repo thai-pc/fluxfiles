@@ -156,27 +156,48 @@ test('no limit configured: nothing is walked', function () {
     eq(0, $dm->adapter->deepLists);
 });
 
-test('/quota (getQuotaInfo) is served from the cache: first call walks, then none', function () {
+test('/quota (getQuotaInfo) is served from the cache: a write under a limit fills it, then no walks', function () {
     [$fm, $qm, $dm] = make(100, 0);
-    up($fm, 'a.txt', 1000);
+    up($fm, 'a.txt', 1000);                                      // check() walked; the write commits the meter
     $dm->adapter->deepLists = 0;
     $a = $qm->getQuotaInfo('local', '', 100);
     $b = $qm->getQuotaInfo('local', '', 100);
-    $c = $qm->getQuotaInfo('local', '', 100);
+    eq(0, $dm->adapter->deepLists, 'the meter comes from the committed write: no walk');
+    eq(true, $a['cached']);
+    eq($a['used_bytes'], $b['used_bytes']);
+    ok($a['used_bytes'] >= 1000, 'used_bytes includes the upload');
+});
+
+test('/quota with no limit: first call walks, then none', function () {
+    [$fm, $qm, $dm] = make(0, 0);
+    up($fm, 'a.txt', 1000);                                      // no limit: no walk, nothing committed
+    $dm->adapter->deepLists = 0;
+    $a = $qm->getQuotaInfo('local', '', 0);
+    $b = $qm->getQuotaInfo('local', '', 0);
     eq(1, $dm->adapter->deepLists, 'one walk fills the meter cache');
     eq(false, $a['cached']);
     eq(true, $b['cached']);
-    eq($a['used_bytes'], $c['used_bytes']);
     ok($a['used_bytes'] >= 1000, 'used_bytes');
 });
 
-test('writes never touch or consult the meter cache', function () {
+test('a successful write under a limit refreshes the meter at once; enforcement never reads it', function () {
     [$fm, $qm, $dm, $root] = make(0, 5);
     $qm->getQuotaInfo('local', '', 0);                         // cache: 0 files
-    $before = file_get_contents($root . '/_fluxfiles/quota.json');
     for ($i = 0; $i < 5; $i++) { up($fm, "f$i.txt"); }          // fills the limit
-    eq($before, file_get_contents($root . '/_fluxfiles/quota.json'), 'quota.json untouched by writes');
+    $c = json_decode(file_get_contents($root . '/_fluxfiles/quota.json'), true);
+    eq(5, $c['files'], 'the meter counts the 5 committed uploads without a walk of its own');
+    // A stale-LOW cache must still admit nothing: enforcement walks live.
+    file_put_contents($root . '/_fluxfiles/quota.json', json_encode(['bytes' => 0, 'files' => 0, 'computed_at' => time()]));
     throwsCode(fn () => up($fm, 'over.txt'), 'too_many_files'); // enforcement saw the 5 real files
+});
+
+test('a refused write never commits the meter', function () {
+    [$fm, $qm, $dm, $root] = make(0, 1);
+    up($fm, 'one.txt');
+    $before = file_get_contents($root . '/_fluxfiles/quota.json');
+    throwsCode(fn () => up($fm, 'two.txt'), 'too_many_files');
+    $qm->commitMeter();                                         // nothing pending after a refusal
+    eq($before, file_get_contents($root . '/_fluxfiles/quota.json'), 'quota.json unchanged by the refused write');
 });
 
 test('a stale-LOW meter cache admits nothing (cache says 0, disk is full)', function () {
