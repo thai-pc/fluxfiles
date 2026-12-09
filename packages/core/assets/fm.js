@@ -5697,11 +5697,9 @@ function fluxFilesApp() {
                     const maxMb = data.max_mb || 0;
                     if (maxMb > 0) {
                         this.quotaPercent = Math.min(100, Math.round((usedMb / maxMb) * 100));
-                        if (maxMb >= 1024) {
-                            this.quotaLabel = (usedMb / 1024).toFixed(1) + ' / ' + (maxMb / 1024).toFixed(0) + ' GB';
-                        } else {
-                            this.quotaLabel = Math.round(usedMb) + ' / ' + Math.round(maxMb) + ' MB';
-                        }
+                        // Exact usage (formatSize) over the limit: "214 KB / 20 MB", never a rounded "0 / 20 MB".
+                        this.quotaLabel = this.formatSize(usedBytes) + ' / '
+                            + (maxMb >= 1024 ? (maxMb / 1024).toFixed(0) + ' GB' : Math.round(maxMb) + ' MB');
                     } else {
                         this.quotaPercent = 0;
                         this.quotaLabel = this.t('quota.used', { size: this.formatSize(usedBytes) });
