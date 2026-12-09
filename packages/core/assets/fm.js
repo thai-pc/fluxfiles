@@ -5689,7 +5689,11 @@ function fluxFilesApp() {
                         this.quotaLabel = '';
                         return;
                     }
-                    const usedMb = data.used_mb || 0;
+                    // used_mb is rounded server-side, so anything under 1 MB reads as 0:
+                    // prefer the exact used_bytes when the server sends it.
+                    const usedBytes = typeof data.used_bytes === 'number'
+                        ? data.used_bytes : (data.used_mb || 0) * 1024 * 1024;
+                    const usedMb = usedBytes / (1024 * 1024);
                     const maxMb = data.max_mb || 0;
                     if (maxMb > 0) {
                         this.quotaPercent = Math.min(100, Math.round((usedMb / maxMb) * 100));
@@ -5700,7 +5704,7 @@ function fluxFilesApp() {
                         }
                     } else {
                         this.quotaPercent = 0;
-                        this.quotaLabel = this.t('quota.used', { size: this.formatSize((usedMb || 0) * 1024 * 1024) });
+                        this.quotaLabel = this.t('quota.used', { size: this.formatSize(usedBytes) });
                     }
                 }
             } catch (_) {
