@@ -4,10 +4,23 @@
   <img src="docs/assets/fluxfiles-demo.gif" alt="FluxFiles: browsing folders, uploading a photo and opening its details" width="900">
 </p>
 
-[![Packagist Version](https://img.shields.io/packagist/v/fluxfiles/fluxfiles?label=packagist&color=f28d1a)](https://packagist.org/packages/fluxfiles/fluxfiles)
-[![Tests](https://github.com/thai-pc/fluxfiles/actions/workflows/test.yml/badge.svg?branch=master)](https://github.com/thai-pc/fluxfiles/actions/workflows/test.yml)
-[![License](https://img.shields.io/github/license/thai-pc/fluxfiles)](LICENSE)
-[![Docker image](https://img.shields.io/badge/ghcr.io-fluxfiles-2496ed?logo=docker&logoColor=white)](https://github.com/thai-pc/fluxfiles/pkgs/container/fluxfiles)
+<p align="center">
+  <a href="https://packagist.org/packages/fluxfiles/fluxfiles"><img alt="Core on Packagist" src="https://img.shields.io/packagist/v/fluxfiles/fluxfiles?label=core&color=f28d1a"></a>
+  <a href="https://packagist.org/packages/fluxfiles/laravel"><img alt="Laravel adapter" src="https://img.shields.io/packagist/v/fluxfiles/laravel?label=laravel&color=ff2d20"></a>
+  <a href="https://github.com/thai-pc/fluxfiles/releases?q=wordpress"><img alt="WordPress plugin" src="https://img.shields.io/github/v/tag/thai-pc/fluxfiles?filter=wordpress-v*&label=wordpress&color=21759b"></a>
+  <a href="https://www.npmjs.com/package/fluxfiles"><img alt="JS SDK on npm" src="https://img.shields.io/npm/v/fluxfiles?label=sdk&color=cb3837"></a>
+  <a href="https://www.npmjs.com/package/@fluxfiles/react"><img alt="React adapter on npm" src="https://img.shields.io/npm/v/@fluxfiles/react?label=react&color=61dafb"></a>
+  <a href="https://www.npmjs.com/package/@fluxfiles/vue"><img alt="Vue adapter on npm" src="https://img.shields.io/npm/v/@fluxfiles/vue?label=vue&color=42b883"></a>
+  <a href="https://www.npmjs.com/package/@fluxfiles/node"><img alt="Node token SDK on npm" src="https://img.shields.io/npm/v/@fluxfiles/node?label=node&color=339933"></a>
+  <a href="https://pypi.org/project/fluxfiles-token/"><img alt="Python token SDK on PyPI" src="https://img.shields.io/pypi/v/fluxfiles-token?label=python&color=3776ab"></a>
+  <a href="https://www.npmjs.com/package/@fluxfiles/mcp"><img alt="MCP server on npm" src="https://img.shields.io/npm/v/@fluxfiles/mcp?label=mcp&color=7c3aed"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/thai-pc/fluxfiles/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/thai-pc/fluxfiles/actions/workflows/test.yml/badge.svg?branch=master"></a>
+  <a href="https://packagist.org/packages/fluxfiles/fluxfiles"><img alt="PHP version" src="https://img.shields.io/packagist/dependency-v/fluxfiles/fluxfiles/php?color=777bb4"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/thai-pc/fluxfiles"></a>
+  <a href="https://github.com/thai-pc/fluxfiles/pkgs/container/fluxfiles"><img alt="Docker image" src="https://img.shields.io/badge/ghcr.io-fluxfiles-2496ed?logo=docker&logoColor=white"></a>
+</p>
 
 **An embeddable file manager for PHP 8.1+.** Files stay on your own storage: local disk, AWS S3, Cloudflare R2 or SFTP. Your backend signs a JWT (1 hour by default) that decides what each user can see and do, so FluxFiles keeps no user database of its own.
 
