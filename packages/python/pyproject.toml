@@ -13,7 +13,8 @@ dependencies = ["PyJWT>=2.8,<3", "cryptography>=42"]
 dev = ["pytest>=8", "mypy>=1.10", "ruff"]
 
 [project.urls]
-Homepage = "https://github.com/thai-pc/fluxfiles#framework-adapters"
+Homepage = "https://fluxfiles.thai-pc.com/integrations/"
+Documentation = "https://fluxfiles.thai-pc.com/docs/"
 Repository = "https://github.com/thai-pc/fluxfiles"
 Issues = "https://github.com/thai-pc/fluxfiles/issues"
 
