@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.73] — 2026-12-09
+
+> Released: `core-v1.9.3`.
+
+### Fixed
+- UI: with a storage limit set (`max_storage`), the sidebar meter rounded usage to whole megabytes, so a 200 KB upload read "0 / 20 MB". It now shows the exact usage over the limit ("214 KB / 20 MB"). This completes the 1.9.2 fix, which covered only the no-limit case.
+
 ## [1.0.72] — 2026-12-09
 
 > Released: `core-v1.9.2`.
