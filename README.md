@@ -33,6 +33,20 @@
 
 ---
 
+## What's new in 1.9
+
+<!-- DRAFT for the maintainer to edit. Full details: CHANGELOG.md entries [1.0.69]-[1.0.71]. -->
+
+- **The `enterprise` preset no longer turns on virus or DLP scanning.** Both scanners are fail-closed. With the preset, every upload was refused when ClamAV or Presidio was missing, or after a licence lapsed. If you rely on scanning, set `allow_virus_scan` / `allow_dlp_scan` yourself, through their own option or the `claims` map. *Behaviour change.*
+- **A lapsed annual licence keeps its modules.** The update server gives an annual (perpetual) key the newest build released inside its update window. Rebuilding `vendor/` after the window ends therefore keeps the modules you paid for. `fluxfiles update` labels such a build "Newest build inside your update window".
+- **Automatic key refresh is opt-in.** With `FLUXFILES_LICENSE_AUTO_REFRESH=1`, a monthly key close to expiry renews itself after a response has been sent, at most once every 6 hours. It is off by default. When it is off, nothing contacts the licence server; `fluxfiles license refresh` still works as before.
+- **Offline module install for air-gapped servers.** On a connected host, `fluxfiles update <module> --download=<dir>` saves the module zip and its signed manifest. On the offline host, `fluxfiles install <zip> --manifest=<file>` installs it without network access. It checks the signature, the sha256 and your licence first. See [ACTIVATE.md](docs/guides/ACTIVATE.md#offline-air-gapped-hosts).
+- **Clearer module errors and UI.**
+  - `fluxfiles update --all` and `fluxfiles license status` are new.
+  - `FLUXFILES_MODULES_PATH` keeps modules on a persistent volume.
+  - A plan that lacks a module answers `402 module_not_in_plan`.
+  - The file manager hides buttons for paid modules the server cannot serve.
+
 ## Try it in 30 seconds
 
 ```bash
