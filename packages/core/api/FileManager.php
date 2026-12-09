@@ -1329,6 +1329,7 @@ class FileManager
             }
         }
 
+        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return $this->unscopeItems([$result])[0];
     }
 
@@ -2282,6 +2283,7 @@ class FileManager
         $this->copyVariants($disk, $scopedFrom, $disk, $scopedTo);
         $this->meta->trackParents($disk, $scopedTo);
 
+        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return ['key' => $this->outKey($scopedTo)];
     }
 
@@ -2345,6 +2347,7 @@ class FileManager
         $this->copyVariants($srcDisk, $scopedSrc, $dstDisk, $scopedDst);
         $this->meta->trackParents($dstDisk, $scopedDst);
 
+        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return [
             'key'      => $this->outKey($scopedDst),
             'url'      => $this->downloadUrl($dstDisk, $scopedDst),
@@ -2417,6 +2420,7 @@ class FileManager
 
         $this->meta->trackParents($dstDisk, $scopedDst);
 
+        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return [
             'key'      => $this->outKey($scopedDst),
             'url'      => $this->downloadUrl($dstDisk, $scopedDst),
@@ -3476,6 +3480,7 @@ class FileManager
         $fs->write($scoped, $content, $this->s3WriteConfigFor($disk, $scoped, true));
         $this->meta->save($disk, $scoped, ['size' => strlen($content), 'modified' => time()]);
         $this->meta->saveHash($disk, $scoped, hash('sha256', $content));
+        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return ['path' => $path, 'size' => strlen($content)];
     }
 
@@ -4918,6 +4923,7 @@ class FileManager
             $out['failed'] = count($failed);
             $out['failed_entries'] = array_slice($failed, 0, 20);
         }
+        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return $out;
     }
 

@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.74] — 2026-12-09
+
+> Released: `core-v1.9.4`.
+
+### Changed
+- The storage meter now moves as soon as an upload, copy, cross-disk copy or move, text edit or zip extract succeeds, when a `max_storage` or `max_files` limit is set. The live scan that enforces the limit is reused, so the meter cache gets one small write and no extra scan. Before, it could lag up to 120 s. A refused or failed write never updates it. Writes with no limit set still do no extra storage I/O, so their meter can lag up to 120 s as before. Enforcement is unchanged: it always scans live and never reads the cache.
+
 ## [1.0.73] — 2026-12-09
 
 > Released: `core-v1.9.3`.

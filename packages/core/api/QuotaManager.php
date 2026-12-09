@@ -45,12 +45,20 @@ class QuotaManager
     //   * The `/quota` meter and the usage dashboard may be a little stale and
     //     are the only readers of `<prefix>/_fluxfiles/quota.json`: figures()
     //     serves it for $meterTtl seconds and refreshes it with one walk when
-    //     stale; getUsageBreakdown() refreshes it from its own walk. No write
-    //     path touches it, so it costs no per-write I/O.
+    //     stale; getUsageBreakdown() refreshes it from its own walk.
+    //   * A write that passed check() already walked, so check() keeps that walk
+    //     plus the write as a projection (memory only), and the write path calls
+    //     commitMeter() once the write has SUCCEEDED: one small cache write, no
+    //     extra walk, and the meter moves at once instead of up to $meterTtl later.
+    //     A refused or failed write never commits. Writes with no limit set do not
+    //     walk, so they leave the cache alone (no per-write I/O).
     // ---------------------------------------------------------------------
 
     /** @var int full walks performed (observability / tests) */
     public int $walks = 0;
+
+    /** @var array{disk:string,prefix:string,bytes:int,files:int}|null the last passed check() plus its write */
+    private ?array $projection = null;
     private int $meterTtl;
 
     /** The meter always walks when $meterTtl is 0. */
@@ -208,6 +216,7 @@ class QuotaManager
      */
     public function check(string $disk, string $prefix, int $addBytes, int $addFiles, int $maxStorageMb, int $maxFiles): void
     {
+        $this->projection = null;
         $maxBytes = $maxStorageMb > 0 ? $maxStorageMb * 1024 * 1024 : 0;
         if ($addFiles <= 0) {
             $maxFiles = 0;
@@ -234,6 +243,25 @@ class QuotaManager
                 'too_many_files',
                 ['used' => $w['files'], 'max' => $maxFiles]
             );
+        }
+        // Display only: an overwrite counts its full size here, so the meter may read a
+        // little high until the next walk ($meterTtl) — never low, and never enforced.
+        $this->projection = [
+            'disk' => $disk, 'prefix' => $prefix,
+            'bytes' => max(0, $w['bytes'] + $addBytes), 'files' => max(0, $w['files'] + max(0, $addFiles)),
+        ];
+    }
+
+    /**
+     * After a write that passed check() has succeeded: store its projection as the
+     * meter cache (one small write, no walk). A no-op when nothing was checked.
+     */
+    public function commitMeter(): void
+    {
+        $p = $this->projection;
+        $this->projection = null;
+        if ($p !== null) {
+            $this->storeWalk($p['disk'], $p['prefix'], $p['bytes'], $p['files']);
         }
     }
 
