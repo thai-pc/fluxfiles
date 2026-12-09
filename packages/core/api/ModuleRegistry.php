@@ -18,7 +18,7 @@ namespace FluxFiles;
  *
  * Free MIT core ships none of the module packages, so every paid endpoint 501s
  * cleanly. Each layer returns a distinct, actionable error:
- *   501 module_not_installed · 402 license_required/license_expired · 403 <claim>_forbidden
+ *   501 module_not_installed · 402 license_required/license_expired/module_not_in_plan · 403 <claim>_forbidden
  */
 final class ModuleRegistry
 {
@@ -134,7 +134,8 @@ final class ModuleRegistry
     /**
      * Resolve a gated module instance, or throw the matching error:
      *   - 501 module_not_installed   (code absent)
-     *   - 402 license_required       (no/invalid license) / license_expired (past grace)
+     *   - 402 license_required       (no/invalid license) / license_expired (past grace) /
+     *         module_not_in_plan     (valid licence whose plan lacks the module)
      *   - 403 <claim>_forbidden      (token lacks the module's claim)
      *
      * @return ModuleInterface
@@ -147,9 +148,7 @@ final class ModuleRegistry
         }
 
         if (!$license->licensed($id)) {
-            $status = $license->status(); // free | expired | (active/grace won't reach here if not entitled)
-            $code = $status === 'expired' ? 'license_expired' : 'license_required';
-            throw new ApiException("The '{$id}' module requires a valid license ({$status})", 402, $code, ['module' => $id, 'status' => $status]);
+            throw self::notLicensed($id, $license);
         }
 
         /** @var class-string<ModuleInterface> $class */
@@ -159,6 +158,28 @@ final class ModuleRegistry
         }
 
         return new $class();
+    }
+
+    /**
+     * The 402 for a module the licence does not serve. A valid licence (active / grace /
+     * perpetual) that simply lacks the module is `module_not_in_plan`, naming the edition, so
+     * the operator is told to upgrade rather than to "get a valid licence" they already have.
+     */
+    private static function notLicensed(string $id, LicenseCheckInterface $license): ApiException
+    {
+        $status = $license->status(); // free | active | grace | perpetual | expired
+        if ($status === 'free' || $status === 'expired') {
+            $code = $status === 'expired' ? 'license_expired' : 'license_required';
+            return new ApiException("The '{$id}' module requires a valid license ({$status})", 402, $code, ['module' => $id, 'status' => $status]);
+        }
+        $edition = (string) ($license->info()['edition'] ?? '');
+        $edition = $edition !== '' ? $edition : 'current';
+        return new ApiException(
+            "Your {$edition} licence does not include the '{$id}' module. Upgrade your plan or turn off the claim that enables it.",
+            402,
+            'module_not_in_plan',
+            ['module' => $id, 'status' => $status, 'edition' => $edition]
+        );
     }
 
     /**
@@ -191,9 +212,7 @@ final class ModuleRegistry
         }
 
         if (!$license->licensed($id)) {
-            $status = $license->status();
-            $code = $status === 'expired' ? 'license_expired' : 'license_required';
-            throw new ApiException("The '{$id}' module requires a valid license ({$status})", 402, $code, ['module' => $id, 'status' => $status]);
+            throw self::notLicensed($id, $license);
         }
 
         /** @var class-string<ModuleInterface> $class */

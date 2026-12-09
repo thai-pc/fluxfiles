@@ -95,9 +95,10 @@ $token = fluxfiles_token([
     'ownerOnly' => true,                          // staff can't touch each other's client folders
     'edition'   => 'enterprise',                  // -> allow_optimize + allow_share + allow_intake +
                                                    //    allow_versioning + allow_webhooks + allow_ai_vision + allow_ocr +
-                                                   //    allow_virus_scan + allow_c2pa + allow_backup + allow_audit_export +
-                                                   //    allow_dlp_scan + allow_legal_hold (full bundle, embed.php)
+                                                   //    allow_c2pa + allow_backup + allow_audit_export +
+                                                   //    allow_legal_hold (embed.php; scanning is NOT in the preset)
     'claims'    => [
+        'allow_virus_scan'   => true,             // fail-closed: only where ClamAV/VirusTotal is configured
         'intake_brand_name'  => 'Acme & Co.',
         'intake_brand_color' => '#0a3d62',
         'allowed_ext'        => ['pdf', 'jpg', 'png', 'docx', 'xlsx'],
@@ -105,10 +106,10 @@ $token = fluxfiles_token([
 ]);
 ```
 
-Drop `'edition' => 'enterprise'` down to `'pro'` (no virus scan) for firms that
-don't need the compliance module — and note that the `enterprise` preset's
-`allow_virus_scan`/`allow_dlp_scan` are **fail-closed** (see Notes below), so only
-use it where a scanner is actually configured.
+Drop `'edition' => 'enterprise'` down to `'pro'` for firms that don't need the
+compliance modules. `allow_virus_scan`/`allow_dlp_scan` are **fail-closed** (see Notes
+below) and are never part of an edition preset, so add them through `claims` only where
+a scanner is actually configured.
 
 ---
 
@@ -186,8 +187,8 @@ $token = fluxfiles_token([
     'ownerOnly' => true,
     'edition'   => 'enterprise',                  // -> allow_optimize + allow_share + allow_intake +
                                                    //    allow_versioning + allow_webhooks + allow_ai_vision + allow_ocr +
-                                                   //    allow_virus_scan + allow_c2pa + allow_backup + allow_audit_export +
-                                                   //    allow_dlp_scan + allow_legal_hold (full bundle, embed.php)
+                                                   //    allow_c2pa + allow_backup + allow_audit_export +
+                                                   //    allow_legal_hold (embed.php; scanning is NOT in the preset)
     'claims'    => [
         'allowed_ext'    => ['pdf', 'tiff', 'docx'],
         'dedupe_uploads' => true,
@@ -212,7 +213,8 @@ is wanted) — see `CONFIG.md` §2.13.
   enforcement is still the operator's license key + the module being installed.
   Calling a feature whose module is missing or unlicensed answers `501`/`402`; the
   claim alone unlocks nothing. **Exception — fail-closed claims:** with
-  `allow_virus_scan` or `allow_dlp_scan` on, a missing module, licence or engine makes
+  `allow_virus_scan` or `allow_dlp_scan` on (no edition preset sets them; add them via
+  `claims`), a missing module, licence or engine makes
   every write that needs a scan **fail** instead of storing the file unscanned. The
   preset exists for `pro` / `agency` / `studio` / `enterprise`; Studio-tier tokens
   (preset #4) still set their claims explicitly anyway since it also narrows

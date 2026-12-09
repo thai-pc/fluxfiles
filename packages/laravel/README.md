@@ -395,6 +395,15 @@ covers exactly the stores you point it at:
 a `FLUXFILES_SECRET` shorter than 32 bytes, unknown disk, bad option), 2 a failed sweep (a
 storage or unexpected error; a store that fails is named and the others still run).
 
+### Paid modules
+
+Share, Intake, Versioning and the other paid modules are private packages, so
+`composer require` cannot fetch them. Put `FLUXFILES_LICENSE_KEY` in `.env`, run
+`php vendor/bin/fluxfiles update --all`, and add that command to your deploy script
+after `composer install` (modules live in `vendor/`, which a fresh install rebuilds), or set
+`FLUXFILES_MODULES_PATH` to a directory outside `vendor/`. `php vendor/bin/fluxfiles license status`
+shows what the key entitles. Full guide: [ACTIVATE.md](../../docs/guides/ACTIVATE.md).
+
 ### License Status
 
 `FluxFiles::licenseInfo()` returns the same shape as `GET /api/fm/license`

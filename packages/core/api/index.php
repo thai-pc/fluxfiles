@@ -34,6 +34,10 @@ $envDirs = [
 // (a VPS behind a VPN). Comma-separated host[:port]; empty = full SSRF protection.
 \FluxFiles\SsrfGuard::setAllowHosts((string) ($_ENV['FLUXFILES_SSRF_ALLOW_HOSTS'] ?? ''));
 
+// Opt-in (FLUXFILES_LICENSE_AUTO_REFRESH=1): a monthly key near its expiry is refreshed AFTER this
+// response is sent, at most once per 6 h. A no-op otherwise; never throws. See LicenseAutoRefresh.
+\FluxFiles\LicenseAutoRefresh::schedule($_ENV);
+
 // CORS
 $allowedOrigins = array_filter(
     array_map('trim', explode(',', $_ENV['FLUXFILES_ALLOWED_ORIGINS'] ?? ''))

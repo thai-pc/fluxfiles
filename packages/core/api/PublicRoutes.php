@@ -13,7 +13,7 @@ namespace FluxFiles;
  *
  *   1. the signing secret is configured                       (500 server_error)
  *   2. the module's code is installed                         (501 module_not_installed)
- *   3. the licence entitles it                                (402 license_required / license_expired)
+ *   3. the licence entitles it                                (402 license_required / license_expired / module_not_in_plan)
  *   4. the module serves the route                            (its own enforcement)
  *
  * The recipient presents a share/intake token, not a main JWT, so there is no claim

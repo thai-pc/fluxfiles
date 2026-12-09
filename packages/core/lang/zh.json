@@ -369,6 +369,7 @@
     "version_not_found": "未找到该版本。",
     "license_required": "此功能需要有效的许可证。",
     "license_expired": "您的许可证已过期，{module} 不可用。请续订以继续使用此功能。",
+    "module_not_in_plan": "您的 {edition} 许可证不包含 {module}。请升级套餐，或关闭启用它的 claim。",
     "module_forbidden": "此访问令牌无权使用 {module}。",
     "intake_invalid": "上传链接无效或已过期。",
     "intake_revoked": "找不到上传门户或已被撤销。",

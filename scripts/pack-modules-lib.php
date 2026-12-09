@@ -38,10 +38,16 @@ function fluxfiles_pack_requires_core(?string $composerJson): ?string
  *
  * @param array<string,mixed>      $entry    the entry just built
  * @param array<string,mixed>|null $prior    the entry in the existing catalogue
+ * Every kept entry also carries `released` (unix seconds the tag was cut). The update
+ * server uses it to serve a lapsed annual key the newest build released inside its window,
+ * so an entry built before the field existed is dated via $backfillReleased(version) and
+ * simply left undated when that fails (an undated release is never served to a lapsed key).
+ *
  * @param callable(string):?string $backfill returns the release's composer.json, or null
+ * @param (callable(string):?int)|null $backfillReleased returns the release tag's unix time, or null
  * @return list<array<string,mixed>> newest first, max 10
  */
-function fluxfiles_pack_history(array $entry, ?array $prior, callable $backfill): array
+function fluxfiles_pack_history(array $entry, ?array $prior, callable $backfill, ?callable $backfillReleased = null): array
 {
     $history = is_array($prior) ? array_values($prior['releases'] ?? []) : [];
     if (is_array($prior) && ($prior['version'] ?? $entry['version']) !== $entry['version']) {
@@ -64,8 +70,47 @@ function fluxfiles_pack_history(array $entry, ?array $prior, callable $backfill)
             }
         }
         $r['requires_core'] = $need;
+        if (!is_int($r['released'] ?? null) || $r['released'] <= 0) {
+            unset($r['released']);
+            $when = $backfillReleased !== null ? $backfillReleased((string) $r['version']) : null;
+            if ($when !== null && $when > 0) {
+                $r['released'] = $when;
+            }
+        }
         $seen[(string) $r['version']] = true;
         $kept[] = $r;
     }
     return array_slice($kept, 0, 10);
+}
+
+/**
+ * Unix time an ANNOTATED tag was cut, from `git for-each-ref --format=%(taggerdate:unix)`,
+ * or null when the output is not a positive integer. A lightweight tag has no tagger date
+ * (git prints nothing), so it stays undated and is never served to a lapsed key: its commit
+ * date can predate the real release, which would let an old window reach a newer build.
+ */
+function fluxfiles_pack_parse_released(string $gitOutput): ?int
+{
+    $t = trim($gitOutput);
+    return ctype_digit($t) && (int) $t > 0 ? (int) $t : null;
+}
+
+/**
+ * A re-pack of the same build (same version + sha256) keeps the `released` the catalogue
+ * already recorded, instead of whatever the tag says now (a tag moved or re-created later
+ * must not change when an existing build counts as released).
+ *
+ * @param array<string,mixed>      $entry the entry just built
+ * @param array<string,mixed>|null $prior the entry in the existing catalogue
+ * @return array<string,mixed>
+ */
+function fluxfiles_pack_carry_released(array $entry, ?array $prior): array
+{
+    if (is_array($prior)
+        && ($prior['version'] ?? null) === ($entry['version'] ?? false)
+        && ($prior['sha256'] ?? null) === ($entry['sha256'] ?? false)
+        && is_int($prior['released'] ?? null) && $prior['released'] > 0) {
+        $entry['released'] = $prior['released'];
+    }
+    return $entry;
 }

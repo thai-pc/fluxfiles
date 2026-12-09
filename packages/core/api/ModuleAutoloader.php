@@ -19,6 +19,11 @@ namespace FluxFiles;
  * `FluxFiles\<Module>\…` class is requested, which happens only when a paid gate runs.
  * A free-core install stays a no-op that ends in an is_file() miss.
  *
+ * An operator may also point `FLUXFILES_MODULES_PATH` (absolute dir holding `<module>/src/`)
+ * at a persistent volume; it is searched FIRST, mirroring where `fluxfiles update` installs
+ * ({@see ModulePaths}). It is read lazily from the environment, because `.env` loads after
+ * this file registers its bases.
+ *
  * Only real install layouts are searched. A monorepo sibling (packages/share next to
  * packages/core) is deliberately NOT a base: treating it as installed would make the
  * "module absent → 501" path untestable on the one machine that has the private packages.
@@ -52,10 +57,44 @@ final class ModuleAutoloader
         }
     }
 
-    /** @return string[] */
+    /**
+     * The operator-chosen modules dir (`FLUXFILES_MODULES_PATH`), with a trailing slash, or
+     * null when unset or unusable: not an absolute path (a relative one would resolve against
+     * whatever the working directory happens to be), a UNC path, a filesystem root, or inside
+     * WordPress (the plugin has its own module bases; {@see ModulePaths::envProblem()} says why).
+     *
+     * @param array<string,mixed>|null $env defaults to $_ENV
+     */
+    public static function envBase(?array $env = null): ?string
+    {
+        if (defined('ABSPATH')) {
+            return null;
+        }
+        $raw = trim((string) (($env ?? $_ENV)['FLUXFILES_MODULES_PATH'] ?? ''));
+        return self::normalizeEnv($raw);
+    }
+
+    /** @internal shared with {@see ModulePaths::envProblem()} */
+    public static function normalizeEnv(string $raw): ?string
+    {
+        if ($raw === '' || str_starts_with($raw, '//') || str_starts_with($raw, '\\\\')) {
+            return null;   // blank or UNC
+        }
+        if ($raw[0] !== '/' && preg_match('#^[A-Za-z]:[\\\\/]#', $raw) !== 1) {
+            return null;   // relative
+        }
+        $trimmed = rtrim($raw, '/\\');
+        if ($trimmed === '' || preg_match('#^[A-Za-z]:$#', $trimmed) === 1) {
+            return null;   // a filesystem root
+        }
+        return $trimmed . '/';
+    }
+
+    /** @return string[] every searched base, the env one (if any) first */
     public static function bases(): array
     {
-        return self::$bases;
+        $env = self::envBase();
+        return $env === null ? self::$bases : array_values(array_unique(array_merge([$env], self::$bases)));
     }
 
     /** Forget every base (tests). The spl hook stays installed and simply finds nothing. */
@@ -97,7 +136,7 @@ final class ModuleAutoloader
         $relative = str_replace('\\', '/', substr($rest, $slash + 1)) . '.php';
 
         foreach (self::dirNames($segment) as $module) {
-            foreach (self::$bases as $base) {
+            foreach (self::bases() as $base) {
                 $file = $base . $module . '/src/' . $relative;
                 if (is_file($file)) {
                     require_once $file;

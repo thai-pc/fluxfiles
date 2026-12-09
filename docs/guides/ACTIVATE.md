@@ -17,27 +17,101 @@ Then mint a token that allows the feature. All three are below, per platform.
 
 ## 1. Install the module
 
-### Standalone, Docker or Laravel
+### Which command, on which platform
+
+`fluxfiles` is a CLI script. Where it lives depends on how you installed FluxFiles:
+
+| Install | Run |
+|---|---|
+| **Composer host app** (Laravel, Symfony, plain PHP: `composer require fluxfiles/fluxfiles`) | `php vendor/bin/fluxfiles update share` |
+| **Docker** (`docker/Dockerfile.prod` image) | `docker exec <container> php /app/packages/core/bin/fluxfiles update share` |
+| **Git clone / release zip** (standalone) | `php packages/core/bin/fluxfiles update share` |
 
 ```bash
 export FLUXFILES_LICENSE_KEY='eyJhbGciOi…'      # or put it in .env, see step 2
 php vendor/bin/fluxfiles update share            # --check to look without installing
+php vendor/bin/fluxfiles update --all            # every module your licence includes + every installed one
 ```
 
 It asks the update server for a **signed** manifest, verifies the signature and the
-zip's checksum, and unpacks into `vendor/fluxfiles/share/`. A failed signature or a
-mismatched checksum aborts without writing anything.
+zip's checksum, and unpacks the module. A failed signature or a mismatched checksum
+aborts without writing anything. If the server refuses, the CLI prints the server's
+reason (for example `license does not entitle this module`).
+
+**Where the module is written** (first match wins; the autoloader searches the same places):
+
+1. `FLUXFILES_MODULES_PATH`, if you set it: an absolute directory, module goes to `<path>/<module>/`.
+2. `<your project>/vendor/fluxfiles/<module>/`, when FluxFiles is a Composer dependency.
+3. FluxFiles' own `vendor/fluxfiles/<module>/` (git clone, release zip, Docker image).
+
+`update --all` carries on past a module that fails and exits non-zero if any did, so it
+is safe in a deploy script. A module your licence includes but that has no release yet is
+skipped. `--check` works with it too (report only).
 
 Module ids: `share`, `intake`, `versioning`, `webhooks`, `ai`, `ocr`, `virus`,
 `backup`, `c2pa`, `audit-export`, `sso`, `dlp`, `legal-hold`. Install only the ones your edition includes —
 the rest will refuse with `402`. (Optimization used to be a paid module; it is part of
 the free core now and needs nothing installed.)
 
-Every module requires PHP 8.1 or newer, like the core.
+Every module requires PHP 8.1 or newer, like the core, and PHP's `sodium` extension must
+be loaded (it verifies the licence signature; without it every key reads as the free
+edition). `fluxfiles license status` tells you if it is missing.
 
 You do **not** need `composer dump-autoload`: FluxFiles loads installed modules itself
-(`packages/core/autoload.php`), precisely because Composer cannot see a directory that
+(`packages/core/modules-autoload.php`), precisely because Composer cannot see a directory that
 is not in `composer.json`.
+
+> **Composer, Docker redeploys and `vendor/`.** Anything under `vendor/` is rebuilt by
+> `composer install` and by a new image, which silently removes a module installed into it
+> (the app then answers `501 module_not_installed`). Either re-run `update --all` as the
+> last step of every deploy, or keep modules outside `vendor/` with `FLUXFILES_MODULES_PATH`.
+> The deploy hook:
+>
+> ```bash
+> composer install --no-dev --optimize-autoloader
+> php vendor/bin/fluxfiles update --all        # needs FLUXFILES_LICENSE_KEY in the deploy environment
+> ```
+
+### Docker
+
+Mount a volume for the modules and point `FLUXFILES_MODULES_PATH` at it, so they survive
+an image upgrade. The key goes in as an environment variable, not baked into the image.
+
+```bash
+docker run -d --name fluxfiles \
+  -e FLUXFILES_SECRET=… \
+  -e FLUXFILES_LICENSE_KEY='eyJhbGciOi…' \
+  -e FLUXFILES_MODULES_PATH=/data/modules \
+  -v fluxfiles-modules:/data/modules \
+  fluxfiles-prod
+
+docker exec fluxfiles php /app/packages/core/bin/fluxfiles update --all
+docker exec fluxfiles php /app/packages/core/bin/fluxfiles license status
+```
+
+PHP-FPM runs as `www-data`: the files `docker exec` creates (as root) are readable by it,
+so nothing more is needed. If you run the exec as another user, it must be able to write
+to the volume. The image sets `opcache.validate_timestamps=0`, so PHP never re-reads a file
+it has already compiled: **reload PHP-FPM or restart the container after EVERY
+`fluxfiles update`** (the CLI prints this reminder). A first install of a module needs no
+reload, an update of one that is already running does. Because the modules sit on the
+volume, a new image only needs the same `-v` and `-e` flags.
+
+### Laravel
+
+1. Put the key in the app's `.env`: `FLUXFILES_LICENSE_KEY=…`
+2. Run `php vendor/bin/fluxfiles update --all` (Laravel's own `.env` is read; no extra setup).
+3. Modules land in `vendor/fluxfiles/<module>/`, and **`composer install` wipes them**.
+   Add the command to your deploy script right after it:
+
+   ```bash
+   composer install --no-dev --optimize-autoloader
+   php vendor/bin/fluxfiles update --all
+   php artisan optimize
+   ```
+
+   Or set `FLUXFILES_MODULES_PATH=/var/www/shared/fluxfiles-modules` (a directory that
+   outlives releases, such as a Capistrano/Deployer `shared/` dir) and install once.
 
 ### WordPress
 
@@ -77,6 +151,29 @@ curl -H "Authorization: Bearer <your-jwt>" https://your-host/api/fm/license
 
 `"edition":"free"` with a key set means the key did not verify.
 
+The same check from the server's shell, with no token and no key material in the output:
+
+```bash
+php vendor/bin/fluxfiles license status          # --json for scripts
+```
+
+```
+  Edition          studio
+  Modules          share, intake, versioning, webhooks, ai, ocr, virus, …
+  Enforcement      perpetual
+  Expires          2027-11-20
+  Updates allowed  yes
+  Status           active
+  Source           env (FLUXFILES_LICENSE_KEY)
+  ext-sodium       loaded
+```
+
+`Status` is `active`, `grace` (past `Expires`, inside the grace window) or `expired`
+(a perpetual key past its term says so: installed modules keep running, updates are off).
+`Source` says whether the key came from the environment or from the refreshed key file
+(see [Keeping the key current](#keeping-the-key-current-subscriptions)). It warns when
+`ext-sodium` is missing, when a key is set but did not verify, and when no key is set.
+
 ---
 
 ## 3. Allow the feature in the token
@@ -102,11 +199,12 @@ Or use the tier preset, which sets the claims an edition includes:
 $token = fluxfiles_token(['user' => 'user-42', 'edition' => 'pro']);
 ```
 
-> **Virus and DLP scanning are fail-closed.** The `enterprise` preset turns on
-> `allow_virus_scan` and `allow_dlp_scan`. With either claim on, an upload is
-> **refused** (not stored unscanned) whenever the scan can't run — module not
-> installed, licence missing, or the engine (ClamAV/VirusTotal, Presidio) unreachable.
-> Only grant them where the engine is configured.
+> **Virus and DLP scanning are fail-closed, so no edition preset turns them on.**
+> The `enterprise` preset does *not* include `allow_virus_scan` or `allow_dlp_scan`;
+> set them explicitly (own option or the `claims` map). With either claim on, an
+> upload is **refused** (not stored unscanned) whenever the scan can't run — module
+> not installed, licence missing or lapsed, or the engine (ClamAV/VirusTotal,
+> Presidio) unreachable. Only grant them where the engine is configured.
 
 WordPress mints tokens for you. The free plugin has no licence or module-engine settings;
 the FluxFiles Pro add-on provides the licence field and per-role toggles for Share and Intake
@@ -173,6 +271,7 @@ The three checks are separate on purpose, so a failure tells you which one to fi
 | `501 module_not_installed` | the code is not there | step 1 |
 | `501 module_update_required` | the module is installed but older than this core needs (it predates the interface core now calls) | run `fluxfiles update <module>` |
 | `402 license_required` | installed, but no valid key | step 2 |
+| `402 module_not_in_plan` | your licence is valid, but its edition does not include this module (the message names both) | upgrade the plan, or stop minting the claim that enables it |
 | `402 license_expired` | a subscription key is past its payment-recovery grace | renew to re-enable paid-module endpoints; files and module records are retained |
 | `403 allow_<x>_forbidden` | installed and licensed, but this token does not allow it | step 3 |
 
@@ -183,7 +282,10 @@ The three checks are separate on purpose, so a failure tells you which one to fi
 ```bash
 php vendor/bin/fluxfiles update share --check    # is there a newer build?
 php vendor/bin/fluxfiles update share            # install it
+php vendor/bin/fluxfiles update --all            # all entitled + installed modules; non-zero exit if any failed
 ```
+
+(Docker: `docker exec <container> php /app/packages/core/bin/fluxfiles ...`.)
 
 `fluxfiles update` first refreshes your licence key (see below), then sends the newest one.
 Add `--no-refresh` to skip that for one run.
@@ -221,8 +323,22 @@ wipes (the CLI warns): set `FLUXFILES_LICENSE_FILE` to a path outside it, for ex
 `/var/www/app/storage/app/fluxfiles-license.json`. Exit codes: `0` refreshed or current, `1` usage/config,
 `2` network/server (retry), `3` not available for this licence (revoked, unknown, too old,
 or a plan change that would shorten the term: paste the key from your e-mail).
-Refresh never runs inside a web request, and `FLUXFILES_LICENSE_REFRESH=false` stops the
-automatic call in `fluxfiles update` for air-gapped servers.
+Refresh never runs inside a web request by default, and `FLUXFILES_LICENSE_REFRESH=false`
+stops the automatic call in `fluxfiles update` for air-gapped servers.
+
+**No cron? Opt in to in-process refresh.** Set `FLUXFILES_LICENSE_AUTO_REFRESH=1` (default
+off) on the standalone/Composer API and a monthly key that is within 7 days of its `expires`
+(or past it, inside the grace) refreshes itself: after a response has been sent, one
+request asks the licence server for the newest key and stores it exactly as
+`fluxfiles license refresh` would (verified offline, strictly newer, derived from your
+`FLUXFILES_LICENSE_KEY`). It tries at most once per 6 hours, never delays a response
+(`fastcgi_finish_request()` where PHP-FPM has it), swallows every error and logs a failure
+once per 6 hours. The trade-off: with this on, your server contacts the vendor licence
+server (the same `POST /refresh` the CLI makes, key in an `Authorization` header) when a
+monthly key nears expiry, and only then; annual keys never do. PHP-FPM must be able to write
+`FLUXFILES_LICENSE_FILE` (the cron path usually runs as the web user for that reason). It
+does nothing in the WordPress plugin: FluxFiles Pro refreshes from its own cron. A working
+cron is still the more predictable choice.
 
 The free WordPress plugin has no updater of its own: install a newer ZIP from the
 [releases page](https://github.com/thai-pc/fluxfiles/releases?q=wordpress-v). The FluxFiles
@@ -235,13 +351,26 @@ seven-day payment-recovery grace; after it ends paid-module endpoints are disabl
 renewal, but FluxFiles never deletes files, module records, versions, audit data, or
 shares.
 
+An annual key whose term has ended can still re-download the newest build of a module
+**released on or before its end date** (a Composer/CI/Docker rebuild of `vendor/` does not
+lose the modules you own); builds released after it need a renewal. That download is marked
+`pinned` in the signed manifest, and an annual key never gets a later build than its window.
+A **refunded or revoked** key loses updates and support (the update server refuses it);
+what is already installed is not removed. Monthly subscription keys stop at expiry (plus the
+grace above).
+
 ---
 
 ## If it still does not work
 
 - `GET /api/fm/license` is the fastest signal: it reports what the server actually
   verified, and needs no module installed.
-- The module is `vendor/fluxfiles/<module>/src/…` — a zip unpacked one directory too
+- `fluxfiles license status` shows the effective licence and whether `ext-sodium` is loaded.
+- A module that "installed" but still answers `501 module_not_installed` was written
+  somewhere the autoloader does not look, or was wiped by a redeploy: see
+  [where the module is written](#which-command-on-which-platform). `FLUXFILES_MODULES_PATH`
+  must be set for the web process too, not only for the CLI.
+- The module is `<modules dir>/<module>/src/…` — a zip unpacked one directory too
   deep (`vendor/fluxfiles/share/share/src/…`) looks identical in a file listing and
   loads nothing.
 - Check the module id matches the feature: Share is `share`, Upload Portals is

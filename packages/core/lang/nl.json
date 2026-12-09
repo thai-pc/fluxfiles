@@ -369,6 +369,7 @@
     "version_not_found": "Die versie is niet gevonden.",
     "license_required": "Deze functie vereist een geldige licentie.",
     "license_expired": "Je licentie is verlopen, waardoor {module} niet beschikbaar is. Vernieuw hem om deze functie te blijven gebruiken.",
+    "module_not_in_plan": "Je {edition}-licentie bevat {module} niet. Upgrade je abonnement of schakel de claim uit die het inschakelt.",
     "module_forbidden": "Dit toegangstoken mag {module} niet gebruiken.",
     "intake_invalid": "Ongeldige of verlopen uploadlink.",
     "intake_revoked": "Dit uploadportaal is niet gevonden of ingetrokken.",

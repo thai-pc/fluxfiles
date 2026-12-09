@@ -4742,7 +4742,7 @@ function fluxFilesApp() {
         // fall back to the locked affordance: the claim IS on, so the operator's install
         // is broken and saying so is the useful message.
         _isInstallError(code) {
-            return ['module_not_installed', 'license_required', 'license_expired'].includes(code);
+            return ['module_not_installed', 'license_required', 'license_expired', 'module_not_in_plan'].includes(code);
         },
         get linkErrorIsInstall() { return this._isInstallError(this.linkErrorCode); },
         get linksErrorIsInstall() { return this._isInstallError(this.linksErrorCode); },

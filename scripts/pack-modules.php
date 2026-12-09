@@ -207,6 +207,12 @@ foreach ($ids as $id) {
     }
     $entry = ['version' => $version, 'zip' => $zipName, 'sha256' => $sha];
     $entry['requires_core'] = $requiresCore;
+    // When the tag was cut (annotated tags only: a lightweight tag's commit date can predate the
+    // release). A lapsed annual key may re-download the newest build released on or before its
+    // update-window end (docs/update-server.example.php); no date = never served so.
+    [$rc, $rOut] = run(['git', 'for-each-ref', '--format=%(taggerdate:unix)', "refs/tags/{$tag}"], $dir);
+    $released = $rc === 0 ? fluxfiles_pack_parse_released($rOut) : null;
+    if ($released !== null) { $entry['released'] = $released; }
     $catalogue[$id] = $entry;
     printf("  {$green}OK{$reset}   %-11s %-7s %2d files  %6.1f KB  %s…\n",
         $id, $version, $count, strlen($bytes) / 1024, substr($sha, 0, 12));
@@ -235,6 +241,8 @@ foreach (EXTERNALLY_BUILT as $extId => $extWhere) {
 // release's tagged composer.json, or dropped (see fluxfiles_pack_history()).
 foreach ($catalogue as $id => $entry) {
     if (isset(EXTERNALLY_BUILT[$id])) { continue; }
+    $entry = fluxfiles_pack_carry_released($entry, is_array($existing[$id] ?? null) ? $existing[$id] : null);
+    $catalogue[$id] = $entry;
     $modDir = $root . '/packages/' . $id;
     $history = fluxfiles_pack_history(
         $entry,
@@ -243,6 +251,13 @@ foreach ($catalogue as $id => $entry) {
             foreach (['v', ''] as $prefix) {
                 [$c, $out] = run(['git', 'show', "{$prefix}{$version}:composer.json"], $modDir);
                 if ($c === 0) { return $out; }
+            }
+            return null;
+        },
+        static function (string $version) use ($modDir): ?int {
+            foreach (['v', ''] as $prefix) {
+                [$c, $out] = run(['git', 'for-each-ref', '--format=%(taggerdate:unix)', "refs/tags/{$prefix}{$version}"], $modDir);
+                if ($c === 0 && ($t = fluxfiles_pack_parse_released($out)) !== null) { return $t; }
             }
             return null;
         }

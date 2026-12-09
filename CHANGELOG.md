@@ -8,6 +8,39 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.69] — 2026-12-08
+
+> Released: `core-v1.9.0`, then `laravel-v1.1.6`, `node-v1.3.0` and `python-v1.3.0`. The WordPress plugin is not re-released (its bundled core stays 1.8.7).
+
+From the 2026-12-08 review of the paid-module customer journey.
+
+### Fixed
+- `fluxfiles update <module>` installed into the monorepo sibling `packages/<m>` on Docker and git-clone installs, which the autoloader never searches, so the command reported success and every route then answered `501 module_not_installed`. Modules now install to `FLUXFILES_MODULES_PATH`, else the host `vendor/fluxfiles/<m>`, else core's own `vendor/fluxfiles/<m>`, and the autoloader searches the same places in the same order.
+- `fluxfiles update` prints the update server's reason on a failed check (one line, at most 300 characters) instead of the generic "license invalid/expired" text.
+- A missing `ext-sodium`, which makes every key read as free, is logged once an hour and shown in `fluxfiles license status` and `fluxfiles about`. `ext-sodium` is listed under `suggest`.
+- The CLI no longer tells you to run `composer dump-autoload` after installing a module; it is not needed.
+
+### Added
+- `FLUXFILES_MODULES_PATH` (absolute directory): keeps paid modules on a persistent volume, so they survive image upgrades and `composer install`. A relative, UNC or root (`/`) value is ignored with a warning (`fluxfiles update`, `fluxfiles about`); the WordPress build never honours it.
+- `402 module_not_in_plan`: a valid licence whose plan lacks the module no longer reports `license_required`. The message names the module and the edition. Translated in all locales.
+- `fluxfiles update --all` installs or updates every entitled and installed module ("installed" means a directory under an install base, never a loaded class), continues past failures, and exits non-zero only on real failures (network, server error, an entitled module refused, checksum, a 404 that is not the update server's own "unknown module"). An installed module that the licence does not include, for example after a downgrade, is skipped with a warning, so it does not fail a deploy hook. When the key does not verify locally (garbage key, or no `ext-sodium` in the CLI) it asks the server about every module and treats only "does not entitle this module" as a skip; if the server refuses all of them the run fails as an invalid licence. With no key it exits 1. `--check` works with it. After an install or update it reminds you to reload PHP-FPM or restart the container (the Docker image never revalidates compiled files).
+- `fluxfiles license status [--json]` shows the effective licence (edition, modules, enforcement, expiry, updates allowed, status, key source, ext-sodium) without printing key material. It exits 1 when a key is set but does not verify, or `ext-sodium` is missing.
+- The update server serves a lapsed annual (perpetual) licence the newest build of a module released on or before its update-window end, with `pinned: true` and `window_ends` in the signed manifest. Rebuilding `vendor/` after the window therefore keeps the modules you own. Builds released after the window still need a renewal. Subscription keys and revoked or refunded keys are unchanged. `fluxfiles update` labels such a build "Newest build inside your update window (ended <date>)" instead of "Latest".
+- `scripts/pack-modules.php` records `released` (the annotated tag's date; a lightweight tag stays undated and is never served to a lapsed key) for each catalogue release, keeps the recorded value when the same build is re-packed, and backfills it for history entries.
+- Opt-in `FLUXFILES_LICENSE_AUTO_REFRESH=1`: a monthly key within 7 days of expiry refreshes itself after the response is sent, at most once per 6 hours, with the same verification rules as `fluxfiles license refresh`. It only runs on SAPIs that can flush the response first (PHP-FPM, LiteSpeed), after the request's other shutdown work, backs off 24 hours after an invalid/unavailable/rejected answer and gives up 21 days after expiry. It is off by default and not in the WordPress plugin. It contacts the vendor licence server only when near expiry and only when opted in.
+
+### Changed
+- **Behaviour change:** the `enterprise` edition preset (PHP `embed.php`, Laravel, Node, Python) no longer sets `allow_virus_scan` or `allow_dlp_scan`. Both are fail-closed, so the preset refused every upload when ClamAV or Presidio was missing, or after a licence lapse. To keep scanning, set them explicitly through their own option or the `claims` map.
+
+### Docs
+- `ACTIVATE.md` gains:
+  - the install command for each platform (`vendor/bin/fluxfiles`, `docker exec … php /app/packages/core/bin/fluxfiles`);
+  - Docker and Laravel sections;
+  - a note that redeploys rebuild `vendor/`, with a deploy-hook example;
+  - `license status` and `update --all`.
+- A refunded or revoked key loses updates and support. Monthly keys stop at expiry.
+- The Laravel README gains a "Paid modules" pointer.
+
 ## [1.0.68] — 2026-12-06
 
 > Released: `core-v1.8.7`, then `wordpress-v1.3.10` (bundles core 1.8.7; floor stays `^1.8.5`) and `laravel-v1.1.5`.

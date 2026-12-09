@@ -369,6 +369,7 @@
     "version_not_found": "Bu sürüm bulunamadı.",
     "license_required": "Bu özellik geçerli bir lisans gerektirir.",
     "license_expired": "Lisansınızın süresi doldu, bu nedenle {module} kullanılamıyor. Bu özelliği kullanmaya devam etmek için yenileyin.",
+    "module_not_in_plan": "{edition} lisansınız {module} özelliğini içermiyor. Planınızı yükseltin veya onu etkinleştiren claim'i kapatın.",
     "module_forbidden": "Bu erişim belirteci {module} kullanma iznine sahip değil.",
     "intake_invalid": "Geçersiz veya süresi dolmuş yükleme bağlantısı.",
     "intake_revoked": "Bu yükleme portalı bulunamadı veya iptal edildi.",
