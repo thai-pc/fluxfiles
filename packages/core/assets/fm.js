@@ -751,7 +751,16 @@ function fluxFilesApp() {
 
             // Reset refresh attempts on any successful request
             this._refreshAttempts = 0;
+            // Any successful write may change usage: refresh the storage meter once the
+            // burst settles (bulk actions fire many writes; one /quota call covers them).
+            if (method !== 'GET' && path.indexOf('/api/fm/') === 0) this.scheduleQuotaRefresh();
             return json.data;
+        },
+
+        scheduleQuotaRefresh() {
+            if (!this.quotaInfo) return;    // meter never loaded (or unsupported): nothing to update
+            clearTimeout(this._quotaRefreshTimer);
+            this._quotaRefreshTimer = setTimeout(() => this.loadQuota(), 400);
         },
 
         /**
@@ -2027,6 +2036,7 @@ function fluxFilesApp() {
                 this.showToast(this.t('ai_test.upload_failed', { message: m === k ? aiFailCode : m }), 'info', 5000);
             }
             this.loadFiles();
+            this.scheduleQuotaRefresh();    // uploads go through XHR, not api()
         },
 
         // ── Resumable upload (tus 1.0 core + creation/termination) ─────────────
