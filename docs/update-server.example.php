@@ -302,6 +302,11 @@ if (!empty($entry['requires_core'])) {
 if (!empty($entry['requires_php'])) {
     $payload['requires_php'] = (string) $entry['requires_php'];
 }
+// When the release was cut (signed): `fluxfiles install --manifest` checks it offline against a
+// lapsed annual key's window, since an air-gapped install never asks this server.
+if (is_int($entry['released'] ?? null) && $entry['released'] > 0) {
+    $payload['released'] = $entry['released'];
+}
 
 // Lapsed annual key: tell the client this is the newest in-term build, not the newest build.
 // Same 200 + manifest shape; the extra signed fields are ignored by older clients.

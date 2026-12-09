@@ -113,6 +113,29 @@ volume, a new image only needs the same `-v` and `-e` flags.
    Or set `FLUXFILES_MODULES_PATH=/var/www/shared/fluxfiles-modules` (a directory that
    outlives releases, such as a Capistrano/Deployer `shared/` dir) and install once.
 
+### Offline (air-gapped) hosts
+
+A server that cannot reach the update server installs from files fetched elsewhere. On any
+connected machine with the same key, save the zip and its signed manifest:
+
+```bash
+php vendor/bin/fluxfiles update share --download=/tmp/fx      # or: update --all --download=/tmp/fx
+# → /tmp/fx/share-1.5.3.zip and /tmp/fx/share-1.5.3.manifest
+```
+
+Copy both files to the offline server, then:
+
+```bash
+php vendor/bin/fluxfiles install /tmp/fx/share-1.5.3.zip --manifest=/tmp/fx/share-1.5.3.manifest
+```
+
+`install` never touches the network. It checks the manifest's signature against the release
+key built into core, the zip's sha256 against the manifest, and that the key in
+`FLUXFILES_LICENSE_KEY` verifies on this server and includes the module. With an annual key
+whose update window has ended, it only accepts a build released inside that window. The
+download link in the manifest expires after a few minutes; that does not matter here, because
+the bytes are already on disk.
+
 ### WordPress
 
 The free WordPress plugin ships no paid modules and has no module installer. Paid modules
@@ -283,6 +306,7 @@ The three checks are separate on purpose, so a failure tells you which one to fi
 php vendor/bin/fluxfiles update share --check    # is there a newer build?
 php vendor/bin/fluxfiles update share            # install it
 php vendor/bin/fluxfiles update --all            # all entitled + installed modules; non-zero exit if any failed
+php vendor/bin/fluxfiles update --all --download=/tmp/fx   # save zips + signed manifests for an offline host
 ```
 
 (Docker: `docker exec <container> php /app/packages/core/bin/fluxfiles ...`.)

@@ -222,6 +222,7 @@ if ($command === 'license') {
 // host's vendor/fluxfiles/<module>, else core's own vendor/fluxfiles/<module>). `--check` only reports.
 //   fluxfiles update optimize [--check] [--force] [--no-refresh]
 //   fluxfiles update --all [--check] [--force] [--no-refresh]
+//   fluxfiles update <module>|--all --download=<dir>   save zip + signed manifest for an offline host
 // --all handles every module the licence entitles (a module with no release is skipped) plus
 // every module already installed (one the licence does not entitle is skipped with a warning,
 // not a failure); it carries on past a failure and exits 1 if any failed.
@@ -254,9 +255,10 @@ function fluxfiles_dir_creatable(string $dir): bool
  *
  * @param bool $skipNoRelease   --all: the update server's own "unknown module" 404 means no release yet, not a failure
  * @param bool $skipNotEntitled --all with a key the CLI cannot verify: the server's "does not entitle this module" 402 is a skip
+ * @param string|null $downloadDir --download: save the zip + its signed manifest there instead of installing (for `fluxfiles install` on an offline host)
  * @return int 0 ok (installed, current, or --check done) · 1 failed · 2 skipped (no release) · 3 skipped (the server says the key does not entitle it)
  */
-function fluxfiles_update_module(string $module, string $license, string $updateBase, bool $checkOnly, bool $force, bool $skipNoRelease, bool $skipNotEntitled = false): int
+function fluxfiles_update_module(string $module, string $license, string $updateBase, bool $checkOnly, bool $force, bool $skipNoRelease, bool $skipNotEntitled = false, ?string $downloadDir = null): int
 {
     $dest = \FluxFiles\ModulePaths::installDir($module, dirname(__DIR__), $_ENV);
 
@@ -328,7 +330,7 @@ function fluxfiles_update_module(string $module, string $license, string $update
     } else {
         fwrite(STDOUT, "Latest {$module}: {$version}" . ($installed ? '' : ' (not currently installed)') . "\n");
     }
-    if ($installed && !\FluxFiles\UpdateClient::isNewer($version, $current)) {
+    if ($downloadDir === null && $installed && !\FluxFiles\UpdateClient::isNewer($version, $current)) {
         fwrite(STDOUT, "Already current ({$current}).\n");
         return 0;
     }
@@ -344,7 +346,7 @@ function fluxfiles_update_module(string $module, string $license, string $update
     if ($checkOnly) {
         return 0;
     }
-    if (!fluxfiles_dir_creatable(dirname($dest))) {
+    if ($downloadDir === null && !fluxfiles_dir_creatable(dirname($dest))) {
         fwrite(STDERR, "Cannot write to " . dirname($dest) . ". Run as a user that can, or set FLUXFILES_MODULES_PATH to a writable directory.\n");
         return 1;
     }
@@ -360,13 +362,37 @@ function fluxfiles_update_module(string $module, string $license, string $update
         return 1;
     }
 
+    if ($downloadDir !== null) {
+        // Saved as-is: `fluxfiles install <zip> --manifest=<file>` re-checks the signature and sha256 offline.
+        $base = rtrim($downloadDir, '/') . '/' . $module . '-' . $version;
+        if (@file_put_contents($base . '.zip', (string) $zip, LOCK_EX) === false
+            || @file_put_contents($base . '.manifest', trim((string) $body) . "\n", LOCK_EX) === false) {
+            fwrite(STDERR, "Cannot write to {$downloadDir}.\n");
+            return 1;
+        }
+        fwrite(STDOUT, "Saved {$base}.zip and {$base}.manifest\n"
+            . "Install it offline with: fluxfiles install {$base}.zip --manifest={$base}.manifest\n");
+        return 0;
+    }
+
+    return fluxfiles_install_verified($client, $module, $version, (string) $zip, $dest, $coreVersion, $force);
+}
+
+/**
+ * Install zip bytes that already match a verified manifest: re-check the zip's own core floor,
+ * extract into $dest, record the version. Shared by `update` and the offline `install`.
+ *
+ * @return int 0 installed · 1 failed
+ */
+function fluxfiles_install_verified(\FluxFiles\UpdateClient $client, string $module, string $version, string $zip, string $dest, ?string $coreVersion, bool $force): int
+{
     // Defense in depth: the zip's own composer.json (bytes bound to the signed sha256)
     // must also accept this core, whatever the catalogue said.
     $zipNeed = null;
     $za = new \ZipArchive();
     $tmpZip = tempnam(sys_get_temp_dir(), 'ffz');
     if ($tmpZip !== false) {
-        if (@file_put_contents($tmpZip, (string) $zip) !== false && $za->open($tmpZip) === true) {
+        if (@file_put_contents($tmpZip, $zip) !== false && $za->open($tmpZip) === true) {
             $cj = $za->getFromName('composer.json');
             $za->close();
             $pkg = is_string($cj) ? json_decode($cj, true) : null;
@@ -389,12 +415,12 @@ function fluxfiles_update_module(string $module, string $license, string $update
     }
 
     try {
-        $client->install((string) $zip, $dest);
+        $client->install($zip, $dest);
     } catch (\FluxFiles\ApiException $e) {
         fwrite(STDERR, 'Install failed: ' . $e->getMessage() . "\n");
         return 1;
     }
-    if (@file_put_contents($versionFile, $version . "\n", LOCK_EX) === false) {
+    if (@file_put_contents($dest . '/.fluxfiles-version', $version . "\n", LOCK_EX) === false) {
         fwrite(STDERR, "Installed module but could not record its version; future checks may re-download it.\n");
     }
     // No `composer dump-autoload` needed: ModuleAutoloader finds the module by path.
@@ -417,17 +443,24 @@ if ($command === 'update') {
     $force = false;
     $noRefresh = false;
     $all = false;
+    $downloadDir = null;
     foreach (array_slice($argv, 2) as $arg) {
         if ($arg === '--check') { $checkOnly = true; }
+        elseif (preg_match('/^--download=(.+)$/s', $arg, $m)) { $downloadDir = $m[1]; }
         elseif ($arg === '--force') { $force = true; }
         elseif ($arg === '--no-refresh') { $noRefresh = true; }
         elseif ($arg === '--all') { $all = true; }
         elseif (strncmp($arg, '--', 2) !== 0 && $module === '') { $module = $arg; }
         else { $module = $module === '' ? '!' : $module; }
     }
-    if ($all ? $module !== '' : ($module === '' || !preg_match('/^[a-z0-9-]+$/', $module))) {
-        fwrite(STDERR, "Usage: fluxfiles update <module> [--check] [--force] [--no-refresh]\n"
-            . "       fluxfiles update --all [--check] [--force] [--no-refresh]\n");
+    if (($all ? $module !== '' : ($module === '' || !preg_match('/^[a-z0-9-]+$/', $module)))
+        || ($downloadDir !== null && $checkOnly)) {
+        fwrite(STDERR, "Usage: fluxfiles update <module> [--check | --download=<dir>] [--force] [--no-refresh]\n"
+            . "       fluxfiles update --all [--check | --download=<dir>] [--force] [--no-refresh]\n");
+        exit(1);
+    }
+    if ($downloadDir !== null && (!is_dir($downloadDir) || !is_writable($downloadDir))) {
+        fwrite(STDERR, "--download: {$downloadDir} is not a writable directory.\n");
         exit(1);
     }
 
@@ -466,7 +499,7 @@ if ($command === 'update') {
     $license = trim(\FluxFiles\LicenseKeyFile::effectiveKey($_ENV));
 
     if (!$all) {
-        $r = fluxfiles_update_module($module, $license, $updateBase, $checkOnly, $force, false);
+        $r = fluxfiles_update_module($module, $license, $updateBase, $checkOnly, $force, false, false, $downloadDir);
         fluxfiles_reload_hint();
         exit($r === 0 ? 0 : 1);
     }
@@ -504,7 +537,7 @@ if ($command === 'update') {
             continue;
         }
         fwrite(STDOUT, "== {$id} ==\n");
-        $r = fluxfiles_update_module($id, $license, $updateBase, $checkOnly, $force, true, !$verified);
+        $r = fluxfiles_update_module($id, $license, $updateBase, $checkOnly, $force, true, !$verified, $downloadDir);
         if ($r === 0) { $ok++; }
         elseif ($r === 2) { $skipped++; }
         elseif ($r === 3) { $skipped++; $notEntitled++; }
@@ -519,6 +552,101 @@ if ($command === 'update') {
     fwrite(STDOUT, "\nDone: {$ok} ok, {$skipped} skipped, {$failed} failed" . ($failedIds !== [] ? ' (' . implode(', ', $failedIds) . ')' : '') . ".\n");
     fluxfiles_reload_hint();
     exit($failed > 0 ? 1 : 0);
+}
+
+// `install` — offline (air-gapped) install of a module saved by `update --download=<dir>` on a
+// host that can reach the update server. Nothing touches the network: the manifest's Ed25519
+// signature and the zip's sha256 are checked against the embedded release key, the licence
+// key must verify here and entitle the module, and a lapsed annual key only accepts a build
+// released inside its update window (the signed `released` field). The manifest's short
+// download expiry is deliberately ignored: the bytes are already here and bound to the signature.
+//   fluxfiles install <module-x.y.z.zip> --manifest=<module-x.y.z.manifest> [--force]
+if ($command === 'install') {
+    $zipPath = null;
+    $manifestPath = null;
+    $force = false;
+    $bad = false;
+    foreach (array_slice($argv, 2) as $arg) {
+        if ($arg === '--force') { $force = true; }
+        elseif (preg_match('/^--manifest=(.+)$/s', $arg, $m)) { $manifestPath = $m[1]; }
+        elseif (strncmp($arg, '--', 2) !== 0 && $zipPath === null) { $zipPath = $arg; }
+        else { $bad = true; }
+    }
+    if ($bad || $zipPath === null || $manifestPath === null) {
+        fwrite(STDERR, "Usage: fluxfiles install <module-x.y.z.zip> --manifest=<module-x.y.z.manifest> [--force]\n"
+            . "Get both files on a connected host with: fluxfiles update <module> --download=<dir>\n");
+        exit(1);
+    }
+    \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::cliDirs(__DIR__));
+    if (($problem = \FluxFiles\ModulePaths::envProblem($_ENV)) !== null) {
+        fwrite(STDERR, 'WARNING: ' . $problem . "\n");
+    }
+    $token = is_file($manifestPath) ? trim((string) @file_get_contents($manifestPath)) : '';
+    $zip = is_file($zipPath) ? @file_get_contents($zipPath) : false;
+    if ($token === '' || !is_string($zip) || $zip === '') {
+        fwrite(STDERR, "Cannot read the zip or the manifest file.\n");
+        exit(1);
+    }
+    if (!\FluxFiles\LicenseManager::sodiumAvailable()) {
+        fwrite(STDERR, "ext-sodium is not loaded: the manifest signature cannot be checked. Enable the sodium extension.\n");
+        exit(1);
+    }
+    $client = new \FluxFiles\UpdateClient();
+    // $now = 0: ignore the manifest's download expiry (see above); the signature still must verify.
+    $manifest = $client->verifyManifest($token, 0);
+    if ($manifest === null) {
+        fwrite(STDERR, "The manifest failed signature verification - refusing.\n");
+        exit(1);
+    }
+    $module = (string) $manifest['module'];
+    $version = (string) $manifest['version'];
+    if (!in_array($module, \FluxFiles\ModuleRegistry::ids(), true)) {
+        fwrite(STDERR, "The manifest is for '{$module}', which this core does not know. Update core first.\n");
+        exit(1);
+    }
+    if (!\FluxFiles\UpdateClient::verifyZip($zip, (string) $manifest['sha256'])) {
+        fwrite(STDERR, "The zip does not match the manifest's sha256 - refusing.\n");
+        exit(1);
+    }
+
+    $lm = \FluxFiles\LicenseManager::fromEnv($_ENV);
+    if (!$lm->isVerified()) {
+        fwrite(STDERR, "FLUXFILES_LICENSE_KEY is missing or does not verify here (check: fluxfiles license status). An offline install needs a key that verifies locally.\n");
+        exit(1);
+    }
+    if (!in_array($module, $lm->modules(), true)) {
+        fwrite(STDERR, "Your {$lm->edition()} licence does not include {$module} - refusing.\n");
+        exit(1);
+    }
+    $windowEnd = $lm->enforcement() === 'perpetual' ? $lm->expiresAt() : null;
+    if ($windowEnd !== null && time() > $windowEnd) {
+        // A lapsed annual key keeps what was released inside its window, same rule as the update server.
+        $released = $manifest['released'] ?? null;
+        if (!is_int($released) || $released > $windowEnd) {
+            fwrite(STDERR, "{$module} {$version} was " . (is_int($released) ? 'released ' . gmdate('Y-m-d', $released) . ', after' : 'not dated, so it cannot be checked against')
+                . " your update window (ended " . gmdate('Y-m-d', $windowEnd) . "). Renew to install it, or install a build from inside your window.\n");
+            exit(1);
+        }
+    }
+
+    $coreVersion = \FluxFiles\CoreVersion::current();
+    try {
+        $warning = \FluxFiles\UpdateClient::assertCoreCompatible($manifest, $coreVersion, $force);
+    } catch (\FluxFiles\ApiException $e) {
+        fwrite(STDERR, $e->getMessage() . "\n");
+        exit(1);
+    }
+    if ($warning !== null) {
+        fwrite(STDERR, "WARNING: {$warning}\n");
+    }
+    $dest = \FluxFiles\ModulePaths::installDir($module, dirname(__DIR__), $_ENV);
+    if (!fluxfiles_dir_creatable(dirname($dest))) {
+        fwrite(STDERR, "Cannot write to " . dirname($dest) . ". Run as a user that can, or set FLUXFILES_MODULES_PATH to a writable directory.\n");
+        exit(1);
+    }
+    $r = fluxfiles_install_verified($client, $module, $version, $zip, $dest, $coreVersion, $force);
+    fluxfiles_reload_hint();
+    exit($r);
 }
 
 // `trash:reconcile` — rebuild `_fluxfiles/trash.json` from the payloads under
@@ -845,8 +973,9 @@ if (!in_array($command, ['index', 'seed'], true)) {
     fwrite(STDERR, "Usage:\n"
         . "  fluxfiles serve [--host=127.0.0.1] [--port=8080]\n"
         . "  fluxfiles about [--json]\n"
-        . "  fluxfiles update <module> [--check] [--force] [--no-refresh]\n"
-        . "  fluxfiles update --all [--check] [--force] [--no-refresh]\n"
+        . "  fluxfiles update <module> [--check | --download=<dir>] [--force] [--no-refresh]\n"
+        . "  fluxfiles update --all [--check | --download=<dir>] [--force] [--no-refresh]\n"
+        . "  fluxfiles install <module-x.y.z.zip> --manifest=<module-x.y.z.manifest> [--force]\n"
         . "  fluxfiles license status [--json]\n"
         . "  fluxfiles license refresh [--check|--print] [--json]\n"
         . "  fluxfiles doctor [disk] [--origin=https://app.example] [--json]\n"

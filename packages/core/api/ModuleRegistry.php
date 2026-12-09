@@ -124,6 +124,41 @@ final class ModuleRegistry
         return $class !== null && class_exists($class) ? ltrim($class, '\\') : null;
     }
 
+    /**
+     * Module → the claim that shows its UI (fm.js proGate pairs). Only modules with operator
+     * UI are listed; engine-only modules (webhooks, c2pa, dlp, sso) have nothing to hide.
+     */
+    private const UI_CLAIMS = [
+        'share' => 'allow_share',
+        'intake' => 'allow_intake',
+        'versioning' => 'allow_versioning',
+        'ai' => 'allow_ai_vision',
+        'ocr' => 'allow_ocr',
+        'virus' => 'allow_virus_scan',
+        'backup' => 'allow_backup',
+        'audit-export' => 'allow_audit_export',
+        'legal-hold' => 'allow_legal_hold',
+    ];
+
+    /**
+     * Modules whose UI claim this token turns ON but that this server cannot serve (code
+     * absent, or the licence does not cover it), so the UI can hide their buttons instead
+     * of showing a licence error to an end user. Says nothing about modules the token does
+     * not enable, and never the edition, status or expiry: only what a click would reveal.
+     *
+     * @return list<string>
+     */
+    public static function unavailableFor(LicenseCheckInterface $license, Claims $claims): array
+    {
+        $out = [];
+        foreach (self::UI_CLAIMS as $id => $claim) {
+            if ($claims->isAllowed($claim) && (!self::installed($id) || !$license->licensed($id))) {
+                $out[] = $id;
+            }
+        }
+        return $out;
+    }
+
     /** Is a module known AND its code installed (its package present)? */
     public static function installed(string $id): bool
     {
