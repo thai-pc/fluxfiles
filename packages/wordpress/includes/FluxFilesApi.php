@@ -378,6 +378,11 @@ class FluxFilesApi
             'permission_callback' => [self::class, 'checkAuth'],
             'callback'            => [$api, 'handleLicense'],
         ]);
+        register_rest_route($ns, $p . '/modules/unavailable', [
+            'methods'             => 'GET',
+            'permission_callback' => [self::class, 'checkAuth'],
+            'callback'            => [$api, 'handleModulesUnavailable'],
+        ]);
         register_rest_route($ns, $p . '/optimize', [
             'methods'             => 'POST',
             'permission_callback' => [self::class, 'checkAuth'],
@@ -2482,6 +2487,19 @@ class FluxFilesApi
             $resp['cache_age_seconds'] = $age;
 
             return $this->ok($resp);
+        } catch (ApiException $e) {
+            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        }
+    }
+
+    /** Paid modules the token turns on but this site cannot serve: the UI hides their buttons. */
+    public function handleModulesUnavailable(\WP_REST_Request $request): \WP_REST_Response
+    {
+        try {
+            $claims = $this->claims($request);
+            $this->rateLimit($claims, false);
+            // The plugin bundles its core, so unavailableFor() is always there.
+            return $this->ok(['unavailable' => \FluxFiles\ModuleRegistry::unavailableFor(FluxFilesPlugin::license(), $claims)]);
         } catch (ApiException $e) {
             return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
         }

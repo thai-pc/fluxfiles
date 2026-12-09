@@ -4,7 +4,7 @@
     "type": "library",
     "license": "MIT",
     "keywords": ["fluxfiles", "laravel", "file-manager", "s3", "r2", "upload"],
-    "homepage": "https://github.com/thai-pc/fluxfiles",
+    "homepage": "https://fluxfiles.thai-pc.com/laravel/",
     "authors": [
         {
             "name": "thai-pc",

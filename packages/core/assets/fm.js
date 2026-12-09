@@ -425,6 +425,7 @@ function fluxFilesApp() {
 
                     this.loadFiles();
                     this.loadQuota();
+                    this.loadModulesUnavailable();
                 }
 
                 // Host proactively pushed a new token (e.g. background refresh,
@@ -503,6 +504,7 @@ function fluxFilesApp() {
                     }
                     this.loadFiles();
                     this.loadQuota();
+                    this.loadModulesUnavailable();
                 })();
                 return;
             }
@@ -603,6 +605,7 @@ function fluxFilesApp() {
                     if (this.token) {
                         this.loadFiles();
                         this.loadQuota();
+                        this.loadModulesUnavailable();
                         // Standalone-only (the toolbar badge never renders framed, see
                         // licenseBadgeVisible). This feeds the operator's own licence badge
                         // (grace / expiry warnings), so it runs unless pro_hints is EXPLICITLY
@@ -4330,6 +4333,11 @@ function fluxFilesApp() {
 
         _licenseFetched: false,   // a DEFINITIVE answer arrived (not the error fallback)
         _licenseInFlight: null,
+        // Paid modules this token turns on but the server cannot serve (not installed /
+        // not licensed): their buttons are hidden instead of failing with a licence error
+        // in front of an end user. [] until answered, and on any failure (an older proxy
+        // without the route keeps today's behaviour). Never carries edition or expiry.
+        modulesUnavailable: [],
 
         /**
          * Fetch the non-sensitive license summary once, for the dashboard banner and
@@ -4356,6 +4364,18 @@ function fluxFilesApp() {
                 }
             })();
             return this._licenseInFlight;
+        },
+        /** Once per session, and only when the token enables at least one paid-module UI. */
+        async loadModulesUnavailable() {
+            const claims = ['allow_share', 'allow_intake', 'allow_versioning', 'allow_ai_vision', 'allow_ocr',
+                'allow_virus_scan', 'allow_backup', 'allow_audit_export', 'allow_legal_hold'];
+            if (!claims.some(c => this.tokenAllows(c, false))) return;
+            try {
+                const res = await this.api('GET', '/api/fm/modules/unavailable');
+                this.modulesUnavailable = Array.isArray(res && res.unavailable) ? res.unavailable : [];
+            } catch (_) {
+                this.modulesUnavailable = [];
+            }
         },
         // Show a renew/grace nudge only when it actually matters.
         get licenseNeedsAttention() {
@@ -4394,7 +4414,9 @@ function fluxFilesApp() {
         // Do not "simplify" this to tokenAllows() alone. See fluxfiles-private-docs: design/OPERATOR-SHARE-INTAKE-UI.md §5.1.
         proGate(claim, moduleId) {
             // Order matters: it short-circuits so the common paths cost ZERO extra requests.
-            if (this.tokenAllows(claim, false)) return 'on';        // licensed tenants never fetch the license
+            // Claim on: show it, unless the server said it cannot serve this module (then a
+            // click would only surface a licence/install error to the end user).
+            if (this.tokenAllows(claim, false)) return this.modulesUnavailable.includes(moduleId) ? 'hidden' : 'on';
             if (window.parent !== window) return 'hidden';          // every embedded/adapter path exits here
             if (this.tokenAllows('pro_hints', false) !== true) return 'hidden';  // opt-in (default off since core 1.8.2)
             if (this.licenseInfo === null) {

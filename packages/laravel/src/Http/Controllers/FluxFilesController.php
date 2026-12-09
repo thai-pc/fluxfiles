@@ -1147,6 +1147,26 @@ class FluxFilesController
      * Commercial edition / license status (server-wide, non-sensitive). Reads the
      * app's FLUXFILES_LICENSE_KEY env; free core → {edition:'free'}.
      */
+    /**
+     * Paid modules the token's claims turn on but this server cannot serve, so the UI
+     * hides their buttons. An older core without ModuleRegistry::unavailableFor() answers
+     * an empty list (the UI then behaves as before).
+     */
+    public function modulesUnavailable(Request $request): JsonResponse
+    {
+        try {
+            $claims = $this->claims($request);
+            $this->rateLimit($claims, false);
+            $list = method_exists(\FluxFiles\ModuleRegistry::class, 'unavailableFor')
+                ? \FluxFiles\ModuleRegistry::unavailableFor(\FluxFiles\ModuleRegistry::license(), $claims)
+                : [];
+
+            return $this->ok(['unavailable' => $list]);
+        } catch (ApiException $e) {
+            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        }
+    }
+
     public function license(Request $request): JsonResponse
     {
         try {

@@ -116,6 +116,7 @@ test('lapsed annual key gets the newest in-term build, marked pinned (signed man
     assertEqual($exp, $m['window_ends'] ?? null);
     assertEqual('https://cdn.example.test/modules/share-1.3.0.zip', $m['url'] ?? null);
     assertTrue(isset($m['sha256'], $m['expires']), 'same manifest fields');
+    assertEqual($exp - 86400, $m['released'] ?? null, 'signed release date, for the offline install check');
 });
 
 test('an open window still gets the newest build, not pinned', function () use ($ask, $licence, $now) {

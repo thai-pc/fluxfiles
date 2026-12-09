@@ -4,7 +4,7 @@
     "type": "library",
     "license": "MIT",
     "keywords": ["file-manager", "s3", "r2", "flysystem", "upload", "media", "storage", "jwt"],
-    "homepage": "https://github.com/thai-pc/fluxfiles",
+    "homepage": "https://fluxfiles.thai-pc.com/",
     "authors": [
         {
             "name": "thai-pc",

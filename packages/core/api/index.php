@@ -857,6 +857,13 @@ function routeRequest(
         return \FluxFiles\ModuleRegistry::license()->info();
     }
 
+    // Paid modules this token enables but this server cannot serve (not installed / not
+    // licensed), so the UI hides their buttons. Embedded-safe: only claims the token
+    // already carries, no edition/status/expiry (see ModuleRegistry::unavailableFor()).
+    if ($method === 'GET' && $uri === '/api/fm/modules/unavailable') {
+        return ['unavailable' => \FluxFiles\ModuleRegistry::unavailableFor(\FluxFiles\ModuleRegistry::license(), $claims)];
+    }
+
     // Optimization (FREE/core) — recompress images to WebP + compress PDFs. Opt-in
     // per token via `allow_optimize` (it replaces/deletes originals, so it's a
     // deliberate capability, not on by default); the module itself enforces write.

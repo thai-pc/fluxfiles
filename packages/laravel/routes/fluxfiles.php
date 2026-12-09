@@ -66,6 +66,8 @@ Route::get('duplicates', [FluxFilesController::class, 'duplicates']);
 
 // Commercial edition / license status (server-wide; free core → edition:free)
 Route::get('license', [FluxFilesController::class, 'license']);
+// Paid modules this token enables but the server cannot serve (the UI hides their buttons)
+Route::get('modules/unavailable', [FluxFilesController::class, 'modulesUnavailable']);
 
 // Optimization (paid module; gated by ModuleRegistry → 501/402/403 when not entitled)
 Route::post('optimize', [FluxFilesController::class, 'optimize']);

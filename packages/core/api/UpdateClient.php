@@ -36,10 +36,28 @@ final class UpdateClient
     /** @var array<string,string> */
     private array $keys;
 
+    /** @var array<string,string>|null set only by overridePublicKeys() (CLI tests) */
+    private static ?array $keyOverride = null;
+
     /** @param array<string,string>|null $publicKeys override (tests); null = embedded */
     public function __construct(?array $publicKeys = null)
     {
-        $this->keys = $publicKeys ?? array_filter(self::RELEASE_PUBLIC_KEYS);
+        $this->keys = $publicKeys ?? self::$keyOverride ?? array_filter(self::RELEASE_PUBLIC_KEYS);
+    }
+
+    /**
+     * Test seam for the CLI e2e tests (a throwaway release key signs their manifests).
+     * Honoured only in the CLI with FLUXFILES_TESTING defined and outside WordPress, like
+     * LicenseManager::overridePublicKeys(), so no web request can swap the trust anchor.
+     *
+     * @param array<string,string>|null $keys
+     */
+    public static function overridePublicKeys(?array $keys): void
+    {
+        if (PHP_SAPI !== 'cli' || !defined('FLUXFILES_TESTING') || defined('ABSPATH')) {
+            return;
+        }
+        self::$keyOverride = $keys;
     }
 
     /**

@@ -41,7 +41,7 @@
     "vitest": "^4.1.12"
   },
   "author": "thai-pc",
-  "homepage": "https://github.com/thai-pc/fluxfiles/tree/master/packages/mcp#readme",
+  "homepage": "https://fluxfiles.thai-pc.com/integrations/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/thai-pc/fluxfiles.git",
