@@ -8,6 +8,10 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.70] — 2026-12-09
+
+> Released: `core-v1.9.1`, then `laravel-v1.1.7`. The WordPress plugin is not re-released; it carries the new route on its next release. The npm, PyPI and Packagist homepage fields take effect on each package's next publish.
+
 ### Added
 - Core CLI: offline module install for air-gapped servers. `fluxfiles update <module>|--all --download=<dir>` saves the zip and its signed manifest on a connected host; `fluxfiles install <zip> --manifest=<file>` installs it with no network access. It checks the manifest signature and the zip's sha256, that the local key verifies and includes the module, and, for an annual key past its update window, that the build was released inside the window. Manifests now carry a signed `released` date (update server).
 - Core, Laravel, WordPress: `GET /api/fm/modules/unavailable` lists the paid modules whose UI claim the token turns on but that the server cannot serve (not installed or not licensed). The UI hides their buttons instead of showing end users a licence error. It reports only claims the token carries, never the edition, status or expiry. The Laravel proxy answers an empty list on a core without it.
