@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.71] — 2026-12-09
+
+> Released: `wordpress-v1.3.11` (bundles core 1.9.1).
+
+### Changed
+- WordPress: the plugin bundles core 1.9.1 (composer floor `^1.9.1`). The file manager hides the Share and Upload portal buttons when the paid module behind them is not installed or not licensed on the site, through the `modules/unavailable` route from [1.0.70], and a licence that is valid but leaves the module out of its plan answers `module_not_in_plan`.
+
 ## [1.0.70] — 2026-12-09
 
 > Released: `core-v1.9.1`, then `laravel-v1.1.7`. The WordPress plugin is not re-released; it carries the new route on its next release. The npm, PyPI and Packagist homepage fields take effect on each package's next publish.
