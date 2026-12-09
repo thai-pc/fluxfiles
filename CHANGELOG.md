@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.72] — 2026-12-09
+
+> Released: `core-v1.9.2`.
+
+### Fixed
+- UI: the sidebar storage meter showed "0 B used" whenever usage was under 1 MB, as on every fresh install, because it read the rounded `used_mb`. It now reads the exact `used_bytes` from `/api/fm/quota`.
+
 ## [1.0.71] — 2026-12-09
 
 > Released: `wordpress-v1.3.11` (bundles core 1.9.1).
