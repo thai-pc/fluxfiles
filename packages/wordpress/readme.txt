@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1.0
-Stable tag: 1.3.10
+Stable tag: 1.3.11
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -185,6 +185,11 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.11 =
+* Improvement: the file manager hides the Share and Upload portal buttons when the paid module behind them is not installed or not licensed on this site, instead of showing a licence error to the person who clicks them.
+* Improvement: when a licence is valid but its plan does not include a module, the error now says so (module_not_in_plan) instead of the generic "requires a valid license".
+* Updates the bundled FluxFiles core to 1.9.1.
 
 = 1.3.10 =
 * Security: on a multisite network, only a super admin can change the FluxFiles secret. A site administrator could otherwise choose the secret, sign their own token, and upload an SVG or HTML file containing script under the main site's address. On a network where site administrators could have changed it before, a super admin should save a new secret on each site after updating (Settings > FluxFiles > Generate).
@@ -389,6 +394,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.11 =
+Paid-module buttons are hidden when the module is not available on this site, and licence errors are clearer. Bundles FluxFiles core 1.9.1.
 
 = 1.3.10 =
 Security update: on multisite only a super admin can change the secret, active-content upload limits are checked on every request, Editors no longer get the Audit permission, and database owner checks are case-exact. Multisite: generate a new secret on each site after updating.

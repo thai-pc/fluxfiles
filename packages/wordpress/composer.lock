@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "31e861c34033ef56afe05586b59cb29e",
+    "content-hash": "bbbeb69fa35d9cc6e95ac3df199bc9b2",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -233,16 +233,16 @@
         },
         {
             "name": "fluxfiles/fluxfiles",
-            "version": "v1.8.5",
+            "version": "v1.9.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thai-pc/fluxfiles-core.git",
-                "reference": "845e552d1e6baea91ac68064dd89ac04a97a1519"
+                "reference": "16c56acdd56ff2302b15e026dda6e84042a28fef"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/845e552d1e6baea91ac68064dd89ac04a97a1519",
-                "reference": "845e552d1e6baea91ac68064dd89ac04a97a1519",
+                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/16c56acdd56ff2302b15e026dda6e84042a28fef",
+                "reference": "16c56acdd56ff2302b15e026dda6e84042a28fef",
                 "shasum": ""
             },
             "require": {
@@ -272,7 +272,8 @@
                 "ext-pdo": "Required when FLUXFILES_STORAGE_BACKEND=db (any driver)",
                 "ext-pdo_mysql": "Required when FLUXFILES_STORAGE_BACKEND=db with a mysql: DSN",
                 "ext-pdo_pgsql": "Required when FLUXFILES_STORAGE_BACKEND=db with a pgsql: DSN",
-                "ext-pdo_sqlite": "Required when FLUXFILES_STORAGE_BACKEND=db with a sqlite: DSN"
+                "ext-pdo_sqlite": "Required when FLUXFILES_STORAGE_BACKEND=db with a sqlite: DSN",
+                "ext-sodium": "Required to verify paid-module licence keys; without it every key reads as the free edition (bundled with PHP >= 7.2 on most builds, a separate package on some distros)"
             },
             "bin": [
                 "bin/fluxfiles"
@@ -303,7 +304,7 @@
                 }
             ],
             "description": "Standalone PHP file manager with multi-storage support (Local/S3/R2/SFTP)",
-            "homepage": "https://github.com/thai-pc/fluxfiles",
+            "homepage": "https://fluxfiles.thai-pc.com/",
             "keywords": [
                 "Flysystem",
                 "file-manager",
@@ -318,7 +319,7 @@
                 "issues": "https://github.com/thai-pc/fluxfiles/issues",
                 "source": "https://github.com/thai-pc/fluxfiles"
             },
-            "time": "2026-12-06T12:01:09+00:00"
+            "time": "2026-12-09T02:15:07+00:00"
         },
         {
             "name": "graham-campbell/result-type",
