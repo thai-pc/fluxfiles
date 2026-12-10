@@ -157,6 +157,7 @@
     "max_size": "单个文件最大 {size}",
     "all_types": "接受所有文件类型",
     "uploading": "上传中...",
+    "rate_wait": "已达上传频率限制，{seconds} 秒后继续",
     "complete": "上传完成",
     "error": "上传失败：{message}",
     "duplicate": "文件已存在，是否继续使用？",

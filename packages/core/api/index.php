@@ -51,7 +51,7 @@ if (in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, HEAD, DELETE, OPTIONS');
     header('Access-Control-Allow-Headers: Authorization, Content-Type, Tus-Resumable, Upload-Length, Upload-Metadata, Upload-Offset');
     // Resumable (tus) uploads read these from a cross-origin response.
-    header('Access-Control-Expose-Headers: Location, Tus-Resumable, Tus-Version, Tus-Extension, Upload-Offset, Upload-Length, Upload-Expires, X-FluxFiles-Result');
+    header('Access-Control-Expose-Headers: Location, Tus-Resumable, Tus-Version, Tus-Extension, Upload-Offset, Upload-Length, Upload-Expires, X-FluxFiles-Result, Retry-After');
     header('Access-Control-Max-Age: 86400');
 }
 

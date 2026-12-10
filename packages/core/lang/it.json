@@ -157,6 +157,7 @@
     "max_size": "Massimo {size} per file",
     "all_types": "Tutti i tipi accettati",
     "uploading": "Caricamento...",
+    "rate_wait": "Limite di caricamento raggiunto, ripresa tra {seconds} s",
     "complete": "Caricamento completato",
     "error": "Caricamento fallito: {message}",
     "duplicate": "Il file esiste già. Usare comunque?",

@@ -157,6 +157,7 @@
     "max_size": "Maximaal {size} per bestand",
     "all_types": "Alle typen geaccepteerd",
     "uploading": "Uploaden...",
+    "rate_wait": "Uploadlimiet bereikt, hervat over {seconds} s",
     "complete": "Upload voltooid",
     "error": "Upload mislukt: {message}",
     "duplicate": "Bestand bestaat al. Toch gebruiken?",
