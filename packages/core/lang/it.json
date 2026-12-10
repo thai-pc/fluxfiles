@@ -265,6 +265,7 @@
     "copy_dir_unsupported": "Le cartelle non possono essere copiate",
     "name_empty": "Il nome non può essere vuoto",
     "name_invalid": "Il nome contiene caratteri non validi",
+    "name_hidden": "Il nome \"{name}\" è riservato e nascosto",
     "name_same": "Il nuovo nome è uguale a quello attuale",
     "rate_limited": "Troppe richieste. Attendi un momento",
     "no_file": "Nessun file selezionato per il caricamento",

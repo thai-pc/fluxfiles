@@ -567,6 +567,9 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
                 continue;
             }
             // Dotfiles (.env, .gitignore, …) are hidden from search unless opted in.
+            if (\FluxFiles\HiddenNames::matches($fileKey, $prefix)) {
+                continue;
+            }
             if (!$includeHidden && $this->isHiddenPath($fileKey)) {
                 continue;
             }
@@ -781,6 +784,9 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
                 continue;
             }
             // Hidden folders (.git/, …) are excluded from folder search unless opted in.
+            if (\FluxFiles\HiddenNames::matches($dirKey, $prefix)) {
+                continue;
+            }
             if (!$includeHidden && $this->isHiddenPath($dirKey)) {
                 continue;
             }

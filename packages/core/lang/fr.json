@@ -265,6 +265,7 @@
     "copy_dir_unsupported": "Les dossiers ne peuvent pas être copiés",
     "name_empty": "Le nom ne peut pas être vide",
     "name_invalid": "Le nom contient des caractères invalides",
+    "name_hidden": "Le nom « {name} » est réservé et masqué ici",
     "name_same": "Le nouveau nom est identique au nom actuel",
     "rate_limited": "Trop de requêtes. Veuillez patienter",
     "no_file": "Aucun fichier sélectionné",

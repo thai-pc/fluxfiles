@@ -265,6 +265,7 @@
     "copy_dir_unsupported": "Las carpetas no se pueden copiar",
     "name_empty": "El nombre no puede estar vacío",
     "name_invalid": "El nombre contiene caracteres no válidos",
+    "name_hidden": "El nombre «{name}» está reservado y oculto",
     "name_same": "El nuevo nombre es igual al actual",
     "rate_limited": "Demasiadas solicitudes. Espere un momento",
     "no_file": "No se seleccionó archivo para subir",

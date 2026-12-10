@@ -265,6 +265,7 @@
     "copy_dir_unsupported": "Klasörler kopyalanamaz",
     "name_empty": "İsim boş olamaz",
     "name_invalid": "İsim geçersiz karakterler içeriyor",
+    "name_hidden": "\"{name}\" adı ayrılmış ve gizlidir",
     "name_same": "Yeni isim mevcut isimle aynı",
     "rate_limited": "Çok fazla istek. Lütfen bekleyin",
     "no_file": "Yüklenecek dosya seçilmedi",

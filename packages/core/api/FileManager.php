@@ -861,6 +861,10 @@ class FileManager
         if ($name === '_fluxfiles' || $name === '_variants') {
             return true;
         }
+        // The operator's FLUXFILES_HIDDEN_NAMES (not tied to show_hidden).
+        if (HiddenNames::matches($this->claims->unscopePath($path))) {
+            return true;
+        }
         // Hide dotfiles (.env, .gitignore, .git/…) unless the token opts in —
         // matches Finder / cPanel / Nextcloud, and keeps a `.env` out of sight.
         if (!$this->claims->showHidden && $name !== '' && $name[0] === '.') {
@@ -2179,6 +2183,7 @@ class FileManager
         $this->assertNoActiveHold($disk, $scopedFrom);
         $scopedTo   = $this->scopedPath($to);
         $this->assertNotSystem($scopedTo, $disk);
+        $this->assertNameNotHidden(self::leafOf($scopedTo));
         $this->assertNotHidden($scopedTo);
         $fs = $this->disks->disk($disk);
         $this->assertTargetAvailable($fs, $scopedTo);
@@ -2229,6 +2234,7 @@ class FileManager
         $this->assertOwner($disk, $scopedFrom);
         $scopedTo   = $this->scopedPath($to);
         $this->assertNotSystem($scopedTo, $disk);
+        $this->assertNameNotHidden(self::leafOf($scopedTo));
         $this->assertNotHidden($scopedTo);
         $fs = $this->disks->disk($disk);
         $this->assertTargetAvailable($fs, $scopedTo);
@@ -2314,6 +2320,7 @@ class FileManager
         $this->assertOwner($srcDisk, $scopedSrc);
         $scopedDst = $this->scopedPath($dstPath);
         $this->assertNotSystem($scopedDst, $dstDisk);
+        $this->assertNameNotHidden(self::leafOf($scopedDst));
         $this->assertNotHidden($scopedDst);
         $this->assertRelocationExt($scopedSrc, $scopedDst);
 
@@ -2376,6 +2383,7 @@ class FileManager
         $this->assertNoActiveHold($srcDisk, $scopedSrc);
         $scopedDst = $this->scopedPath($dstPath);
         $this->assertNotSystem($scopedDst, $dstDisk);
+        $this->assertNameNotHidden(self::leafOf($scopedDst));
         $this->assertNotHidden($scopedDst);
         $this->assertRelocationExt($scopedSrc, $scopedDst);
 
@@ -3821,7 +3829,7 @@ class FileManager
                 continue;
             }
             $key = $item->path();
-            if ($this->isReservedSystemPath($key) || $this->isHiddenForToken($key)
+            if (!$this->isPathVisibleToToken($key)
                 || self::isGuardKey($this->disks->config($disk), $key)) {
                 continue;
             }
@@ -3926,7 +3934,7 @@ class FileManager
     /** Is this storage key one the token may see: not reserved/internal and not hidden for it? */
     public function isVisibleKey(string $key): bool
     {
-        return !$this->isReservedSystemPath($key) && !$this->isHiddenForToken($key);
+        return $this->isPathVisibleToToken($key);
     }
 
     /** Is a legal hold blocking this storage key? (Enforcement is license-independent.) */
@@ -4740,7 +4748,7 @@ class FileManager
                 // show_hidden=false: dot-entries (`.ssh/authorized_keys`, macOS
                 // `__MACOSX/._x`) are skipped, mirroring zipManifest()'s skip on
                 // the way out — a token that can't see dotfiles can't plant them.
-                if ($this->isHiddenForToken($prefix . $rel)) {
+                if ($this->isHiddenForToken($prefix . $rel) || HiddenNames::matches($rel)) {
                     continue;
                 }
                 if ($this->isSystemKey($rel)) {
@@ -5417,7 +5425,8 @@ class FileManager
      */
     public function isPathVisibleToToken(string $scopedPath): bool
     {
-        return !$this->isReservedSystemPath($scopedPath) && !$this->isHiddenForToken($scopedPath);
+        return !$this->isReservedSystemPath($scopedPath) && !$this->isHiddenForToken($scopedPath)
+            && !HiddenNames::matches($this->claims->unscopePath($scopedPath));
     }
 
     private function isHiddenForToken(string $scopedPath): bool
@@ -5658,6 +5667,7 @@ class FileManager
         }
         $this->assertExt(strtolower(pathinfo($leaf, PATHINFO_EXTENSION)));
         $this->assertSafeFilename($leaf);
+        $this->assertNameNotHidden($leaf);
     }
 
     /**
@@ -5711,9 +5721,18 @@ class FileManager
             if (trim($name, ". \t") === '' || preg_match('/[<>:"\/\\\\|?*\x00-\x1f\x7f]/', $name)) {
                 throw new ApiException('Name contains invalid characters', 400, 'name_invalid');
             }
+            $this->assertNameNotHidden($name);
         }
         if (strlen($name) > self::MAX_NAME_BYTES) {
             throw new ApiException('Name is too long', 400, 'name_too_long', ['max' => self::MAX_NAME_BYTES]);
+        }
+    }
+
+    /** A hidden name would vanish from the listing the moment it was written. */
+    private function assertNameNotHidden(string $name): void
+    {
+        if (HiddenNames::matches($name)) {
+            throw new ApiException("This name is reserved and hidden: {$name}", 400, 'name_hidden', ['name' => $name]);
         }
     }
 

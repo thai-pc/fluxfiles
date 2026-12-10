@@ -390,6 +390,9 @@ class QuotaManager
                     }
                 }
             }
+            if (HiddenNames::matches(implode('/', $shown))) {
+                continue;
+            }
             $folder = $segments === [] ? '/' : '/' . implode('/', $shown);
             $byFolder[$folder]['size'] = ($byFolder[$folder]['size'] ?? 0) + $size;
             $byFolder[$folder]['count'] = ($byFolder[$folder]['count'] ?? 0) + 1;
