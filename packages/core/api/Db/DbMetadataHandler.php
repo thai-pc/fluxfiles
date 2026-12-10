@@ -359,6 +359,9 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             if ($this->isReservedPath($fileKey) || \FluxFiles\FileManager::isGuardKey($diskConfig, $fileKey)) {
                 continue;
             }
+            if (\FluxFiles\HiddenNames::matches($fileKey, $prefix)) {
+                continue;
+            }
             if (!$includeHidden && $this->isHiddenPath($fileKey)) {
                 continue;
             }
@@ -573,6 +576,9 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         foreach ($stmt->fetchAll() as $row) {
             $dirKey = $row['path'];
             if ($this->isReservedPath($dirKey)) {
+                continue;
+            }
+            if (\FluxFiles\HiddenNames::matches($dirKey, $prefix)) {
                 continue;
             }
             if (!$includeHidden && $this->isHiddenPath($dirKey)) {

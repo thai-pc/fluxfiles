@@ -12,6 +12,9 @@ entry's `> Released:` line names the exact tags it shipped.
 - UI: uploading more files than the write limit allows per minute (10 by default) no longer fails the rest of the batch. The upload waits for the time in `Retry-After`, shows a countdown and carries on; multipart and resumable uploads repeat only the refused request. A batch now keeps its destination folder if you browse elsewhere while it runs.
 
 ### Added
+- Core: `FLUXFILES_HIDDEN_NAMES` hides chosen file and folder names (such as `_thumbs` left by another file manager) from listings, search and the usage folders, and refuses creating them. Unset keeps today's behaviour. It is not access control.
+
+### Added
 - Core: `FLUXFILES_LOCAL_ROOT` and the new `FLUXFILES_LOCAL_URL` set the `local` disk's folder and public URL in the package's `config/disks.php`. Unset or empty keeps `storage/uploads` and `/storage/uploads`. Before, `FLUXFILES_LOCAL_ROOT` moved only the demo-mode purge, not the disk itself.
 
 ## [1.0.75] — 2026-12-09

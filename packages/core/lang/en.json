@@ -266,6 +266,7 @@
     "copy_dir_unsupported": "Folders cannot be copied",
     "name_empty": "Name cannot be empty",
     "name_invalid": "Name contains invalid characters",
+    "name_hidden": "The name \"{name}\" is reserved and hidden here",
     "name_same": "New name is the same as current name",
     "rate_limited": "Too many requests. Please wait a moment",
     "no_file": "No file was selected for upload",

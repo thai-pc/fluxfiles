@@ -266,6 +266,7 @@
     "copy_dir_unsupported": "Mappen kunnen niet worden gekopieerd",
     "name_empty": "Naam mag niet leeg zijn",
     "name_invalid": "Naam bevat ongeldige tekens",
+    "name_hidden": "De naam \"{name}\" is gereserveerd en verborgen",
     "name_same": "Nieuwe naam is hetzelfde als de huidige",
     "rate_limited": "Te veel verzoeken. Even geduld",
     "no_file": "Geen bestand geselecteerd voor upload",

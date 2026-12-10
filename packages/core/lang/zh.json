@@ -266,6 +266,7 @@
     "copy_dir_unsupported": "无法复制文件夹",
     "name_empty": "名称不能为空",
     "name_invalid": "名称包含无效字符",
+    "name_hidden": "名称“{name}”已保留并被隐藏",
     "name_same": "新名称与当前名称相同",
     "rate_limited": "请求过多，请稍候",
     "no_file": "未选择要上传的文件",

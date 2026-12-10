@@ -266,6 +266,7 @@
     "copy_dir_unsupported": "Ordner können nicht kopiert werden",
     "name_empty": "Name darf nicht leer sein",
     "name_invalid": "Name enthält ungültige Zeichen",
+    "name_hidden": "Der Name „{name}“ ist reserviert und ausgeblendet",
     "name_same": "Neuer Name ist identisch mit dem aktuellen",
     "rate_limited": "Zu viele Anfragen. Bitte warten",
     "no_file": "Keine Datei zum Hochladen ausgewählt",
