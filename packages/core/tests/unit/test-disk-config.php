@@ -93,6 +93,21 @@ test('a directory path fails closed', function () use ($tmp) {
     assertTrue(fails(fn () => DiskConfig::load()) !== null, 'expected failure');
 });
 
+test('FLUXFILES_LOCAL_ROOT / _URL move the default local disk', function () {
+    unset($_ENV['FLUXFILES_DISKS_CONFIG']);
+    $_ENV['FLUXFILES_LOCAL_ROOT'] = '/srv/uploads';
+    $_ENV['FLUXFILES_LOCAL_URL'] = 'https://cdn.example.com/uploads';
+    $d = DiskConfig::load()['local'];
+    assertTrue($d['root'] === '/srv/uploads' && $d['url'] === 'https://cdn.example.com/uploads', $d['root'] . ' ' . $d['url']);
+});
+test('empty FLUXFILES_LOCAL_ROOT / _URL keep the bundled folder', function () {
+    $_ENV['FLUXFILES_LOCAL_ROOT'] = '';
+    $_ENV['FLUXFILES_LOCAL_URL'] = '';
+    $d = DiskConfig::load()['local'];
+    assertTrue(str_ends_with($d['root'], '/storage/uploads') && $d['url'] === '/storage/uploads', $d['root'] . ' ' . $d['url']);
+    unset($_ENV['FLUXFILES_LOCAL_ROOT'], $_ENV['FLUXFILES_LOCAL_URL']);
+});
+
 chmod($locked, 0600);
 array_map('unlink', glob($tmp . '/*.php'));
 rmdir($tmp);

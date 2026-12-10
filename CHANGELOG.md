@@ -8,6 +8,9 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Added
+- Core: `FLUXFILES_LOCAL_ROOT` and the new `FLUXFILES_LOCAL_URL` set the `local` disk's folder and public URL in the package's `config/disks.php`. Unset or empty keeps `storage/uploads` and `/storage/uploads`. Before, `FLUXFILES_LOCAL_ROOT` moved only the demo-mode purge, not the disk itself.
+
 ## [1.0.75] — 2026-12-09
 
 > Released: `core-v1.9.5`.
