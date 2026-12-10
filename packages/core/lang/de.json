@@ -157,6 +157,7 @@
     "max_size": "Max. {size} pro Datei",
     "all_types": "Alle Dateitypen erlaubt",
     "uploading": "Wird hochgeladen...",
+    "rate_wait": "Upload-Limit erreicht, weiter in {seconds} s",
     "complete": "Upload abgeschlossen",
     "error": "Upload fehlgeschlagen: {message}",
     "duplicate": "Datei existiert bereits. Trotzdem verwenden?",

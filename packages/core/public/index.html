@@ -647,7 +647,7 @@
                         <span class="ff-upload-spinner"></span>
                         <div class="ff-upload-info">
                             <div class="ff-upload-line">
-                                <span class="ff-upload-label" x-text="uploadPhase === 'processing' ? t('common.loading') : t('upload.uploading')"></span>
+                                <span class="ff-upload-label" x-text="uploadWait > 0 ? t('upload.rate_wait', { seconds: uploadWait }) : (uploadPhase === 'processing' ? t('common.loading') : t('upload.uploading'))"></span>
                                 <span class="ff-upload-name" x-show="uploadCurrentName" x-text="uploadCurrentName" :title="uploadCurrentName"></span>
                                 <span class="ff-upload-count" x-show="uploadTotal > 1" x-text="'(' + uploadCurrentIndex + '/' + uploadTotal + ')'"></span>
                                 <span class="ff-upload-pct" x-text="uploadProgress + '%'"></span>

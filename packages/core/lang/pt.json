@@ -157,6 +157,7 @@
     "max_size": "Máx. {size} por arquivo",
     "all_types": "Todos os tipos aceitos",
     "uploading": "Enviando...",
+    "rate_wait": "Limite de envio atingido, retomando em {seconds} s",
     "complete": "Envio concluído",
     "error": "Falha no envio: {message}",
     "duplicate": "O arquivo já existe. Usar mesmo assim?",

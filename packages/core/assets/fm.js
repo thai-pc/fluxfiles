@@ -231,7 +231,8 @@ function fluxFilesApp() {
         uploadCurrentName: '',   // file currently being sent
         uploadCurrentIndex: 0,   // 1-based index within the batch
         uploadTotal: 0,          // total files in the batch
-        uploadPhase: 'uploading', // 'uploading' (bytes in flight) | 'processing' (server working)
+        uploadPhase: 'uploading',
+            uploadWait: 0,          // seconds left waiting for the write rate limit // 'uploading' (bytes in flight) | 'processing' (server working)
         dragActive: false,
 
         // AI tag state
@@ -746,6 +747,7 @@ function fluxFilesApp() {
                 const err = new Error(msg || json.error);
                 err.code = json.error_code || null;       // let callers branch on the code
                 err.params = json.error_params || null;
+                err.retryAfter = parseInt(res.headers.get('Retry-After') || '0', 10);
                 throw err;
             }
 
@@ -1920,6 +1922,24 @@ function fluxFilesApp() {
 
         // Upload
 
+        // Run one upload request, waiting out the server's per-minute write limit.
+        // Only that request is repeated, so a multipart upload keeps its parts.
+        // A rejected request is not counted by the limiter, so waiting is enough.
+        async _retryRateLimited(request) {
+            for (let attempt = 1; ; attempt++) {
+                try {
+                    return await request();
+                } catch (err) {
+                    if (!err || err.code !== 'rate_limited' || attempt > 5) throw err;
+                    for (let left = Math.min(err.retryAfter || 60, 120); left > 0; left--) {
+                        this.uploadWait = left;
+                        await new Promise((z) => setTimeout(z, 1000));
+                    }
+                    this.uploadWait = 0;
+                }
+            }
+        },
+
         async uploadFiles(fileList) {
             if (!fileList || fileList.length === 0) return;
             let files = Array.from(fileList);
@@ -1956,6 +1976,11 @@ function fluxFilesApp() {
             }
 
             const total = files.length;
+            // The destination is fixed for the whole batch: it can run for minutes
+            // (rate-limit waits) while the user browses to another folder.
+            const disk = this.currentDisk;
+            const path = this.currentPath;
+            const driver = this.diskDriver;
 
             this.uploading = true;
             this.uploadProgress = 0;
@@ -1986,16 +2011,17 @@ function fluxFilesApp() {
                     };
 
                     let res = null;
-                    if (file.size > 10 * 1024 * 1024 && this.currentDisk !== 'local' && this.diskDriver === 's3' && this.tokenAllows('allow_chunk_upload', true)) {
-                        res = await this.chunkUpload(file, this.currentDisk, this.currentPath, onFrac);
+                    const plain = () => this._retryRateLimited(() => this.uploadOne(file, disk, path, onFrac));
+                    if (file.size > 10 * 1024 * 1024 && disk !== 'local' && driver === 's3' && this.tokenAllows('allow_chunk_upload', true)) {
+                        res = await this.chunkUpload(file, disk, path, onFrac);
                     } else if (file.size > 8 * 1024 * 1024) {
                         // Resumable (tus) for local/SFTP: no PHP post_max_size ceiling and a
                         // dropped connection resumes. null → this server has no tus endpoint
                         // (e.g. an older core, or a Laravel/WordPress proxy) → plain upload.
-                        res = await this.tusUpload(file, onFrac);
-                        if (res === null) res = await this.uploadOne(file, onFrac);
+                        res = await this.tusUpload(file, disk, path, onFrac);
+                        if (res === null) res = await plain();
                     } else {
-                        res = await this.uploadOne(file, onFrac);
+                        res = await plain();
                     }
                     // Server auto-optimized the image on upload (paid module) → tally savings.
                     if (res && res.optimized && res.saved_bytes > 0) autoSavedBytes += res.saved_bytes;
@@ -2044,7 +2070,7 @@ function fluxFilesApp() {
         // asks the server where it got to (HEAD) and resumes; a 413 from a proxy's
         // body-size limit halves the chunk. Returns the finished file (from the
         // X-FluxFiles-Result header), or null when the server has no tus endpoint.
-        async tusUpload(file, onFrac, _isRetry = false) {
+        async tusUpload(file, disk, path, onFrac, _isRetry = false) {
             const b64 = (str) => btoa(unescape(encodeURIComponent(str)));
             const hdrs = (extra = {}) => ({ 'Authorization': 'Bearer ' + this.token, 'Tus-Resumable': '1.0.0', ...extra });
             const fail = async (r) => {
@@ -2057,16 +2083,27 @@ function fluxFilesApp() {
                 return err;
             };
 
-            const created = await fetch(this.joinUrl('/api/fm/tus'), {
-                method: 'POST',
-                headers: hdrs({
-                    'Upload-Length': String(file.size),
-                    'Upload-Metadata': 'filename ' + b64(file.name) + ',path ' + b64(this.currentPath || '') + ',disk ' + b64(this.currentDisk),
-                }),
+            // Only creation counts against the write limit (PATCH has its own bucket).
+            // A 429 without Retry-After (too many unfinished uploads) is not waited out.
+            const created = await this._retryRateLimited(async () => {
+                const r = await fetch(this.joinUrl('/api/fm/tus'), {
+                    method: 'POST',
+                    headers: hdrs({
+                        'Upload-Length': String(file.size),
+                        'Upload-Metadata': 'filename ' + b64(file.name) + ',path ' + b64(path || '') + ',disk ' + b64(disk),
+                    }),
+                });
+                if (r.status === 429) {
+                    const err = await fail(r);
+                    err.retryAfter = parseInt(r.headers.get('Retry-After') || '0', 10);
+                    if (!err.retryAfter) err.code = null;
+                    throw err;
+                }
+                return r;
             });
             if (created.status === 404 || created.status === 405 || created.status === 501) return null;
             if (created.status === 401 && !_isRetry && await this._handleTokenExpired()) {
-                return this.tusUpload(file, onFrac, true);
+                return this.tusUpload(file, disk, path, onFrac, true);
             }
             if (created.status !== 201) throw await fail(created);
             const url = this.joinUrl(created.headers.get('Location'));
@@ -2109,11 +2146,11 @@ function fluxFilesApp() {
         // Single-file upload over XHR so we get real byte-level upload progress
         // (fetch() can't report upload progress). Mirrors api()'s 401 token-refresh
         // retry and i18n error-code mapping.
-        uploadOne(file, onProgress, _isRetry = false) {
+        uploadOne(file, disk, path, onProgress, _isRetry = false) {
             return new Promise((resolve, reject) => {
                 const form = new FormData();
-                form.append('disk', this.currentDisk);
-                form.append('path', this.currentPath);
+                form.append('disk', disk);
+                form.append('path', path);
                 form.append('file', file);
 
                 const xhr = new XMLHttpRequest();
@@ -2132,7 +2169,7 @@ function fluxFilesApp() {
                     if (xhr.status === 401 && !_isRetry) {
                         const refreshed = await this._handleTokenExpired();
                         if (refreshed) {
-                            try { resolve(await this.uploadOne(file, onProgress, true)); }
+                            try { resolve(await this.uploadOne(file, disk, path, onProgress, true)); }
                             catch (e) { reject(e); }
                         } else {
                             reject(new Error('Session expired'));
@@ -2155,7 +2192,12 @@ function fluxFilesApp() {
                         msg = this.t('error.' + json.error_code, json.error_params || {});
                         if (msg === 'error.' + json.error_code) msg = null;
                     }
-                    reject(new Error(msg || (json && json.error) || ('HTTP ' + xhr.status)));
+                    const err = new Error(msg || (json && json.error) || ('HTTP ' + xhr.status));
+                    if (xhr.status === 429) {
+                        err.code = (json && json.error_code) || null;
+                        err.retryAfter = parseInt(xhr.getResponseHeader('Retry-After') || '0', 10);
+                    }
+                    reject(err);
                 };
 
                 xhr.send(form);
@@ -2185,7 +2227,7 @@ function fluxFilesApp() {
             let key = (path ? path + '/' : '') + file.name;
 
             // Initiate multipart upload
-            const initData = await this.api('POST', '/api/fm/chunk/init', { disk, path: key, size: file.size });
+            const initData = await this._retryRateLimited(() => this.api('POST', '/api/fm/chunk/init', { disk, path: key, size: file.size }));
             const uploadId = initData.upload_id;
             key = initData.key || key;
             const totalParts = Math.ceil(file.size / CHUNK_SIZE);
@@ -2200,9 +2242,9 @@ function fluxFilesApp() {
                 const chunk = file.slice(start, end);
 
                 // Get presigned URL for this part
-                const presignData = await this.api('POST', '/api/fm/chunk/presign', {
+                const presignData = await this._retryRateLimited(() => this.api('POST', '/api/fm/chunk/presign', {
                     disk, key, upload_id: uploadId, part_number: partNumber, size: file.size
-                });
+                }));
 
                 // Upload chunk directly to S3/R2 — retry a couple of times on a
                 // transient failure before giving up. Without checking res.ok, a
@@ -2245,15 +2287,15 @@ function fluxFilesApp() {
                 }
 
                 // Complete the multipart upload
-                await this.api('POST', '/api/fm/chunk/complete', {
+                await this._retryRateLimited(() => this.api('POST', '/api/fm/chunk/complete', {
                     disk, key, upload_id: uploadId, parts
-                });
+                }));
 
                 return true;
             } catch (err) {
                 // Abort on failure
                 try {
-                    await this.api('POST', '/api/fm/chunk/abort', { disk, key, upload_id: uploadId });
+                    await this._retryRateLimited(() => this.api('POST', '/api/fm/chunk/abort', { disk, key, upload_id: uploadId }));
                 } catch (_) {}
                 throw err;
             }

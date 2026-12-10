@@ -157,6 +157,7 @@
     "max_size": "Max {size} par fichier",
     "all_types": "Tous les types acceptés",
     "uploading": "Import en cours...",
+    "rate_wait": "Limite d’envoi atteinte, reprise dans {seconds} s",
     "complete": "Import terminé",
     "error": "Échec de l'import : {message}",
     "duplicate": "Ce fichier existe déjà. L'utiliser quand même ?",

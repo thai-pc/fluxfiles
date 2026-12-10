@@ -157,6 +157,7 @@
     "max_size": "Dosya başına en fazla {size}",
     "all_types": "Tüm türler kabul edilir",
     "uploading": "Yükleniyor...",
+    "rate_wait": "Yükleme sınırına ulaşıldı, {seconds} sn sonra devam edilecek",
     "complete": "Yükleme tamamlandı",
     "error": "Yükleme başarısız: {message}",
     "duplicate": "Dosya zaten mevcut. Yine de kullanılsın mı?",

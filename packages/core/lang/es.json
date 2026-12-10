@@ -157,6 +157,7 @@
     "max_size": "Máx. {size} por archivo",
     "all_types": "Se aceptan todos los tipos",
     "uploading": "Subiendo...",
+    "rate_wait": "Límite de subida alcanzado, se reanuda en {seconds} s",
     "complete": "Subida completada",
     "error": "Error al subir: {message}",
     "duplicate": "El archivo ya existe. ¿Usarlo de todos modos?",

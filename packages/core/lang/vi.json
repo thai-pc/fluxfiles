@@ -157,6 +157,7 @@
     "max_size": "Tối đa {size} mỗi file",
     "all_types": "Chấp nhận mọi loại file",
     "uploading": "Đang tải lên...",
+    "rate_wait": "Đã đạt giới hạn tải lên, tiếp tục sau {seconds} giây",
     "complete": "Tải lên thành công",
     "error": "Tải lên thất bại: {message}",
     "duplicate": "File đã tồn tại. Vẫn tiếp tục?",

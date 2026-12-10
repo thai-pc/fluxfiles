@@ -157,6 +157,7 @@
     "max_size": "1ファイルあたり最大 {size}",
     "all_types": "すべてのファイル形式に対応",
     "uploading": "アップロード中...",
+    "rate_wait": "アップロード上限に達しました。{seconds}秒後に再開します",
     "complete": "アップロード完了",
     "error": "アップロード失敗：{message}",
     "duplicate": "同名のファイルが存在します。このまま使用しますか？",
