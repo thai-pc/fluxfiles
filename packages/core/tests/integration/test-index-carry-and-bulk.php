@@ -176,7 +176,11 @@ test('copy across disks keeps the entry on the destination disk', function () {
     $before = index($root)['a.txt'];
     $fm->crossCopy('local', 'a.txt', 'other', 'a.txt');
     $idx = json_decode((string) file_get_contents("{$root}-other/_fluxfiles/index.json"), true);
-    assertEq($before, $idx['a.txt'] ?? null, 'cross-disk copy entry');
+    // As above: a copy gets its own timestamps.
+    $copy = $idx['a.txt'] ?? [];
+    assertTrue(($copy['created'] ?? 0) >= $before['created'] && ($copy['modified'] ?? 0) >= $before['modified'], 'copy timestamps not older');
+    unset($before['created'], $before['modified'], $copy['created'], $copy['modified']);
+    assertEq($before, $copy, 'cross-disk copy entry (apart from timestamps)');
     rmrf($root); rmrf($root . '-other');
 });
 
