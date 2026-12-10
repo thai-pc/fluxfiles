@@ -5,8 +5,10 @@ declare(strict_types=1);
 $disks = [
     'local' => [
         'driver' => 'local',
-        'root'   => __DIR__ . '/../storage/uploads',
-        'url'    => '/storage/uploads',
+        // Folder and public URL base. Unset or empty = the bundled storage/uploads.
+        // FLUXFILES_LOCAL_ROOT is also the folder the demo-mode purge sweeps.
+        'root'   => ($_ENV['FLUXFILES_LOCAL_ROOT'] ?? '') ?: __DIR__ . '/../storage/uploads',
+        'url'    => ($_ENV['FLUXFILES_LOCAL_URL'] ?? '') ?: '/storage/uploads',
         // Gated media: when true, files are served through per-file /api/fm/stream
         // tokens (Range-capable) instead of the static `url`. The disk root must
         // then NOT be served statically by the web server. Default off.
