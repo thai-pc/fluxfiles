@@ -8,6 +8,16 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Internal
+- **Route manifest, stage 3 (Laravel):** the adapter registers its core routes from the manifest (`FluxFiles\Laravel\Http\RouteTable`: the manifest says which routes Laravel serves and their auth posture, `RouteTable::HANDLERS` names the controller method). A new core route given to Laravel without a method fails the smoke test. `php artisan route:list` is unchanged (same 98 routes, actions and middleware), and `route:cache` still works. The old path-only parity test is removed.
+- **Route manifest, stage 3 (WordPress):** the plugin's core routes are generated from the manifest (`scripts/gen-wp-routes.php` → `includes/FluxFilesRoutes.generated.php`), still one literal `register_rest_route` call with a literal `permission_callback` per route, as WordPress.org review requires. The smoke test fails when the file is stale or a served route has no handler. The registered REST routes are unchanged (same 86 endpoints, callbacks and permission callbacks); Plugin Check 0 errors / 0 warnings.
+
+## [1.0.81] — 2026-12-11
+
+> Released: `core-v1.11.0`.
+
+Groundwork for 2.0: the standalone router serves every route from handler classes chosen by the route manifest, and the DB metadata handler runs its SQL through an executor, so the Laravel and WordPress adapters can share it. One fix for the DB backend on PostgreSQL. No API or behaviour change otherwise.
+
 ### Fixed
 - **Audit chain on PostgreSQL:** with the DB backend on PostgreSQL, the first audit entry of every disk failed to verify, because the `CHAR(64)` column pads its empty `prev_hash` to 64 spaces. Hashes are now trimmed on read.
 
@@ -16,8 +26,6 @@ entry's `> Released:` line names the exact tags it shipped.
 - **Route manifest, stage 3 (core, part 1):** the standalone router serves the file and trash routes (15) from handler classes in `api/Http/Handlers/`, looked up by the route's manifest op; the other routes still use `index.php`'s branches until their area moves. JSON body parsing has one implementation (`Http\Handlers\Input`). The WordPress plugin does not ship these handlers. No behaviour change.
 - **Route manifest, stage 3 (core, part 2):** metadata (`/meta`, `/metadata` GET/PUT/DELETE, export, import), editing (presign, crop, watermark and its removal, AI tags) and file tools (content read/save, zip, extract, chmod, search, folder search, optimize) move to `MetadataHandlers`, `EditHandlers` and `ToolHandlers`, with the helper functions only they used. `index.php`: 1939 → 1520 lines. No behaviour change.
 - **Route manifest, stage 3 (core, part 3):** every remaining bearer route moves to `Http\Handlers` (licence, share/intake operator side, paid-module tools and connection tests, usage, audit/compliance/retention/legal hold/disk doctor, chunk uploads). `routeRequest()` is now the chunk scan guard, one Registry lookup and the 404; `index.php`: 1520 → about 1000 lines. The fail-closed refusal of `/chunk/*` while virus or DLP scanning is on moves to `ChunkHandlers::refuseUnscannable()`, still checked before any chunk route is looked up and again in each chunk handler; CI checks both. No behaviour change.
-- **Route manifest, stage 3 (Laravel):** the adapter registers its core routes from the manifest (`FluxFiles\Laravel\Http\RouteTable`: the manifest says which routes Laravel serves and their auth posture, `RouteTable::HANDLERS` names the controller method). A new core route given to Laravel without a method fails the smoke test. `php artisan route:list` is unchanged (same 98 routes, actions and middleware), and `route:cache` still works. The old path-only parity test is removed.
-- **Route manifest, stage 3 (WordPress):** the plugin's core routes are generated from the manifest (`scripts/gen-wp-routes.php` → `includes/FluxFilesRoutes.generated.php`), still one literal `register_rest_route` call with a literal `permission_callback` per route, as WordPress.org review requires. The smoke test fails when the file is stale or a served route has no handler. The registered REST routes are unchanged (same 86 endpoints, callbacks and permission callbacks); Plugin Check 0 errors / 0 warnings.
 
 ## [1.0.80] — 2026-12-11
 
