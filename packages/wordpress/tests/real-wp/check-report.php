@@ -27,28 +27,52 @@ $findings = [];   // [type, file, line, code, message]
 $recognised = false;
 
 if ($kind === 'plugin-check') {
-    if (str_contains($raw, 'Checks complete. No errors found.')) {
-        $recognised = true;
-    }
-    $current = null;
+    // Fail closed: every `FILE:` header must be followed directly by a JSON array that
+    // decodes into findings. A header with anything else after it (an empty line, a
+    // truncated array, a PHP fatal), a `[` line outside a block or one that does not
+    // decode, or a PHP fatal anywhere makes the whole output unrecognised: one file's
+    // ERRORs must never vanish while the others parse. The success string counts only
+    // when there is no `FILE:` block at all.
+    $broken = false;
+    $blocks = 0;
+    $current = null;   // the header still waiting for its array
     foreach (preg_split('/\R/', $raw) as $line) {
+        if (preg_match('/PHP (Fatal|Parse) error/', $line)) {
+            $broken = true;
+            break;
+        }
+        if ($current !== null) {
+            $rows = str_starts_with($line, '[') ? json_decode($line, true) : null;
+            if (!is_array($rows)) {
+                $broken = true;
+                break;
+            }
+            foreach ($rows as $r) {
+                if (!is_array($r) || !in_array($r['type'] ?? null, ['ERROR', 'WARNING'], true)) {
+                    $broken = true;
+                    break 2;
+                }
+                $findings[] = [$r['type'], $current, (int) ($r['line'] ?? 0),
+                    (string) ($r['code'] ?? ''), html_entity_decode((string) ($r['message'] ?? ''), ENT_QUOTES)];
+            }
+            $blocks++;
+            $current = null;
+            continue;
+        }
         if (str_starts_with($line, 'FILE: ')) {
             $current = substr($line, 6);
             continue;
         }
-        if ($current !== null && str_starts_with(ltrim($line), '[')) {
-            $rows = json_decode($line, true);
-            if (!is_array($rows)) {
-                continue;
-            }
-            $recognised = true;
-            foreach ($rows as $r) {
-                $findings[] = [(string) ($r['type'] ?? '?'), $current, (int) ($r['line'] ?? 0),
-                    (string) ($r['code'] ?? ''), html_entity_decode((string) ($r['message'] ?? ''), ENT_QUOTES)];
-            }
-            $current = null;
+        if (str_starts_with(ltrim($line), '[')) {
+            $broken = true;   // findings with no FILE: header
+            break;
         }
     }
+    if ($current !== null) {
+        $broken = true;       // a header at EOF with no array
+    }
+    $success = str_contains($raw, 'Checks complete. No errors found.');
+    $recognised = !$broken && ($blocks > 0 xor $success);
 } else {
     // PHPCS may print warnings (e.g. about the PHP version) before the JSON object.
     $start = strpos($raw, '{"totals"');

@@ -46,10 +46,12 @@ jobs:
         run: |
           PKG="${MONOREPO_TAG%%-v*}"
           VERSION="${MONOREPO_TAG#"${PKG}"-v}"
-          case "$VERSION" in
-            [0-9]*.[0-9]*.[0-9]*) ;;
-            *) echo "::error::Expected ${PKG}-vX.Y.Z, got ${MONOREPO_TAG}"; exit 1 ;;
-          esac
+          # Strict X.Y.Z: a glob would let `core-v2.0.0-rc.1` through as a full release
+          # (and Latest). Pre-releases are not published by this workflow.
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Expected ${PKG}-vX.Y.Z, got ${MONOREPO_TAG}"
+            exit 1
+          fi
           MINOR="${VERSION%.*}"
 
           if ! bash scripts/changelog-entry.sh "$MONOREPO_TAG" > /tmp/entry.md 2>/tmp/entry.err; then
@@ -88,7 +90,6 @@ jobs:
             # The entry's `###` sections sit under the `##` title above.
             sed 's/^### /#### /' /tmp/entry.md
           } > /tmp/notes.md
-          cat /tmp/notes.md
 
       - name: Publish the release
         env:
@@ -104,9 +105,11 @@ jobs:
 
           # The repo's "Latest release" is the core server, which is what a visitor is
           # looking for. Only the highest core tag takes it, so a patch release on an
-          # older line (core-v1.9.8 after core-v1.10.0) does not steal it.
+          # older line (core-v1.9.8 after core-v1.10.0) does not steal it. Only strict
+          # X.Y.Z tags count: `sort -V` puts core-v2.0.0-rc.1 after core-v2.0.0.
           LATEST=false
-          if [ "$PKG" = "core" ] && [ "$(git tag --list 'core-v[0-9]*' | sort -V | tail -1)" = "$MONOREPO_TAG" ]; then
+          HIGHEST=$(git tag --list 'core-v*' | grep -E '^core-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ "$PKG" = "core" ] && [ "$HIGHEST" = "$MONOREPO_TAG" ]; then
             LATEST=true
           fi
 

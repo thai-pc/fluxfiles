@@ -27,7 +27,7 @@ ID="fxact$$"
 mkdir -p "$ROOT/build"
 WORK="$(mktemp -d "$ROOT/build/activation.XXXXXX")"
 cleanup() {
-    docker rm -f "$ID-wp" "$ID-db" >/dev/null 2>&1 || true
+    docker rm -f -v "$ID-wp" "$ID-db" >/dev/null 2>&1 || true
     docker network rm "$ID" >/dev/null 2>&1 || true
     rm -rf "$WORK"
 }

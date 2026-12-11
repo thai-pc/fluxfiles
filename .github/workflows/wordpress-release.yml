@@ -94,7 +94,9 @@ jobs:
       # WordPress.org Plugin Check on the exact bytes about to ship (check-wp-dist.php
       # is not a substitute): any ERROR stops the release.
       - name: Plugin Check on the release ZIP
-        run: bash packages/wordpress/tests/real-wp/plugin-check.sh build/fluxfiles.zip
+        run: |
+          php packages/wordpress/tests/real-wp/check-report-selftest.php
+          bash packages/wordpress/tests/real-wp/plugin-check.sh build/fluxfiles.zip
 
       - name: Publish the release
         env:

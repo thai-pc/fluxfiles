@@ -164,7 +164,7 @@ fi
 refs=()
 for tag in "${to_push[@]}"; do refs+=("refs/tags/$tag"); done
 if [ "$dry" = 1 ]; then
-    echo "Dry run, would run: git push $REMOTE ${refs[*]}"
+    echo "Dry run, would run: git push --atomic $REMOTE ${refs[*]}"
     exit 0
 fi
-git -C "$ROOT" push "$REMOTE" "${refs[@]}"
+git -C "$ROOT" push --atomic "$REMOTE" "${refs[@]}"
