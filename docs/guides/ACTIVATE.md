@@ -41,8 +41,14 @@ reason (for example `license does not entitle this module`).
 **Where the module is written** (first match wins; the autoloader searches the same places):
 
 1. `FLUXFILES_MODULES_PATH`, if you set it: an absolute directory, module goes to `<path>/<module>/`.
-2. `<your project>/vendor/fluxfiles/<module>/`, when FluxFiles is a Composer dependency.
-3. FluxFiles' own `vendor/fluxfiles/<module>/` (git clone, release zip, Docker image).
+2. The data directory's `modules/`, which is **outside `vendor/`** so a redeploy keeps it:
+   - `FLUXFILES_STORAGE_PATH/modules`, if you set that variable;
+   - Docker image, git clone or release zip: `packages/core/storage/modules`. This is inside the `storage` volume the Docker guide mounts, so mount that volume;
+   - Laravel, and any Composer project that has a `storage/` directory: `<project>/storage/fluxfiles/modules`.
+3. Only for a Composer project with no `storage/` directory and neither variable set: `vendor/fluxfiles/<module>/`. The CLI then tells you to set `FLUXFILES_STORAGE_PATH`, because the next `composer install` rebuilds `vendor/`.
+
+Modules installed under `vendor/fluxfiles/` by an earlier release are still found, after
+these places, so nothing breaks. The next `update` writes the new place, and that copy wins.
 
 `update --all` carries on past a module that fails and exits non-zero if any did, so it
 is safe in a deploy script. A module your licence includes but that has no release yet is
@@ -61,11 +67,10 @@ You do **not** need `composer dump-autoload`: FluxFiles loads installed modules 
 (`packages/core/modules-autoload.php`), precisely because Composer cannot see a directory that
 is not in `composer.json`.
 
-> **Composer, Docker redeploys and `vendor/`.** Anything under `vendor/` is rebuilt by
-> `composer install` and by a new image, which silently removes a module installed into it
-> (the app then answers `501 module_not_installed`). Either re-run `update --all` as the
-> last step of every deploy, or keep modules outside `vendor/` with `FLUXFILES_MODULES_PATH`.
-> The deploy hook:
+> **Redeploys.** Modules live in the data directory above, not in `vendor/`,
+> so `composer install` and a new Docker image no longer remove them (Docker: keep the
+> `storage` volume mounted). Running `update --all` as the last step of a deploy is still a
+> good habit: it picks up new module releases.
 >
 > ```bash
 > composer install --no-dev --optimize-autoloader
@@ -74,20 +79,24 @@ is not in `composer.json`.
 
 ### Docker
 
-Mount a volume for the modules and point `FLUXFILES_MODULES_PATH` at it, so they survive
-an image upgrade. The key goes in as an environment variable, not baked into the image.
+Modules install into the image's `storage` directory (`/app/packages/core/storage/modules`).
+That is the volume the [Docker guide](GUIDE.md) already mounts for uploads, so they survive an
+image upgrade with nothing extra. The key goes in as an environment variable, not baked into
+the image.
 
 ```bash
 docker run -d --name fluxfiles \
   -e FLUXFILES_SECRET=… \
   -e FLUXFILES_LICENSE_KEY='eyJhbGciOi…' \
-  -e FLUXFILES_MODULES_PATH=/data/modules \
-  -v fluxfiles-modules:/data/modules \
+  -v fluxfiles-data:/app/packages/core/storage \
   fluxfiles-prod
 
 docker exec fluxfiles php /app/packages/core/bin/fluxfiles update --all
 docker exec fluxfiles php /app/packages/core/bin/fluxfiles license status
 ```
+
+To keep modules on a volume of their own, set `FLUXFILES_MODULES_PATH` (for example
+`-e FLUXFILES_MODULES_PATH=/data/modules -v fluxfiles-modules:/data/modules`).
 
 PHP-FPM runs as `www-data`: the files `docker exec` creates (as root) are readable by it,
 so nothing more is needed. If you run the exec as another user, it must be able to write
@@ -101,8 +110,10 @@ volume, a new image only needs the same `-v` and `-e` flags.
 
 1. Put the key in the app's `.env`: `FLUXFILES_LICENSE_KEY=…`
 2. Run `php vendor/bin/fluxfiles update --all` (Laravel's own `.env` is read; no extra setup).
-3. Modules land in `vendor/fluxfiles/<module>/`, and **`composer install` wipes them**.
-   Add the command to your deploy script right after it:
+3. Modules land in `storage/fluxfiles/modules/`, outside `vendor/`, so `composer install`
+   keeps them. With release-per-directory deploys (Capistrano, Deployer, Envoyer), `storage/`
+   is normally shared between releases, so install once. Running the command after each deploy
+   still picks up new module releases:
 
    ```bash
    composer install --no-dev --optimize-autoloader
@@ -110,8 +121,9 @@ volume, a new image only needs the same `-v` and `-e` flags.
    php artisan optimize
    ```
 
-   Or set `FLUXFILES_MODULES_PATH=/var/www/shared/fluxfiles-modules` (a directory that
-   outlives releases, such as a Capistrano/Deployer `shared/` dir) and install once.
+   If you moved FluxFiles' storage with `fluxfiles.storage_path` in `config/fluxfiles.php`,
+   set `FLUXFILES_STORAGE_PATH` to the same absolute directory, so the CLI writes where the
+   app looks.
 
 ### Offline (air-gapped) hosts
 

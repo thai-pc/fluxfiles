@@ -9,11 +9,16 @@ namespace FluxFiles;
  * installer and the autoloader ({@see ModuleAutoloader}, `modules-autoload.php`) cannot
  * disagree. Destination, first match wins:
  *
- *   1. `FLUXFILES_MODULES_PATH`: an absolute directory chosen by the operator (e.g. a
- *      persistent volume in Docker). The module goes to `<path>/<module>`.
- *   2. the host project's Composer vendor: `<vendor>/fluxfiles/<module>`, when core is
- *      itself installed as a dependency (`<vendor>/fluxfiles/fluxfiles`).
- *   3. core's own `<core>/vendor/fluxfiles/<module>` (standalone, git clone, Docker image).
+ *   1. `FLUXFILES_MODULES_PATH`: an absolute directory chosen by the operator. The module
+ *      goes to `<path>/<module>`.
+ *   2. `<data dir>/modules/<module>` ({@see DataDir}): outside `vendor/`, so a redeploy
+ *      (`composer install`, a new Docker image) does not remove it.
+ *   3. the host project's Composer vendor: `<vendor>/fluxfiles/<module>`, when core is
+ *      itself installed as a dependency and there is no data dir (no `storage/`).
+ *   4. core's own `<core>/vendor/fluxfiles/<module>`.
+ * 3 and 4 are also where modules installed before the data dir existed live; they are
+ * still searched, after 1 and 2, so an older install keeps working and the next update
+ * (written to 2) takes precedence.
  *
  * Never the monorepo sibling `packages/<module>`: the autoloader deliberately does not
  * search it, so a module installed there would report success and answer
@@ -88,6 +93,10 @@ final class ModulePaths
         $envDir = self::envDir($env);
         if ($envDir !== null) {
             $bases[] = $envDir;
+        }
+        $data = DataDir::modulesDir($env, $coreRoot);
+        if ($data !== null && !in_array($data, $bases, true)) {
+            $bases[] = $data;
         }
         $host = self::hostBase($coreRoot);
         if ($host !== null) {

@@ -8,6 +8,17 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Changed
+- Core: paid modules install into a **data directory outside `vendor/`**, so `composer install` and a new Docker image no longer remove them (they used to answer `501 module_not_installed` after a redeploy). The data directory is chosen by `DataDir`, the first that applies:
+  - `FLUXFILES_STORAGE_PATH`;
+  - `<project>/storage/fluxfiles` for a Composer project with a `storage/` directory, such as Laravel;
+  - core's own `storage/` for Docker, a git clone or a release zip. On Docker this is the volume the guide already mounts.
+
+  Modules go to `<data dir>/modules/<module>`. `FLUXFILES_MODULES_PATH` still wins. Modules installed in `vendor/fluxfiles/` by earlier releases are still found, after the new location, so nothing breaks. A Composer project with neither a `storage/` directory nor the variable keeps the vendor location, and the CLI says what to set. The Laravel provider also searches `<fluxfiles.storage_path>/modules`. Design: `docs/design/ACTIVATION-UX-DESIGN.md` §1.
+
+### Security
+- Docker build context: `.dockerignore` now excludes `storage/license/` (a refreshed licence key) and `storage/modules/` (paid module code). Before, a dev checkout that had run `fluxfiles license refresh` would copy its key into an image built with `docker/Dockerfile` (`COPY . .`). `.gitignore` excludes `packages/core/storage/modules/` too, and `test-dockerignore-private.php` requires both entries.
+
 ## [1.0.78] — 2026-12-11
 
 > Released: `core-v1.9.7`. WordPress 1.3.12 bundles it.

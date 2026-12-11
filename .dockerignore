@@ -13,6 +13,9 @@ packages/core/storage/tus
 **/storage/rate_limit.json
 **/storage/rate_limit.d
 **/storage/demo_ip.json
+# a refreshed or activated licence key (a secret) and paid modules installed into the data dir
+**/storage/license
+**/storage/modules
 **/.env
 # .env backups the e2e global-setup scripts write (full copies, secret included)
 **/.env.*
