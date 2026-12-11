@@ -49,6 +49,9 @@ function assertEqual($e, $a, string $m = ''): void { if ($e !== $a) throw new \R
 if (!defined('ABSPATH')) {
     define('ABSPATH', sys_get_temp_dir() . '/');
 }
+if (!function_exists('esc_html')) {
+    function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES); }
+}
 if (!defined('ARRAY_A')) {
     define('ARRAY_A', 'ARRAY_A');
 }
@@ -57,6 +60,8 @@ if (!defined('ARRAY_A')) {
 // run against core at this adapter's declared composer floor.
 $coreAutoload = getenv('FLUXFILES_CORE_AUTOLOAD') ?: __DIR__ . '/../../core/vendor/autoload.php';
 require_once $coreAutoload;
+require_once __DIR__ . '/../includes/FluxFilesWpdbDialect.php';
+require_once __DIR__ . '/../includes/FluxFilesWpdbExecutor.php';
 require_once __DIR__ . '/../includes/FluxFilesDbMetadataHandler.php';
 require_once __DIR__ . '/../includes/FluxFilesRateLimiterStorage.php';
 
@@ -71,19 +76,27 @@ use FluxFiles\DiskManager;
 class WpdbPdoShim
 {
     public string $prefix;
+    public string $charset = 'utf8mb4';
+    public string $last_error = '';
     private \PDO $pdo;
 
     public function __construct(\PDO $pdo, string $prefix)
     {
+        // Like $wpdb: a failed statement returns false and sets last_error; it never throws.
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_SILENT);
         $this->pdo = $pdo;
         $this->prefix = $prefix;
     }
 
-    public function prepare(string $sql, $args)
+    /** wpdb::prepare(): %s (quoted), %d, %i (identifier), %% (a literal %). */
+    public function prepare(string $sql, ...$args)
     {
-        $args = is_array($args) ? $args : array_slice(func_get_args(), 1);
+        $args = count($args) === 1 && is_array($args[0]) ? $args[0] : $args;
         $i = 0;
-        return preg_replace_callback('/%s|%d|%i/', function ($m) use (&$i, $args) {
+        return preg_replace_callback('/%%|%s|%d|%i/', function ($m) use (&$i, $args) {
+            if ($m[0] === '%%') {
+                return '%';
+            }
             $v = $args[$i++] ?? null;
             if ($m[0] === '%i') {
                 return '`' . str_replace('`', '``', (string) $v) . '`';
@@ -95,35 +108,58 @@ class WpdbPdoShim
         }, $sql);
     }
 
+    public function esc_like($s)
+    {
+        return addcslashes((string) $s, '_%\\');
+    }
+
+    public function suppress_errors($on = true)
+    {
+        return false;
+    }
+
+    private function run(string $sql)
+    {
+        $this->last_error = '';
+        $stmt = $this->pdo->query($sql);
+        if ($stmt === false) {
+            $this->last_error = (string) ($this->pdo->errorInfo()[2] ?? 'error');
+            return false;
+        }
+        return $stmt;
+    }
+
     public function query(string $sql)
     {
-        $affected = $this->pdo->exec($sql);
-        return $affected === false ? false : $affected;
+        $stmt = $this->run($sql);
+        return $stmt === false ? false : $stmt->rowCount();
     }
 
     public function get_row(string $sql, $output = null)
     {
-        $stmt = $this->pdo->query($sql);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stmt = $this->run($sql);
+        $row = $stmt === false ? false : $stmt->fetch(\PDO::FETCH_ASSOC);
         return $row === false ? null : $row;
     }
 
-    public function get_results(string $sql, $output = null): array
+    public function get_results(string $sql, $output = null)
     {
-        $stmt = $this->pdo->query($sql);
-        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $stmt = $this->run($sql);
+        return $stmt === false ? null : $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 
     public function get_var(string $sql)
     {
-        $stmt = $this->pdo->query($sql);
-        $row = $stmt->fetch(\PDO::FETCH_NUM);
+        $stmt = $this->run($sql);
+        $row = $stmt === false ? false : $stmt->fetch(\PDO::FETCH_NUM);
         return $row === false ? null : $row[0];
     }
 
     public function get_charset_collate(): string
     {
-        return 'DEFAULT CHARSET=utf8mb4';
+        // A typical site: utf8mb4 with a case-insensitive default collation, which is why
+        // the schema adds `_bin` to its key columns.
+        return 'DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci';
     }
 }
 
@@ -139,110 +175,39 @@ $tAudit = $prefix . 'fluxfiles_audit_log';
 $tHolds = $prefix . 'fluxfiles_legal_holds';
 $tRate = $prefix . 'fluxfiles_rate_limits';
 
-foreach ([$tFileMeta, $tDirs, $tTrash, $tAudit, $tHolds, $tRate] as $t) {
-    $pdo->exec("DROP TABLE IF EXISTS {$t}");
-}
-
-$pdo->exec("CREATE TABLE {$tFileMeta} (
-  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  disk varchar(64) NOT NULL,
-  owner varchar(191) NULL,
-  path TEXT COLLATE utf8mb4_bin NOT NULL,
-  path_hash char(64) NOT NULL,
-  title text NULL,
-  alt_text text NULL,
-  caption text NULL,
-  tags text NULL,
-  mime varchar(191) NULL,
-  size bigint(20) NULL,
-  width int(11) NULL,
-  height int(11) NULL,
-  file_hash varchar(64) NULL,
-  watermarked smallint(6) NULL,
-  object_uuid varchar(64) NULL,
-  created_at bigint(20) NULL,
-  modified_at bigint(20) NULL,
-  extra JSON NULL,
-  PRIMARY KEY (id),
-  UNIQUE KEY disk_path_hash (disk,path_hash),
-  KEY disk_owner (disk,owner),
-  KEY disk_file_hash (disk,file_hash),
-  KEY disk_path (disk,path(191))
-) DEFAULT CHARSET=utf8mb4");
-
-$pdo->exec("CREATE TABLE {$tDirs} (
-  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  disk varchar(64) NOT NULL,
-  path TEXT COLLATE utf8mb4_bin NOT NULL,
-  path_hash char(64) NOT NULL,
-  created_at bigint(20) NULL,
-  PRIMARY KEY (id),
-  UNIQUE KEY disk_path_hash (disk,path_hash),
-  KEY disk_path (disk,path(191))
-) DEFAULT CHARSET=utf8mb4");
-
-$pdo->exec("CREATE TABLE {$tTrash} (
-  disk varchar(64) NOT NULL,
-  id varchar(64) NOT NULL,
-  owner varchar(191) NULL,
-  original_key text NOT NULL,
-  basename varchar(512) NULL,
-  is_dir smallint(6) DEFAULT 0,
-  size bigint(20) NULL,
-  deleted_at bigint(20) NULL,
-  variants JSON NULL,
-  meta JSON NULL,
-  files JSON NULL,
-  dirs JSON NULL,
-  PRIMARY KEY (disk,id),
-  KEY disk_owner (disk,owner),
-  KEY disk_deleted_at (disk,deleted_at)
-) DEFAULT CHARSET=utf8mb4");
-
-$pdo->exec("CREATE TABLE {$tAudit} (
-  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  disk varchar(64) NOT NULL,
-  owner varchar(191) NULL,
-  action varchar(191) NOT NULL,
-  file_key text NULL,
-  ip varchar(64) NULL,
-  user_agent text NULL,
-  detail text NULL,
-  created_at bigint(20) NOT NULL,
-  PRIMARY KEY (id),
-  KEY disk_owner_created_at (disk,owner,created_at),
-  KEY disk_created_at (disk,created_at),
-  KEY disk_action_created_at (disk,action,created_at)
-) DEFAULT CHARSET=utf8mb4");
-
-$pdo->exec("CREATE TABLE {$tHolds} (
-  disk varchar(64) NOT NULL,
-  id varchar(64) NOT NULL,
-  path TEXT COLLATE utf8mb4_bin NOT NULL,
-  is_dir smallint(6) DEFAULT 0,
-  reason text NULL,
-  placed_by varchar(191) NULL,
-  placed_at bigint(20) NULL,
-  released_at bigint(20) NULL,
-  released_by varchar(191) NULL,
-  release_reason text NULL,
-  placed_by_scope text NULL,
-  PRIMARY KEY (disk,id),
-  KEY disk_released_at (disk,released_at)
-) DEFAULT CHARSET=utf8mb4");
-
-// Matches FluxFilesDbSchema's fluxfiles_rate_limits (the db-mode rate limiter's table).
-$pdo->exec("CREATE TABLE {$tRate} (
-  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  identifier varchar(191) NOT NULL,
-  bucket varchar(16) NOT NULL,
-  ts bigint(20) NOT NULL,
-  PRIMARY KEY (id),
-  KEY identifier_bucket_ts (identifier,bucket,ts)
-) DEFAULT CHARSET=utf8mb4");
-
 global $wpdb;
 $wpdb = new WpdbPdoShim($pdo, $prefix);
+
+// The plugin's REAL schema (FluxFilesDbSchema::install()), not a hand-written copy, so the
+// tests run on the columns, collations and indexes a site actually has.
+require_once __DIR__ . '/../includes/FluxFilesDbSchema.php';
+foreach (['file_metadata', 'directories', 'trash', 'audit_log', 'audit_chain_head', 'legal_holds', 'rate_limits'] as $t) {
+    $pdo->exec("DROP TABLE IF EXISTS {$prefix}fluxfiles_{$t}");
+}
+$GLOBALS['FX_WP_OPTIONS'] = [];
+if (!function_exists('get_option')) {
+    function get_option($k, $d = false) { return $GLOBALS['FX_WP_OPTIONS'][$k] ?? $d; }
+    function update_option($k, $v, $autoload = null) { $GLOBALS['FX_WP_OPTIONS'][$k] = $v; return true; }
+    function delete_option($k) { unset($GLOBALS['FX_WP_OPTIONS'][$k]); return true; }
+    function set_transient($k, $v, $ttl = 0) { return true; }
+    function delete_transient($k) { return true; }
+}
+if (!function_exists('dbDelta')) {
+    /** dbDelta() on fresh tables is one CREATE TABLE per statement. */
+    function dbDelta($sql)
+    {
+        global $wpdb;
+        foreach (array_filter(array_map('trim', explode(";\n", (string) $sql))) as $stmt) {
+            $wpdb->query(rtrim($stmt, ';'));
+        }
+        return [];
+    }
+}
+if (!FluxFilesDbSchema::install()) {
+    fwrite(STDERR, 'FluxFilesDbSchema::install() failed: ' . ($GLOBALS['FX_WP_OPTIONS']['fluxfiles_db_error'] ?? '?') . "\n");
+    exit(1);
+}
+
 
 $storageRoot = sys_get_temp_dir() . '/ff_test_wp_db_metadata_storage_' . getmypid();
 if (is_dir($storageRoot)) {
@@ -256,6 +221,19 @@ $diskManager = new DiskManager([
 
 $repo = new FluxFilesDbMetadataHandler($diskManager);
 $disk = 'local';
+
+// The host-neutral contract (core's tests/support/db-metadata-contract.php) first, on the
+// real schema through FluxFilesWpdbExecutor; then a clean slate for this file's own tests.
+echo "\n{$yellow}► the DB metadata contract (wpdb, MySQL){$reset}\n";
+require_once __DIR__ . '/../../core/tests/support/db-metadata-contract.php';
+foreach (fx_db_contract_tests($repo, $disk, $diskManager, $storageRoot) as $name => $fn) {
+    test($name, $fn);
+}
+foreach (['file_metadata', 'directories', 'trash', 'audit_log', 'audit_chain_head', 'legal_holds', 'rate_limits'] as $t) {
+    $pdo->exec("DELETE FROM {$prefix}fluxfiles_{$t}");
+}
+exec('rm -rf ' . escapeshellarg($storageRoot));
+mkdir($storageRoot, 0775, true);
 
 echo "\n{$cyan}╔══════════════════════════════════════════════════╗{$reset}\n";
 echo "{$cyan}║   FluxFilesDbMetadataHandler (PDO-shimmed wpdb) Suite    ║{$reset}\n";

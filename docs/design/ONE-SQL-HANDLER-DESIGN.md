@@ -1,6 +1,6 @@
 # One SQL handler: core's DB metadata handler on all three hosts
 
-> Status: **stages 1–2 built** (2026-12-11): `Db\SqlExecutor`, `PdoExecutor`, the contract suite, Laravel on core's handler; WordPress next. Part of the 2.0 plan (phase 3, item 2). Owner decision 2026-12-11: all three hosts, WordPress included.
+> Status: **built** (2026-12-11): stage 1 in core-v1.11.0, Laravel in laravel-v1.2.0, WordPress in the next plugin release. Part of the 2.0 plan (phase 3, item 2). Owner decision 2026-12-11: all three hosts, WordPress included.
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem
@@ -127,7 +127,7 @@ The rule is "core's behaviour wins". Each case below says what changes for which
 These do not move data and ship with the host's own PR:
 
 - **Laravel migration `2026_09_01`** runs two raw statements without the connection's table prefix: the path index and the `utf8mb4_bin` MODIFY. Both fail on a prefixed connection. The MODIFY also drops `NOT NULL` from `path`, and both check `mysql` only, not `mariadb`. A new migration repairs installs that are already migrated; the old one is fixed for fresh installs.
-- **WordPress `FluxFilesDbSchema`**: `trash.is_dir` and `legal_holds.is_dir` become `NOT NULL DEFAULT 0` like the other hosts (the schema version is bumped, and dbDelta applies it).
+- **WordPress `FluxFilesDbSchema`**: `trash.is_dir` and `legal_holds.is_dir` stay nullable. Core's handler always writes 0 or 1, so the difference is not observable, and dbDelta does not reliably change a column's nullability. *(Dropped while building.)*
 
 ## Stages (one PR each)
 
@@ -157,6 +157,24 @@ These do not move data and ship with the host's own PR:
    - Change the build and check-wp-dist, and fix the schema.
    - The env-gated MySQL test runs the contract suite on the real `FluxFilesDbSchema` through a `$wpdb` stand-in that behaves like `$wpdb`: real `prepare()` placeholder rules, `last_error`, no exceptions. CI already runs that job against MySQL.
    - Before the PR merges: Plugin Check 0/0 on the built zip, and activation on an old-DB site. The next `wordpress-v` release carries it.
+
+### As built (WordPress)
+
+- **Handler and executor.** `FluxFilesDbMetadataHandler` is a 26-line subclass of core's handler, run through `FluxFilesWpdbExecutor`. The old literal-SQL handler (1054 lines) is gone. `FluxFilesWpdbDialect` (a `MysqlDialect` that implements core's new `BinaryCompareDialect`) keeps the `CAST(... AS BINARY)` prefix comparisons.
+- **Translation.** `FluxFilesWpdbExecutor::translate()` turns `?` into `%d`/`%s`, or the keyword `NULL` for a null. It does this only outside quoted strings and doubles every other `%`. It refuses a count mismatch or an unterminated quote.
+- **Annotations.** There are four `phpcs:ignore` lines, one per `$wpdb` call site, each with its reason.
+- **Errors.** A non-empty `$wpdb->last_error` throws `SqlException`.
+- **The zip.**
+  - `DbMetadataHandler`, `Dialect`, `MysqlDialect`, `PrefixMatch` and `BinaryCompareDialect` now ship.
+  - `Connection`, `PdoExecutor`, `PgsqlDialect` and `SqliteDialect` do not.
+  - `check-wp-dist.php` now refuses any `PDO`-named class or constant in shipped code. It uses a token scan, so comments do not count, and the selftest has three new planted violations.
+  - To keep `PdoExecutor` out of the handler, core gained `Connection::executor()` (core-v1.11.0).
+- **Tests.**
+  - The WordPress smoke tests the executor: translation, NULL, `%` in values, and that a failed statement throws and a failed rename rolls back.
+  - The MySQL test builds the real `FluxFilesDbSchema::install()` schema through a `$wpdb` shim that returns false and sets `last_error` like `$wpdb`, and runs the contract.
+  - `tests/real-wp/db-contract.sh` runs the contract inside a real WordPress: official images, the release zip, `wp eval-file`. It passed 54/54 on MariaDB 11 and MySQL 8. CI runs it on MySQL 8 in the `wp-dist-guard` job.
+  - Plugin Check on the built zip: see the PR.
+- **Floor.** The plugin's `fluxfiles/fluxfiles` floor is now `^1.11.0`. That also retired its old path-only route parity test.
 
 ## Risks
 

@@ -8,7 +8,16 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Fixed
+- **WordPress, DB backend:** the plugin now runs core's own DB metadata handler, so its behaviour matches core and Laravel:
+  - a failed database statement is reported instead of being silently lost, and a folder rename that fails halfway is rolled back instead of half-committed;
+  - search and folder search leave out `FLUXFILES_HIDDEN_NAMES` entries;
+  - sizes and dimensions come back as numbers;
+  - a directory imported without a creation time keeps it empty instead of storing 0;
+  - audit entries imported without a content hash are all kept.
+
 ### Internal
+- **One SQL handler, stage 3 (WordPress):** `FluxFilesDbMetadataHandler` is core's handler on `FluxFilesWpdbExecutor` (one small class, every value through `$wpdb->prepare()`), replacing 1054 lines of hand-kept SQL. `check-wp-dist.php` refuses any PDO name in the zip. The shared contract suite runs in the WordPress MySQL test (on the real `FluxFilesDbSchema`) and inside a real WordPress (`tests/real-wp/db-contract.sh`, CI on MySQL 8). The plugin requires core ^1.11.0.
 - **Route manifest, stage 3 (WordPress):** the plugin's core routes are generated from the manifest (`scripts/gen-wp-routes.php` → `includes/FluxFilesRoutes.generated.php`), still one literal `register_rest_route` call with a literal `permission_callback` per route, as WordPress.org review requires. The smoke test fails when the file is stale or a served route has no handler. The registered REST routes are unchanged (same 86 endpoints, callbacks and permission callbacks); Plugin Check 0 errors / 0 warnings.
 
 ## [1.0.82] — 2026-12-11

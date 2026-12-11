@@ -133,7 +133,7 @@ foreach ($files as $rel => $_) {
         '#^api/RateLimiterFileStorage\.php$#' => 'file-backed rate limiter: the plugin keeps rate state in its own table (WordPress.org: no private state written to files)',
         '#^api/Curl(Transport|UrlFetcher)\.php$#' => 'raw cURL: the plugin fetches through the WordPress HTTP API',
         '#^api/(EnvBootstrap|DiskConfig)\.php$#' => 'standalone env/disk loader (Dotenv, a require of an env-named path): the plugin builds its own disks',
-        '#^api/Db/(Connection|PdoExecutor|DbMetadataHandler|Dialect|MysqlDialect|PgsqlDialect|SqliteDialect|PrefixMatch)\.php$#' => 'PDO connection layer (new PDO): the plugin uses $wpdb',
+        '#^api/Db/(Connection|PdoExecutor|PgsqlDialect|SqliteDialect)\.php$#' => 'PDO connection layer (new PDO) and non-MySQL dialects: the plugin runs core\'s handler on $wpdb (FluxFilesWpdbExecutor)',
         '#^api/Db/(MigrationRunner|MetadataExporter|MetadataImporter|S3MetadataRepairer|RateLimiterDbStorage)\.php$#' => 'PDO-side tooling the plugin never runs',
         '#^core-overrides/#' => 'build input: the overrides are copied over api/ and the directory is not shipped',
         '#(^|/)[^/]*\.dist(\.[a-z]+)?$#i' => 'dev-tool distribution config (phpdoc.dist.xml, phpunit.xml.dist, ...)',
@@ -238,6 +238,15 @@ foreach ($files as $rel => $abs) {
         $fail("$rel: mentions {$m[0]} (the plugin runs no external program; use core-overrides/ExternalProcess.php)");
     }
     $toks = token_get_all($src);
+    foreach ($toks as $tok) {
+        // The plugin reaches its database through $wpdb only (WordPress.org: no direct
+        // database connection). Core's DB metadata handler ships, its PDO executor does not.
+        if (is_array($tok) && in_array($tok[0], [T_STRING, T_NAME_FULLY_QUALIFIED, T_NAME_QUALIFIED], true)
+            && preg_match('/^pdo/i', ltrim($tok[1], '\\')) === 1) {
+            $fail("$rel: uses {$tok[1]} (the plugin reaches its database through \$wpdb only)");
+            break;
+        }
+    }
     foreach ($toks as $i => $tok) {
         if ($tok === '`') {
             $fail("$rel: backtick shell execution");

@@ -22,6 +22,7 @@ function test(string $name, callable $fn): void
 }
 function assertTrue($c, string $m): void { if (!$c) throw new \RuntimeException($m); }
 function assertEqual($e, $a, string $m = ''): void { if ($e !== $a) throw new \RuntimeException($m ?: "Expected " . json_encode($e) . " got " . json_encode($a)); }
+if (!function_exists('esc_html')) { function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES); } }
 
 // ── Minimal WordPress shims ────────────────────────────────────────────────
 $GLOBALS['WP_OPTIONS'] = [
@@ -1489,6 +1490,8 @@ test('audit_reads forwards through the token builder', function () use ($secret)
 // get_row()/get_results()/get_var() responses. Mirrors the shape of
 // test-laravel-smoke.php's config-branch wiring check below, plus the SQL
 // generation itself since WordPress has no equivalent ORM-query-log fixture.
+require_once __DIR__ . '/../includes/FluxFilesWpdbDialect.php';
+require_once __DIR__ . '/../includes/FluxFilesWpdbExecutor.php';
 require_once __DIR__ . '/../includes/FluxFilesDbMetadataHandler.php';
 
 class WpdbSpy
@@ -1539,7 +1542,10 @@ class WpdbSpy
     {
         $args = is_array($args) ? $args : array_slice(func_get_args(), 1);
         $i = 0;
-        return preg_replace_callback('/%[sdi]/', function ($m) use (&$i, $args) {
+        return preg_replace_callback('/%%|%[sdi]/', function ($m) use (&$i, $args) {
+            if ($m[0] === '%%') {
+                return '%';
+            }
             $v = $args[$i++] ?? null;
             if ($m[0] === '%i') {
                 return '`' . str_replace('`', '``', (string) $v) . '`';
@@ -1602,11 +1608,11 @@ test('FluxFilesDbMetadataHandler::audit() chains under a locked head row and adv
     try {
         $spy = new WpdbSpy();
         $prev = str_repeat('a', 64);
-        $spy->varQueue[] = $prev; // SELECT head_hash … FOR UPDATE
+        $spy->resultsQueue[] = [['head_hash' => $prev]]; // SELECT head_hash … FOR UPDATE
         makeWpDbHandler($spy)->audit('local', 'upload', ['user_id' => 'u', 'file_key' => 'x.txt']);
         $q = $spy->queries;
         assertEqual('START TRANSACTION', $q[0] ?? null, 'transaction opened');
-        assertTrue(str_contains($q[1] ?? '', 'fluxfiles_audit_chain_head') && str_contains($q[1], 'FOR UPDATE'), 'head locked');
+        assertTrue(str_contains($q[1] ?? '', 'wp_fluxfiles_audit_chain_head') && str_contains($q[1], 'FOR UPDATE'), 'head locked: ' . ($q[1] ?? ''));
         $insert = $q[2] ?? '';
         assertTrue(str_contains($insert, 'prev_hash') && str_contains($insert, "'{$prev}'"), 'row links to the previous head');
         preg_match_all("/'([0-9a-f]{64})'/", $insert, $m);
@@ -1627,7 +1633,7 @@ test('FluxFilesDbMetadataHandler::audit() without a secret stays a plain insert'
         $spy = new WpdbSpy();
         makeWpDbHandler($spy)->audit('local', 'upload', ['user_id' => 'u']);
         assertEqual(1, count($spy->queries), 'single INSERT');
-        assertTrue(str_starts_with($spy->queries[0], 'INSERT INTO'), 'plain insert');
+        assertTrue(str_starts_with($spy->queries[0], 'INSERT INTO wp_fluxfiles_audit_log'), 'plain insert');
     } finally {
         if ($keep !== null) { $_ENV['FLUXFILES_SECRET'] = $keep; }
     }
@@ -1635,111 +1641,133 @@ test('FluxFilesDbMetadataHandler::audit() without a secret stays a plain insert'
 
 test('FluxFilesDbMetadataHandler::save() upserts with ON DUPLICATE KEY UPDATE against the file_metadata table', function () {
     $spy = new WpdbSpy();
-    $handler = makeWpDbHandler($spy);
-    $handler->save('local', 'a.txt', ['title' => 'A', 'uploaded_by' => 'u']);
-
+    makeWpDbHandler($spy)->save('local', 'a.txt', ['title' => 'A', 'uploaded_by' => 'u']);
     $sql = implode(' ', $spy->queries);
     assertTrue(str_contains($sql, 'ON DUPLICATE KEY UPDATE'), 'save() uses an upsert');
-    assertTrue(str_contains($sql, $spy->prefix . 'fluxfiles_file_metadata'), 'save() targets the prefixed file_metadata table');
+    assertTrue(str_contains($sql, 'INSERT INTO wp_fluxfiles_file_metadata'), 'save() targets the prefixed file_metadata table');
 });
 
 test('FluxFilesDbMetadataHandler::save() keeps created_at sticky from the existing row, not the new call', function () {
     $spy = new WpdbSpy();
-    $spy->rowQueue[] = ['id' => 1, 'title' => 'A', 'alt_text' => null, 'caption' => null, 'tags' => null,
+    $spy->resultsQueue[] = [['id' => 1, 'title' => 'A', 'alt_text' => null, 'caption' => null, 'tags' => null,
         'owner' => 'u', 'mime' => null, 'size' => null, 'width' => null, 'height' => null,
-        'created_at' => 1000, 'modified_at' => null, 'file_hash' => null];
-    $handler = makeWpDbHandler($spy);
-
-    $handler->save('local', 'a.txt', ['title' => 'A', 'uploaded_by' => 'u', 'created' => 2000]);
-
+        'created_at' => '1000', 'modified_at' => null, 'file_hash' => null, 'object_uuid' => null]];
+    makeWpDbHandler($spy)->save('local', 'a.txt', ['title' => 'A', 'uploaded_by' => 'u', 'created' => 2000]);
     $sql = implode(' ', $spy->queries);
     assertTrue(str_contains($sql, '1000'), 'sticky created_at (1000) reaches the SQL');
     assertTrue(!str_contains($sql, '2000'), 'the new call\'s created (2000) must NOT override an existing created_at');
 });
 
-test('FluxFilesDbMetadataHandler::renameChildren() deletes the destination slot, then updates the source row', function () {
+test('FluxFilesDbMetadataHandler::renameChildren() deletes the destination slot, then updates the source row, in a transaction', function () {
     $spy = new WpdbSpy();
-    $spy->resultsQueue[] = [['id' => 5, 'path' => 'old/a.txt']];
-    $handler = makeWpDbHandler($spy);
-
-    $moved = $handler->renameChildren('local', 'old', 'new');
-
-    assertEqual(1, $moved);
+    $spy->resultsQueue[] = [['id' => '5', 'path' => 'old/a.txt']];
+    assertEqual(1, makeWpDbHandler($spy)->renameChildren('local', 'old', 'new'));
     $deleteIdx = null; $updateIdx = null;
     foreach ($spy->queries as $i => $q) {
-        if ($deleteIdx === null && str_starts_with($q, 'DELETE FROM `' . $spy->prefix . 'fluxfiles_file_metadata` WHERE disk')) {
+        if ($deleteIdx === null && str_starts_with($q, 'DELETE FROM wp_fluxfiles_file_metadata WHERE disk')) {
             $deleteIdx = $i;
         }
-        if ($updateIdx === null && str_starts_with($q, 'UPDATE `' . $spy->prefix . 'fluxfiles_file_metadata` SET path')) {
+        if ($updateIdx === null && str_starts_with($q, 'UPDATE wp_fluxfiles_file_metadata SET path')) {
             $updateIdx = $i;
         }
     }
-    assertTrue($deleteIdx !== null && $updateIdx !== null, 'both a DELETE (destination clear) and UPDATE (move) query ran');
+    assertTrue($deleteIdx !== null && $updateIdx !== null, 'both a DELETE (destination clear) and UPDATE (move) query ran: ' . json_encode($spy->queries));
     assertTrue($deleteIdx < $updateIdx, 'DELETE (clear destination) must run before UPDATE (move source in) — source wins on collision');
+    assertTrue(str_contains($spy->queries[$updateIdx], 'WHERE id = 5'), 'the row id is bound as an int');
     assertTrue(in_array('START TRANSACTION', $spy->queries, true) && in_array('COMMIT', $spy->queries, true), 'wraps the move in a transaction');
 });
 
-test('FluxFilesDbMetadataHandler::renameDirPrefix() deletes the source unconditionally, then checks before inserting at the destination', function () {
+test('FluxFilesDbMetadataHandler::renameDirPrefix() deletes the source, then checks before inserting at the destination', function () {
     $spy = new WpdbSpy();
     $spy->resultsQueue[] = [['path' => 'old', 'path_hash' => hash('sha256', 'old')]];
-    $spy->varQueue[] = null; // destination does not already exist -> INSERT should run
-    $handler = makeWpDbHandler($spy);
-
-    $moved = $handler->renameDirPrefix('local', 'old', 'new');
-
-    assertEqual(1, $moved);
+    $spy->resultsQueue[] = []; // destination does not already exist -> INSERT should run
+    assertEqual(1, makeWpDbHandler($spy)->renameDirPrefix('local', 'old', 'new'));
     $deleteIdx = null; $selectIdx = null; $insertIdx = null;
     foreach ($spy->queries as $i => $q) {
-        if ($deleteIdx === null && str_starts_with($q, 'DELETE FROM `' . $spy->prefix . 'fluxfiles_directories`')) {
+        if ($deleteIdx === null && str_starts_with($q, 'DELETE FROM wp_fluxfiles_directories')) {
             $deleteIdx = $i;
         }
-        if ($selectIdx === null && str_starts_with($q, 'SELECT 1 FROM `' . $spy->prefix . 'fluxfiles_directories`')) {
+        if ($selectIdx === null && str_starts_with($q, 'SELECT 1 AS x FROM wp_fluxfiles_directories')) {
             $selectIdx = $i;
         }
-        if ($insertIdx === null && str_starts_with($q, 'INSERT INTO `' . $spy->prefix . 'fluxfiles_directories`')) {
+        if ($insertIdx === null && str_starts_with($q, 'INSERT INTO wp_fluxfiles_directories')) {
             $insertIdx = $i;
         }
     }
-    assertTrue($deleteIdx !== null && $selectIdx !== null && $insertIdx !== null, 'DELETE, destination SELECT, and INSERT all ran');
+    assertTrue($deleteIdx !== null && $selectIdx !== null && $insertIdx !== null, 'DELETE, destination SELECT, and INSERT all ran: ' . json_encode($spy->queries));
     assertTrue($deleteIdx < $selectIdx && $selectIdx < $insertIdx, 'sequence is DELETE source -> SELECT destination -> INSERT (destination wins on collision)');
 });
 
-test('FluxFilesDbMetadataHandler: every statement is a literal handed to $wpdb->prepare() (table via %i), nulls bound as IF(%d, NULL, ...)', function () {
-    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesDbMetadataHandler.php');
-    assertTrue(!preg_match('/\{\$this->t[A-Z]/', $src), 'no table name is interpolated into SQL');
-    assertTrue(preg_match('/->(query|get_row|get_results|get_var)\(\$(?!db->prepare\(|this->wpdb->prepare\()/', $src) !== 1, 'no query runs a variable SQL string');
+test('FluxFilesWpdbExecutor::translate(): ? becomes %d/%s/NULL outside quotes, every other % is doubled, counts are checked', function () {
+    [$sql, $vals] = FluxFilesWpdbExecutor::translate("SELECT * FROM t WHERE a = ? AND b = ? AND c = ? AND d LIKE ? ESCAPE '\\\\' AND e = '?%' AND f = ?", [1, 'x%y', null, '%\\_%', true]);
+    assertEqual("SELECT * FROM t WHERE a = %d AND b = %s AND c = NULL AND d LIKE %s ESCAPE '\\\\' AND e = '?%%' AND f = %d", $sql, 'sql');
+    assertEqual([1, 'x%y', '%\\_%', 1], $vals, 'values: NULL inlined, bool as int, strings untouched');
+    [$sql] = FluxFilesWpdbExecutor::translate('SELECT 50% FROM `odd?name`', []);
+    assertEqual('SELECT 50%% FROM `odd?name`', $sql, 'a ? inside an identifier is not a placeholder');
+    foreach ([['a = ?', []], ['a = ?', [1, 2]], ["a = 'open", []]] as [$bad, $params]) {
+        try {
+            FluxFilesWpdbExecutor::translate($bad, $params);
+            throw new \RuntimeException("accepted: {$bad}");
+        } catch (\FluxFiles\Db\SqlException $e) {
+            // expected
+        }
+    }
+});
 
+test('FluxFilesWpdbExecutor: every value goes through $wpdb->prepare(), a null is the keyword NULL, % in a value survives', function () {
     $spy = new WpdbSpy();
-    $handler = makeWpDbHandler($spy);
-    $handler->save('local', 'n.txt', ['title' => 'T']); // owner/mime/size... are null
+    makeWpDbHandler($spy)->save('local', '100%/n.txt', ['title' => "it's 50%"]); // owner/mime/size... are null
     $sql = implode(' ', $spy->queries);
-    assertTrue(str_contains($sql, 'INSERT INTO `wp_fluxfiles_file_metadata`'), 'table quoted as an identifier');
-    assertTrue(str_contains($sql, 'IF(1, NULL, 0)') && str_contains($sql, "IF(0, NULL, 'T')"), 'null and set columns: ' . $sql);
+    assertTrue(str_contains($sql, "'100%/n.txt'") && str_contains($sql, "'it\\'s 50%'"), 'values quoted by prepare(), % kept: ' . $sql);
+    assertTrue(str_contains($sql, ', NULL,'), 'null columns are SQL NULL');
+    assertTrue(!str_contains($sql, '?') && !str_contains($sql, '%s') && !str_contains($sql, '%d'), 'no placeholder left behind');
+    $raw = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesWpdbExecutor.php');
+    $code = '';
+    foreach (token_get_all($raw) as $t) {
+        $code .= is_array($t) ? (in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $t[1]) : $t;
+    }
+    assertEqual(6, substr_count($code, '$wpdb->get_results(') + substr_count($code, '$wpdb->query(') + substr_count($code, '$wpdb->prepare('), 'select, execute, three fixed transaction keywords, one prepare');
+    assertEqual(6, substr_count($raw, '// phpcs:ignore WordPress.DB.'), 'each call site says why it is safe');
+});
 
-    $spy = new WpdbSpy();
-    $spy->resultsQueue[] = [];
-    makeWpDbHandler($spy)->getBulk('local', ['a', 'b', 'c']);
-    assertEqual(1, count($spy->queries), 'getBulk() is one IN query for up to 128 keys');
-    $slots = 0;
-    foreach (['a', 'b', 'c'] as $k) { $slots += substr_count($spy->queries[0], "'" . hash('sha256', $k) . "'"); }
-    assertEqual(128, $slots, 'padded to 128 slots');
-
-    $spy = new WpdbSpy();
-    makeWpDbHandler($spy)->readAuditWindow('local', 100, 5, 'u1');
-    assertTrue(str_contains($spy->queries[0], "ORDER BY id DESC LIMIT 5") && str_contains($spy->queries[0], "owner = 'u1'") && str_contains($spy->queries[0], 'created_at >= 100'), 'audit window: ' . $spy->queries[0]);
+test('FluxFilesWpdbExecutor: a failed statement throws, and a failed rename rolls back instead of committing half of it', function () {
+    $spy = new class extends WpdbSpy {
+        public int $failOn = 0;
+        public function query(string $sql)
+        {
+            $this->last_error = '';
+            $r = parent::query($sql);
+            if ($this->failOn > 0 && str_starts_with($sql, 'UPDATE') && --$this->failOn === 0) {
+                $this->last_error = 'Deadlock found';
+                return false;
+            }
+            return $r;
+        }
+        public function get_results(string $sql, $output = ARRAY_A)
+        {
+            $this->last_error = '';
+            return parent::get_results($sql, $output);
+        }
+    };
+    $spy->resultsQueue[] = [['id' => '5', 'path' => 'old/a.txt'], ['id' => '6', 'path' => 'old/b.txt']];
+    $spy->failOn = 2; // the second move fails
+    try {
+        makeWpDbHandler($spy)->renameChildren('local', 'old', 'new');
+        throw new \RuntimeException('no exception');
+    } catch (\FluxFiles\Db\SqlException $e) {
+        assertTrue(str_contains($e->getMessage(), 'Deadlock found'), 'the database error is in the message');
+    }
+    assertTrue(in_array('ROLLBACK', $spy->queries, true) && !in_array('COMMIT', $spy->queries, true), 'rolled back, not committed: ' . json_encode($spy->queries));
 });
 
 test('FluxFilesDbMetadataHandler trash round-trip decodes JSON columns and casts is_dir/size/deleted_at', function () {
     $spy = new WpdbSpy();
-    $spy->rowQueue[] = [
-        'original_key' => 'a/b', 'disk' => 'local', 'basename' => 'b', 'is_dir' => '1',
+    $spy->resultsQueue[] = [[
+        'id' => 'trash-id-1', 'original_key' => 'a/b', 'disk' => 'local', 'basename' => 'b', 'is_dir' => '1',
         'size' => '42', 'deleted_at' => '1700000000', 'owner' => 'u',
         'variants' => '{"thumb":"x"}', 'meta' => '{"title":"t"}', 'files' => '[]', 'dirs' => '[]',
-    ];
-    $handler = makeWpDbHandler($spy);
-
-    $entry = $handler->getTrash('local', 'trash-id-1');
-
+    ]];
+    $entry = makeWpDbHandler($spy)->getTrash('local', 'trash-id-1');
     assertTrue($entry !== null, 'getTrash() found the row');
     assertTrue($entry['is_dir'] === true, 'is_dir cast to bool');
     assertTrue($entry['size'] === 42, 'size cast to int');
@@ -1785,7 +1813,10 @@ test('the generated core route file is fresh (scripts/gen-wp-routes.php --check)
     // Stage 3 of docs/design/ROUTE-MANIFEST-DESIGN.md: the core routes are generated from the
     // manifest as literal register_rest_route() calls. Skipped against an older core (the
     // adapter-core floor guard), which has no manifest; the generator always reads the sibling core.
-    if (!class_exists(\FluxFiles\Http\RouteManifest::class)) {
+    // The generator reads the monorepo's core, so the check belongs to the normal run: the
+    // adapter-core floor guard (FLUXFILES_CORE_AUTOLOAD) loads an older core and does not
+    // install the monorepo's vendor/.
+    if (!class_exists(\FluxFiles\Http\RouteManifest::class) || getenv('FLUXFILES_CORE_AUTOLOAD')) {
         return;
     }
     $php = escapeshellarg(PHP_BINARY);
@@ -1857,82 +1888,10 @@ test('the generated routes keep their posture: bearer → checkAuth, Share/Intak
     assertEqual($expected, $got, 'the generated file registers exactly the manifest\x27s WordPress rows');
 });
 
-// ── Route parity vs core (Phase 0 item 5) ────────────────────────────────────
-// Mirrors packages/laravel/tests/test-laravel-smoke.php's "proxy route surface
-// covers every core /api/fm route" test. WordPress registers routes via
-// `register_rest_route($ns, $p . '/path', ...)` — dynamic segments use PCRE
-// named groups (`(?P<locale>[a-z]{2,5})`), not Laravel's `{param}` style, so
-// the normalising regex differs, but the diff-against-an-allowlist shape is
-// identical.
-test('proxy route surface covers every core /api/fm route', function () {
-    $coreSrc = (string) file_get_contents(__DIR__ . '/../../core/api/index.php');
-    $apiSrc  = wpRouteSource();
-
-    preg_match_all("#\\\$uri === '/api/fm/([a-z0-9/_-]+)'#", $coreSrc, $cm);
-    $coreRoutes = array_unique($cm[1]);
-    // Share/Intake's public routes are no longer literal `$uri === …` checks in index.php:
-    // PublicRoutes::dispatch() owns them, so read the table it routes from.
-    // Guarded: the adapter-core floor guard runs this smoke against older cores that
-    // predate PublicRoutes and still check these routes literally in index.php.
-    if (class_exists(\FluxFiles\PublicRoutes::class)) {
-        foreach (\FluxFiles\PublicRoutes::ROUTES as $publicPaths) {
-            foreach ($publicPaths as $publicPath) {
-                $coreRoutes[] = substr($publicPath, strlen('/api/fm/'));
-            }
-        }
-    }
-    $coreRoutes = array_values(array_unique($coreRoutes));
-    sort($coreRoutes);
-
-    preg_match_all("#register_rest_route\\(\\s*\\\$ns,\\s*\\\$p\\s*\\.\\s*'([^']+)'#", $apiSrc, $wm);
-    $proxyRoutes = array_map(function ($r) {
-        // Strip a trailing PCRE named group the same way Laravel strips `{param}`.
-        $r = preg_replace('#/\(\?P<[a-zA-Z_]+>.*?\)#', '', $r);
-        return ltrim($r, '/');
-    }, $wm[1]);
-
-    // Core routes that are intentionally NOT proxied (keep in sync with Laravel's
-    // allowlist minus share/intake, which WordPress already proxies in full —
-    // CRUD, the public landing routes, AND analytics.
-    // chmod and zip USED to be listed here. Both rationales had gone stale:
-    // chmod's ("the proxy doesn't expose SFTP") is contradicted by a BYOB
-    // sftp disk in the token reaching proxy mode; zip's ("REST
-    // handlers don't do raw streaming") is contradicted by handleStream()/
-    // handleImg()/handleAuditExport(). allow_zip defaults TRUE, so the UI's
-    // "Download ZIP" button rendered in proxy mode and 404'd. Both are proxied now.
-    // - SSO bridge (sso/login, sso/callback, sso/exchange): pre-auth routes for
-    //   the standalone /public UI's own login screen. A WordPress site already
-    //   authenticates via the plugin's own token minting, so there's nothing to
-    //   proxy here.
-    // AI Vision/OCR/Backup Bridge/C2PA and gated media
-    // stream/img are now fully proxied too — see FluxFilesApi's
-    // handleAiVision()/handleOcr()/handleBackup()/handleC2pa()/handleC2paSign()/
-    // handleStream()/handleImg().
-    // - metadata/export, metadata/import (docs/design/DB-STORAGE-MIGRATION-DESIGN.md §7):
-    //   MetadataExporter/MetadataImporter work directly against core's own
-    //   \FluxFiles\Db\Connection SQL layer. WordPress's `db` backend option (§6)
-    //   uses FluxFilesDbMetadataHandler on WordPress's own $wpdb connection instead, so
-    //   these two classes have nothing to bind to in proxy mode. No such port
-    //   exists yet.
-    $intentionallyUnproxied = [
-        'sso/login', 'sso/callback', 'sso/exchange',
-        'metadata/export', 'metadata/import',
-        // - tus (resumable uploads): stages partial bytes in core's own
-        //   <FLUXFILES_STORAGE_PATH>/tus/ and speaks raw tus (PATCH/HEAD, no JSON
-        //   envelope). The embedded UI falls back to a plain upload when /tus
-        //   404s, so proxy mode loses nothing it had before. A port would need the
-        //   adapter's own staging dir + PATCH body streaming — not done in v1.
-        'tus',
-        // - license/status (operator licence panel, ACTIVATION-UX-DESIGN.md §3): the free plugin
-        //   ships no paid modules and the Pro add-on has its own licence screen; the UI shows no
-        //   panel when the route is absent.
-        'license/status',
-    ];
-
-    $missing = array_values(array_diff($coreRoutes, $proxyRoutes, $intentionallyUnproxied));
-    assertTrue($missing === [], 'core routes not proxied by WordPress: ' . implode(', ', $missing));
-});
-
+// ── Route parity vs core: the route manifest (docs/design/ROUTE-MANIFEST-DESIGN.md) ──
+// The old path-only diff against index.php's `$uri ===` branches is gone: since core 1.11.0
+// (this plugin's floor) every route is a manifest row, and the tests below check the plugin
+// against it (method + path, the generated route file, each row's handler and posture).
 test('WordPress serves exactly the core routes the route manifest says it does (method + path)', function () {
     // Stage 1 of docs/design/ROUTE-MANIFEST-DESIGN.md. Skipped against a core that predates the
     // manifest (the adapter-core floor guard runs this smoke against the declared floor).
@@ -4838,17 +4797,16 @@ test('the schema is portable to every MySQL/MariaDB WordPress supports, and reco
     }
 });
 
-test('FluxFilesDbMetadataHandler uses core\'s MetadataRowLogic trait and keeps none of its duplicated methods', function () {
-    assertTrue(in_array(\FluxFiles\Db\MetadataRowLogic::class, class_uses(FluxFilesDbMetadataHandler::class), true), 'trait used');
+test('FluxFilesDbMetadataHandler is core\'s handler on FluxFilesWpdbExecutor, with no SQL of its own (docs/design/ONE-SQL-HANDLER-DESIGN.md)', function () {
+    assertTrue(is_subclass_of(FluxFilesDbMetadataHandler::class, \FluxFiles\Db\DbMetadataHandler::class), 'extends core\'s handler');
     $own = [];
     foreach ((new ReflectionClass(FluxFilesDbMetadataHandler::class))->getMethods() as $m) {
-        if ($m->getFileName() === (new ReflectionClass(FluxFilesDbMetadataHandler::class))->getFileName()) { $own[] = $m->getName(); }
+        if ($m->getDeclaringClass()->getName() === FluxFilesDbMetadataHandler::class) { $own[] = $m->getName(); }
     }
-    foreach (['pathHash', 'isReservedPath', 'isHiddenPath', 'highlight', 'rowToTrashEntry', 'rowToHoldEntry', 'matchOverlappingHold',
-              'findOverlappingHold', 'holdCovering', 'holdBlocking', 'holdsCoveringMany', 'releaseHold', 'get', 'trackParents',
-              'countChildren', 'syncToS3Tags', 'readAuditArchive'] as $dup) {
-        assertTrue(!in_array($dup, $own, true), "{$dup}() comes from the trait, not a local copy");
-    }
+    assertEqual(['__construct'], $own, 'only a constructor');
+    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesDbMetadataHandler.php');
+    assertTrue(str_contains($src, 'new FluxFilesWpdbExecutor(), $diskManager, false'), 'the $wpdb executor, no S3 breadcrumb');
+    assertTrue(!preg_match('/\$wpdb|\bSELECT\b|\bINSERT\b|\bUPDATE\b|\bDELETE\b/', $src), 'no SQL or $wpdb left in the handler');
 });
 
 test('readAuditWindow(): SQL narrowed by actor/since/limit through the trait, rows mapped and re-ordered', function () {
