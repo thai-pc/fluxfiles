@@ -23,6 +23,7 @@ $repo = dirname(__DIR__, 4);
 /** Free/core (or already-public code, e.g. services/license-server) design records. */
 $publicDesign = [
     'ACL-ROLE-PRESETS-DESIGN.md',
+    'ACTIVATION-UX-DESIGN.md',
     'COMPANION-EMBED-DESIGN.md',
     'COMPLIANCE-SCORECARD-DESIGN.md',
     'CONNECTION-TEST-DESIGN.md',

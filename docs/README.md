@@ -36,6 +36,7 @@ cite them as `fluxfiles-private-docs: design/<FILE>.md`. User-facing docs for th
 modules stay public (`guides/FEATURES.md`, `reference/CONFIG.md`).
 
 - [ACL role presets](design/ACL-ROLE-PRESETS-DESIGN.md) — implemented in core-v0.2.80.
+- [Activation UX](design/ACTIVATION-UX-DESIGN.md) — **design** (2.0 plan, phase 2b): `fluxfiles activate`, modules outside `vendor/`, the operator licence panel.
 - [Companion embed](design/COMPANION-EMBED-DESIGN.md) — **design, not implemented** (deferred 2026-11-08: Google OAuth verification).
 - [Compliance scorecard](design/COMPLIANCE-SCORECARD-DESIGN.md) — implemented in core-v0.2.82.
 - [Connection test (AI + storage)](design/CONNECTION-TEST-DESIGN.md) — implemented in core-v1.6.0.
