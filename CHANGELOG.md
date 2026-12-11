@@ -8,15 +8,25 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.76] — 2026-12-11
+
+> Released: `core-v1.9.6`. The WordPress plugin and the Laravel adapter adopt the database fix and the shared helpers in their next releases.
+
+### Security
+- Core: `/search`, `/search/folders` and `/duplicates` clamp `?limit=` to 1–200 (default 50). Before, the search routes passed it through unclamped, and the DB backend's query row cap is the limit × 20, so one request could make the database read an unbounded number of rows.
+- Core, `db` storage backend (`FLUXFILES_STORAGE_BACKEND=db`, opt-in): rows of a BYOB disk were keyed by the disk name alone. Two tokens that gave the same name to different buckets shared file metadata (titles, alt text, tags, owner), the search and folder index, trash, legal holds and the audit log, so one tenant could find another's file names and a hold in one bucket blocked the same path in the other. File bytes were never exposed. A BYOB disk's rows are now keyed by its storage location (`byob:` + a hash of driver, bucket, endpoint, region, prefix, root, host, port, path style and username; never a credential), so the same bucket shares rows under any name and different buckets never do. Operator disks keep their names, so existing rows are unchanged. Rows a BYOB disk wrote before this release stay under its bare name and are no longer read; re-index those buckets if you need their metadata. A BYOB disk name starting with `byob:` is refused (`403 byob_disk_name_reserved`). The JSON backend (the default) stores metadata inside each bucket and was never affected. The WordPress and Laravel database handlers get the same fix in their next releases.
+
 ### Fixed
 - UI: downloading a zip or an audit export after the session token expired failed with an error, while every other action refreshed the token quietly. Both now go through the same refresh as the rest of the UI (`apiRaw()`).
 - UI: a proxy's HTML error page (a 502, 504 or 413 from nginx or a load balancer) showed the browser's parser message, "Unexpected token '<'". It now shows a readable message with the HTTP status (`error.bad_response`, 16 locales).
 - UI: on a licensed server that serves the standalone UI unframed with `pro_hints` on, one failed licence request showed locked "Pro" teasers for the rest of the session. A failed request now advertises nothing.
 - UI: the toast is a polite live region, so screen readers announce it. The decoded token is computed once per token instead of on every render.
 - JS SDK: `FM_CONFIG`, which carries the token, is never posted without a known target origin (the `'*'` fallback is removed). `disks` defaults to the chosen `disk`, as in the React and Vue wrappers; it was `['local']`.
+- UI: uploading more files than the write limit allows per minute (10 by default) no longer fails the rest of the batch. The upload waits for the time in `Retry-After`, shows a countdown and carries on; multipart and resumable uploads repeat only the refused request. A batch now keeps its destination folder if you browse elsewhere while it runs.
 
-### Security
-- Core: `/search`, `/search/folders` and `/duplicates` clamp `?limit=` to 1–200 (default 50). Before, the search routes passed it through unclamped, and the DB backend's query row cap is the limit × 20, so one request could make the database read an unbounded number of rows.
+### Added
+- Core: `FLUXFILES_HIDDEN_NAMES` hides chosen file and folder names (such as `_thumbs` left by another file manager) from listings, search and the usage folders, and refuses creating them. Unset keeps today's behaviour. It is not access control.
+- Core: `FLUXFILES_LOCAL_ROOT` and the new `FLUXFILES_LOCAL_URL` set the `local` disk's folder and public URL in the package's `config/disks.php`. Unset or empty keeps `storage/uploads` and `/storage/uploads`. Before, `FLUXFILES_LOCAL_ROOT` moved only the demo-mode purge, not the disk itself.
 
 ### Changed
 - Core: three helpers shared with the Laravel and WordPress proxies, which adopt them in their next releases:
@@ -25,22 +35,6 @@ entry's `> Released:` line names the exact tags it shipped.
   - `QueryLimit::clamp()`.
 
   Core's router uses all three. Its behaviour is unchanged apart from the limit clamp.
-
-## [1.0.76] — 2026-12-11
-
-> Released: `core-v1.9.6`. The WordPress plugin and the Laravel adapter get the database fix in their next releases.
-
-### Security
-- Core, `db` storage backend (`FLUXFILES_STORAGE_BACKEND=db`, opt-in): rows of a BYOB disk were keyed by the disk name alone. Two tokens that gave the same name to different buckets shared file metadata (titles, alt text, tags, owner), the search and folder index, trash, legal holds and the audit log, so one tenant could find another's file names and a hold in one bucket blocked the same path in the other. File bytes were never exposed. A BYOB disk's rows are now keyed by its storage location (`byob:` + a hash of driver, bucket, endpoint, region, prefix, root, host, port, path style and username; never a credential), so the same bucket shares rows under any name and different buckets never do. Operator disks keep their names, so existing rows are unchanged. Rows a BYOB disk wrote before this release stay under its bare name and are no longer read; re-index those buckets if you need their metadata. A BYOB disk name starting with `byob:` is refused (`403 byob_disk_name_reserved`). The JSON backend (the default) stores metadata inside each bucket and was never affected. The WordPress and Laravel database handlers get the same fix in their next releases.
-
-### Fixed
-- UI: uploading more files than the write limit allows per minute (10 by default) no longer fails the rest of the batch. The upload waits for the time in `Retry-After`, shows a countdown and carries on; multipart and resumable uploads repeat only the refused request. A batch now keeps its destination folder if you browse elsewhere while it runs.
-
-### Added
-- Core: `FLUXFILES_HIDDEN_NAMES` hides chosen file and folder names (such as `_thumbs` left by another file manager) from listings, search and the usage folders, and refuses creating them. Unset keeps today's behaviour. It is not access control.
-
-### Added
-- Core: `FLUXFILES_LOCAL_ROOT` and the new `FLUXFILES_LOCAL_URL` set the `local` disk's folder and public URL in the package's `config/disks.php`. Unset or empty keeps `storage/uploads` and `/storage/uploads`. Before, `FLUXFILES_LOCAL_ROOT` moved only the demo-mode purge, not the disk itself.
 
 ## [1.0.75] — 2026-12-09
 
