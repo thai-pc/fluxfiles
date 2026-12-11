@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "انتهى الاشتراك. جدّد لإعادة التفعيل.",
       "perpetual": "ترخيص دائم — لا يزال يعمل؛ جدّد للحصول على تحديثات جديدة.",
       "renew_soon": "التجديد خلال {days} يوم."
-    }
+    },
+      "panel": {
+          "title": "الوحدات المدفوعة",
+          "state": {
+              "ready": "جاهزة",
+              "install": "غير مثبتة",
+              "token": "متوقفة في هذا الرمز",
+              "plan": "ليست ضمن خطتك",
+              "key": "لا يوجد مفتاح ترخيص"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "اسمح بها في الرمز: {claim}"
+          },
+          "sodium_missing": "امتداد sodium في PHP غير موجود، لذا لا يمكن التحقق من أي مفتاح ترخيص.",
+          "vendor_warning": "تُثبَّت الوحدات داخل vendor/ وسيحذفها أمر composer install التالي. اضبط FLUXFILES_STORAGE_PATH."
+      }
   },
   "watermark": {
     "logo": "شعار",

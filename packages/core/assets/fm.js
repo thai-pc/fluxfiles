@@ -4434,7 +4434,31 @@ function fluxFilesApp() {
             // opening the usage dashboard, or the badge would leak into their session.
             const tasks = [this.loadUsage()];
             if (window.parent === window) tasks.push(this.loadLicense());
+            if (this.canSeeLicensePanel) tasks.push(this.loadLicenseStatus());
             await Promise.all(tasks);
+        },
+
+        // Operator licence panel (GET /license/status): per paid module, the step still
+        // missing. The server only answers the `audit` permission with an unscoped token,
+        // and the UI asks only then, so a tenant or embedded end user never sees it.
+        licenseStatus: null,
+        get canSeeLicensePanel() {
+            return this.canAudit && String(this._tokenPayload().prefix || '').replace(/\//g, '') === '';
+        },
+        async loadLicenseStatus() {
+            if (!this.canSeeLicensePanel) return;
+            try {
+                const data = await this.api('GET', '/api/fm/license/status');
+                this.licenseStatus = data && Array.isArray(data.modules) ? data : null;
+            } catch (_) {
+                this.licenseStatus = null;   // WordPress has no such route; an older proxy neither
+            }
+        },
+        licenseHint(m) {
+            if (m.next === 'key') return 'fluxfiles activate';
+            if (m.next === 'install') return this.t('license.panel.hint.install', { module: m.id });
+            if (m.next === 'token') return this.t('license.panel.hint.token', { claim: m.claim || '' });
+            return '';
         },
 
         _licenseFetched: false,   // a DEFINITIVE answer arrived (not the error fallback)

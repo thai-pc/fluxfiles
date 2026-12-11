@@ -1984,6 +1984,24 @@
                     </div>
                 </template>
 
+                <!-- Operator licence panel: what each paid module still needs (audit + unscoped tokens only). -->
+                <template x-if="licenseStatus">
+                    <section class="ff-license-panel" aria-labelledby="ff-license-panel-h">
+                        <h4 id="ff-license-panel-h" x-text="t('license.panel.title')"></h4>
+                        <p class="ff-license-panel-warn" x-show="licenseStatus.sodium === false" x-text="t('license.panel.sodium_missing')"></p>
+                        <p class="ff-license-panel-warn" x-show="licenseStatus.modules_location === 'vendor'" x-text="t('license.panel.vendor_warning')"></p>
+                        <ul class="ff-license-modules">
+                            <template x-for="m in licenseStatus.modules" :key="m.id">
+                                <li class="ff-license-module" :class="'is-' + (m.next || 'ready')">
+                                    <span class="ff-license-module-id" x-text="m.id"></span>
+                                    <span class="ff-license-module-state" x-text="t('license.panel.state.' + (m.next || 'ready'))"></span>
+                                    <code class="ff-license-module-hint" x-show="licenseHint(m) !== ''" x-text="licenseHint(m)"></code>
+                                </li>
+                            </template>
+                        </ul>
+                    </section>
+                </template>
+
                 <!-- Usage not computed for this disk (e.g. SFTP — a recursive
                      remote walk would be too slow); show a note instead of zeros. -->
                 <template x-if="!usageLoading && usageInfo && usageInfo.supported === false">

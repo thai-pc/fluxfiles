@@ -1836,6 +1836,10 @@ test('proxy route surface covers every core /api/fm route', function () {
         //   404s, so proxy mode loses nothing it had before. A port would need the
         //   adapter's own staging dir + PATCH body streaming — not done in v1.
         'tus',
+        // - license/status (operator licence panel, ACTIVATION-UX-DESIGN.md §3): the free plugin
+        //   ships no paid modules and the Pro add-on has its own licence screen; the UI shows no
+        //   panel when the route is absent.
+        'license/status',
     ];
 
     $missing = array_values(array_diff($coreRoutes, $proxyRoutes, $intentionallyUnproxied));

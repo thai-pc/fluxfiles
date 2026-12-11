@@ -66,6 +66,8 @@ Route::get('duplicates', [FluxFilesController::class, 'duplicates']);
 
 // Commercial edition / license status (server-wide; free core → edition:free)
 Route::get('license', [FluxFilesController::class, 'license']);
+// Operator licence panel: per paid module, the missing step (audit perm + unscoped token only)
+Route::get('license/status', [FluxFilesController::class, 'licenseStatus']);
 // Paid modules this token enables but the server cannot serve (the UI hides their buttons)
 Route::get('modules/unavailable', [FluxFilesController::class, 'modulesUnavailable']);
 

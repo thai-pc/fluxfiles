@@ -53,6 +53,8 @@ $z = new ZipArchive();
 $z->open("$tmp/dl/share-1.5.0.zip", ZipArchive::CREATE | ZipArchive::OVERWRITE);
 $z->addFromString('composer.json', (string) json_encode(['name' => 'fluxfiles/share', 'version' => '1.5.0']));
 $z->addFromString('src/Marker.php', "<?php // share 1.5.0\n");
+// The class ModuleRegistry::installed() looks for: a module counts as installed when it loads.
+$z->addFromString('src/ShareModule.php', "<?php\nnamespace FluxFiles\\Share;\nfinal class ShareModule {}\n");
 $z->close();
 $zip = (string) file_get_contents("$tmp/dl/share-1.5.0.zip");
 
@@ -141,6 +143,10 @@ test('license status then reports the activated key, with no env key at all', fu
     assertEqual('activated', $j['source'] ?? null);
     assertEqual('studio', $j['edition'] ?? null);
     assertEqual(true, $j['configured'] ?? null);
+    $ms = array_column($j['module_status'] ?? [], 'next', 'id');
+    assertTrue(array_key_exists('share', $ms) && $ms['share'] === null, 'share installed and ready: ' . json_encode($ms));
+    assertEqual('install', $ms['intake'] ?? null, 'intake (no release yet) still needs installing');
+    assertEqual('plan', $ms['ocr'] ?? null, 'ocr is not in the plan');
 });
 
 test('update --all works from the activated key (no FLUXFILES_LICENSE_KEY)', function () use ($cli, $state) {

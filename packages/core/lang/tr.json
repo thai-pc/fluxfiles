@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "Abonelik doldu. Yeniden etkinleştirmek için yenileyin.",
       "perpetual": "Kalıcı lisans — çalışıyor; yeni güncellemeler için yenileyin.",
       "renew_soon": "{days} gün içinde yenilenir."
-    }
+    },
+      "panel": {
+          "title": "Ücretli modüller",
+          "state": {
+              "ready": "Hazır",
+              "install": "Yüklü değil",
+              "token": "Bu jetonda kapalı",
+              "plan": "Planınızda yok",
+              "key": "Lisans anahtarı yok"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "Jetonda izin verin: {claim}"
+          },
+          "sodium_missing": "PHP sodium eklentisi eksik, bu yüzden hiçbir lisans anahtarı doğrulanamıyor.",
+          "vendor_warning": "Modüller vendor/ içine kuruluyor ve sonraki composer install onları siliyor. FLUXFILES_STORAGE_PATH ayarlayın."
+      }
   },
   "watermark": {
     "logo": "Logo",

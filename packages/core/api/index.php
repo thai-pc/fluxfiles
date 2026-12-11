@@ -839,6 +839,16 @@ function routeRequest(
         return \FluxFiles\ModuleRegistry::license()->info();
     }
 
+    // The operator's licence panel: per paid module, the one step still missing (key, plan,
+    // install, token). Operator-only, like /audit/verify: the `audit` permission AND an
+    // unscoped token, so a tenant or an embedded end user never sees the operator's licence.
+    if ($method === 'GET' && $uri === '/api/fm/license/status') {
+        if (!$claims->hasPerm('audit') || trim($claims->pathPrefix, '/') !== '') {
+            throw new ApiException('Permission denied', 403, 'forbidden');
+        }
+        return \FluxFiles\LicenseStatus::build(\FluxFiles\ModuleRegistry::license(), $claims);
+    }
+
     // Paid modules this token enables but this server cannot serve (not installed / not
     // licensed), so the UI hides their buttons. Embedded-safe: only claims the token
     // already carries, no edition/status/expiry (see ModuleRegistry::unavailableFor()).

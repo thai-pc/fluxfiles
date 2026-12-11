@@ -9,6 +9,13 @@ entry's `> Released:` line names the exact tags it shipped.
 ## [Unreleased]
 
 ### Added
+- **Operator licence panel** in the usage dashboard, from the new route `GET /api/fm/license/status` (`LicenseStatus::build()`, design §3).
+  - For each paid module it shows the one step still missing: no licence key (`fluxfiles activate`), not in the plan, not installed (`fluxfiles update <module>`), or off in this token (the claim to add). Otherwise it shows "Ready".
+  - It also warns when modules would install into `vendor/` or `ext-sodium` is missing.
+  - Only the `audit` permission with an unscoped token gets an answer (`403 forbidden` otherwise), so a tenant or an embedded end user never sees it.
+  - Laravel proxies the route; WordPress does not register it (the Pro add-on has its own licence screen).
+  - `fluxfiles license status --json` adds `module_status`, and the text output lists the modules still to install.
+  - Translated in all 16 locales. The missing `license.edition.studio` label is added too.
 - Core CLI: **`fluxfiles activate`**, one step from a pasted key to installed modules (design: `docs/design/ACTIVATION-UX-DESIGN.md` §2).
   - It reads the key from stdin: a prompt on a terminal, or `< key.txt`. A key given as an argument is refused, because it would land in the shell history.
   - It verifies the key offline. A key that does not verify, a free edition and a subscription past its grace window are refused. A perpetual key past its term is accepted with a warning.
