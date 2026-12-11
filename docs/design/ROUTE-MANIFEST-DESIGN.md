@@ -1,6 +1,6 @@
 # Route manifest: one table for the API surface of core, Laravel and WordPress
 
-> Status: **design, stage 1 in progress** (2026-12-11). Part of the 2.0 plan.
+> Status: **stage 1 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; stages 2–3 not started. Part of the 2.0 plan.
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem
@@ -89,6 +89,8 @@ Add `RouteManifest` with every core route, then compare it with what each host a
 - **Buckets:** the dedicated buckets in `index.php` are exactly the rows with a non-`read`/`write` bucket.
 
 These replace the path-only parity tests in both adapters. Any difference found while filling the table is fixed or written down as a reason in that same PR.
+
+**As built.** `tests/unit/test-route-manifest.php` covers core, audit, buckets and the paid module each handler gates on; each adapter's smoke test compares its registrations (method + path, read from the source as the existing guards do, not booted). The host's own routes (`token`, WordPress's `attach`, the UI page and assets) are excluded by name. The old path-only parity tests stay until both adapters' core floor includes the manifest, because the adapter-core floor guard runs the smokes against cores without it (the new tests skip there). Filling the table found no route served by one host by mistake: every gap already had a reason (tus, SSO, metadata export/import, and `license/status` on WordPress). Tus has no audit action except PATCH (`upload`, logged when the upload completes).
 
 ### Stage 2: the policy reads the table
 
