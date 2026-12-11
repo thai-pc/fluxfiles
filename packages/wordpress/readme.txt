@@ -192,7 +192,7 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 * Security: a fluxfiles_token_overrides filter can no longer remove the check that ends a deleted or demoted user's session at once.
 * Fix: unexpected errors are returned as the usual error message instead of a PHP error page, and an upload without a file shows a translated message.
 * Fix: downloading a zip after the session expired now renews the session; a server error page is shown as a readable message.
-* Updates the bundled FluxFiles core to 1.9.6.
+* Updates the bundled FluxFiles core to 1.9.7.
 
 = 1.3.11 =
 * Improvement: the file manager hides the Share and Upload portal buttons when the paid module behind them is not installed or not licensed on this site, instead of showing a licence error to the person who clicks them.
@@ -404,7 +404,7 @@ First public release. WordPress adapter for the FluxFiles file manager:
 == Upgrade Notice ==
 
 = 1.3.12 =
-Security update: database storage keeps each cloud bucket's records apart, request limits are counted per tenant, and a token filter can no longer remove the deleted-user check. Bundles FluxFiles core 1.9.6.
+Security update: database storage keeps each cloud bucket's records apart, request limits are counted per tenant, and a token filter can no longer remove the deleted-user check. Bundles FluxFiles core 1.9.7.
 
 = 1.3.11 =
 Paid-module buttons are hidden when the module is not available on this site, and licence errors are clearer. Bundles FluxFiles core 1.9.1.

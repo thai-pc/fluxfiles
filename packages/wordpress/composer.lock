@@ -233,16 +233,16 @@
         },
         {
             "name": "fluxfiles/fluxfiles",
-            "version": "v1.9.6",
+            "version": "v1.9.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thai-pc/fluxfiles-core.git",
-                "reference": "1853f4f6f5edb5ac338af1e672b18a6caf2f34c6"
+                "reference": "f72a1d90463469fea1d3d8608bf4bc49111eddd3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/1853f4f6f5edb5ac338af1e672b18a6caf2f34c6",
-                "reference": "1853f4f6f5edb5ac338af1e672b18a6caf2f34c6",
+                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/f72a1d90463469fea1d3d8608bf4bc49111eddd3",
+                "reference": "f72a1d90463469fea1d3d8608bf4bc49111eddd3",
                 "shasum": ""
             },
             "require": {
@@ -319,7 +319,7 @@
                 "issues": "https://github.com/thai-pc/fluxfiles/issues",
                 "source": "https://github.com/thai-pc/fluxfiles"
             },
-            "time": "2026-12-11T02:47:41+00:00"
+            "time": "2026-12-11T03:22:49+00:00"
         },
         {
             "name": "graham-campbell/result-type",

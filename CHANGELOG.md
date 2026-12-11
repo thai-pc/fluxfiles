@@ -17,7 +17,7 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [1.0.77] — 2026-12-11
 
-> Released: `laravel-v1.1.8` and `wordpress-v1.3.12` (bundles core 1.9.6). Both require core `^1.9.6`.
+> Released: `laravel-v1.1.8` and `wordpress-v1.3.12` (bundles core 1.9.7, see [1.0.78]). Both require core `^1.9.6`.
 
 ### Security
 - Laravel and WordPress, `db` storage backend: BYOB rows are keyed by storage location, as in core 1.9.6 (`storageKeyedRows()`); two tokens that give one disk name to different buckets no longer share metadata, the index, trash, holds or audit. The shared scenario `core/tests/support/byob-isolation.php` runs against core (SQLite), Laravel (SQLite) and WordPress (MySQL).
