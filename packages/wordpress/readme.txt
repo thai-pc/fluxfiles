@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 1.3.12
+Stable tag: 1.3.13
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -185,6 +185,13 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.13 =
+* Fix: with database storage, a failed database statement is now reported instead of being silently lost, and a folder rename that fails halfway is rolled back instead of half-committed.
+* Fix: with database storage, search and folder search leave out the names hidden by FLUXFILES_HIDDEN_NAMES, sizes and dimensions come back as numbers, and imported folders and audit entries are kept exactly as exported.
+* Fix: the folder index treats every spelling of the internal `_fluxfiles` folder as internal, also on database storage.
+* Improvement: the plugin now runs the same database code as the FluxFiles core, so its behaviour matches the standalone and Laravel versions.
+* Updates the bundled FluxFiles core to 1.12.0.
 
 = 1.3.12 =
 * Security: with the database storage option, two cloud buckets given the same disk name no longer share file details, search results, trash, legal holds or the activity log. Each bucket's records are kept apart by its location. Records written for such a bucket before this update are not shown again; re-index the bucket if you need them.
@@ -402,6 +409,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.13 =
+Database storage reports failed statements and rolls back a half-finished folder rename, and its search hides the configured hidden names. Bundles FluxFiles core 1.12.0.
 
 = 1.3.12 =
 Security update: database storage keeps each cloud bucket's records apart, request limits are counted per tenant, and a token filter can no longer remove the deleted-user check. Bundles FluxFiles core 1.9.7.
