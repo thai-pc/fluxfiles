@@ -31,33 +31,25 @@ class FluxFilesPlugin
         \FluxFiles\ModuleRegistry::setLicenseResolver([self::class, 'license']);
         // Every limiter core builds on its own (share/intake public routes, notice caps)
         // uses the plugin's table too: rate state never lands in the storage directory.
-        if (method_exists(\FluxFiles\RateLimiterFactory::class, 'useHost')) {   // core >= 1.8.4
-            \FluxFiles\RateLimiterFactory::useHost(static function (int $read, int $write, int $window): \FluxFiles\RateLimiterStorageInterface {
-                FluxFilesDbSchema::maybeUpgrade();
-                return FluxFilesRateLimiterStorage::make($read, $write, $window);
-            });
-        }
+        \FluxFiles\RateLimiterFactory::useHost(static function (int $read, int $write, int $window): \FluxFiles\RateLimiterStorageInterface {
+            FluxFilesDbSchema::maybeUpgrade();
+            return FluxFilesRateLimiterStorage::make($read, $write, $window);
+        });
         // Core's scratch files (archive extraction, image work, scans) go to WordPress's own
         // temp directory, never a path the plugin resolves itself.
-        if (class_exists(\FluxFiles\TempDir::class)) {
-            \FluxFiles\TempDir::useHost(static fn (): string => untrailingslashit(get_temp_dir()));
-        }
-        if (method_exists(\FluxFiles\TempDir::class, 'useLockHost')) {   // core >= 1.8.5
-            // Lock files (metadata write locks for S3/SFTP disks, image-transform locks,
-            // URL-import slots) live in the plugin's protected folder under
-            // wp_upload_dir(), never in the plugin folder or the temp dir. Without a
-            // usable uploads dir (or before the storage folder exists) there is none, and
-            // the locks are skipped. One directory for the network: lock names are keyed by
-            // storage location, so sites writing the same bucket share its lock.
-            \FluxFiles\TempDir::useLockHost(static fn (): ?string => FluxFilesStorage::onFallback() || !is_dir(FluxFilesStorage::base())
-                ? null : FluxFilesStorage::base() . '/locks');
-        }
+        \FluxFiles\TempDir::useHost(static fn (): string => untrailingslashit(get_temp_dir()));
+        // Lock files (metadata write locks for S3/SFTP disks, image-transform locks,
+        // URL-import slots) live in the plugin's protected folder under
+        // wp_upload_dir(), never in the plugin folder or the temp dir. Without a
+        // usable uploads dir (or before the storage folder exists) there is none, and
+        // the locks are skipped. One directory for the network: lock names are keyed by
+        // storage location, so sites writing the same bucket share its lock.
+        \FluxFiles\TempDir::useLockHost(static fn (): ?string => FluxFilesStorage::onFallback() || !is_dir(FluxFilesStorage::base())
+            ? null : FluxFilesStorage::base() . '/locks');
         // Add-ons boot here: after every plugin file is loaded, before anything else.
         add_action('plugins_loaded', [self::class, 'loaded'], 1);
         // Core's warnings (Log::warn) go to the same WP_DEBUG-gated log as the plugin's own.
-        if (class_exists(\FluxFiles\Log::class)) {
-            \FluxFiles\Log::setSink([self::class, 'debugLog']);
-        }
+        \FluxFiles\Log::setSink([self::class, 'debugLog']);
 
         register_activation_hook(FLUXFILES_PLUGIN_FILE, [$this, 'activate']);
         add_action('wp_initialize_site', [self::class, 'onNewSite'], 900);
@@ -121,7 +113,7 @@ class FluxFilesPlugin
                 }
             }
             $paths = array_values(array_unique($clean));
-            if ($paths !== [] && class_exists(\FluxFiles\ModuleAutoloader::class)) {
+            if ($paths !== []) {
                 \FluxFiles\ModuleAutoloader::register($paths);
             }
         }
@@ -1131,14 +1123,7 @@ HTACCESS;
      */
     private static function sealWebhook(array $payload, string $secret): array
     {
-        if (\method_exists(\FluxFiles\CredentialEncryptor::class, 'sealWebhookSecret')) {
-            return \FluxFiles\CredentialEncryptor::sealWebhookSecret($payload, $secret);
-        }
-        if (isset($payload['webhook_secret']) && (string) $payload['webhook_secret'] !== '') {
-            throw new \RuntimeException('webhook_secret requires fluxfiles/fluxfiles >= 1.1.3 (it is sealed into the token, never sent in plaintext). Upgrade core or drop webhook_secret.');
-        }
-        unset($payload['webhook_secret']);
-        return $payload;
+        return \FluxFiles\CredentialEncryptor::sealWebhookSecret($payload, $secret);
     }
 
     /**
@@ -1644,11 +1629,19 @@ HTACCESS;
             }
         }
 
+        $wpCap = $overrides['claims']['wp_cap'] ?? null;
         if (function_exists('apply_filters')) {
             $filtered = apply_filters('fluxfiles_token_overrides', $overrides, $userId);
             if (is_array($filtered)) {
                 $overrides = $filtered;
             }
+        }
+        // wp_cap is what lets checkAuth() revoke a deleted or demoted user's token at
+        // once. A filter that assigns `claims` instead of merging must not drop or
+        // change it, so it is put back after the filter.
+        if (is_string($wpCap) && $wpCap !== '') {
+            $overrides['claims'] = (array) ($overrides['claims'] ?? []);
+            $overrides['claims']['wp_cap'] = $wpCap;
         }
 
         return self::generateToken($userId, $overrides);

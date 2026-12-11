@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 1.3.11
+Stable tag: 1.3.12
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -185,6 +185,14 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.12 =
+* Security: with the database storage option, two cloud buckets given the same disk name no longer share file details, search results, trash, legal holds or the activity log. Each bucket's records are kept apart by its location. Records written for such a bucket before this update are not shown again; re-index the bucket if you need them.
+* Security: request limits are counted per site and folder scope, so two tenants that both have a user with the same ID no longer share one budget. The default limits can now be set with FLUXFILES_RATE_LIMIT_READ / FLUXFILES_RATE_LIMIT_WRITE or the fluxfiles_rate_limit_read / fluxfiles_rate_limit_write filters.
+* Security: a fluxfiles_token_overrides filter can no longer remove the check that ends a deleted or demoted user's session at once.
+* Fix: unexpected errors are returned as the usual error message instead of a PHP error page, and an upload without a file shows a translated message.
+* Fix: downloading a zip after the session expired now renews the session; a server error page is shown as a readable message.
+* Updates the bundled FluxFiles core to 1.9.6.
 
 = 1.3.11 =
 * Improvement: the file manager hides the Share and Upload portal buttons when the paid module behind them is not installed or not licensed on this site, instead of showing a licence error to the person who clicks them.
@@ -394,6 +402,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.12 =
+Security update: database storage keeps each cloud bucket's records apart, request limits are counted per tenant, and a token filter can no longer remove the deleted-user check. Bundles FluxFiles core 1.9.6.
 
 = 1.3.11 =
 Paid-module buttons are hidden when the module is not available on this site, and licence errors are clearer. Bundles FluxFiles core 1.9.1.

@@ -17,9 +17,6 @@ final class About
     /** @return array<string,string> label => value */
     public static function data(): array
     {
-        if (!class_exists(\FluxFiles\AboutInfo::class)) {
-            return ['Report' => 'update fluxfiles/fluxfiles for the full report'];
-        }
         try {
             $about = \FluxFiles\AboutInfo::collect([
                 'env' => array_merge($_ENV, [
