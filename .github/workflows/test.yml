@@ -933,6 +933,11 @@ jobs:
       - name: Self-test the guard (planted violations must fail)
         run: bash scripts/check-wp-dist-selftest.sh build/fluxfiles.zip
 
+      # Core's DB metadata handler on the REAL $wpdb, dbDelta schema and plugin zip
+      # (docs/design/ONE-SQL-HANDLER-DESIGN.md): a throwaway WordPress + MySQL in Docker.
+      - name: DB metadata contract inside a real WordPress (MySQL 8)
+        run: bash packages/wordpress/tests/real-wp/db-contract.sh build/fluxfiles.zip mysql:8
+
   docker-build:
     name: Docker production image
     runs-on: ubuntu-latest

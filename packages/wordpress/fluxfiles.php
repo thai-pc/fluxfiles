@@ -89,6 +89,8 @@ require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesDbSchema.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesStorage.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesPlugin.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesAdmin.php';
+require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesWpdbDialect.php';
+require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesWpdbExecutor.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesDbMetadataHandler.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesRateLimiterStorage.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesTransientRateLimiter.php';

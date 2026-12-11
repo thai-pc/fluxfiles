@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7a8836b3658735cbd1771331f3580fec",
+    "content-hash": "feb2d8b8de5280c27b8b8d094526c163",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -233,16 +233,16 @@
         },
         {
             "name": "fluxfiles/fluxfiles",
-            "version": "v1.9.7",
+            "version": "v1.11.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thai-pc/fluxfiles-core.git",
-                "reference": "f72a1d90463469fea1d3d8608bf4bc49111eddd3"
+                "reference": "87dfeeb96c60c593e087e86266d69180340b2a10"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/f72a1d90463469fea1d3d8608bf4bc49111eddd3",
-                "reference": "f72a1d90463469fea1d3d8608bf4bc49111eddd3",
+                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/87dfeeb96c60c593e087e86266d69180340b2a10",
+                "reference": "87dfeeb96c60c593e087e86266d69180340b2a10",
                 "shasum": ""
             },
             "require": {
@@ -319,7 +319,7 @@
                 "issues": "https://github.com/thai-pc/fluxfiles/issues",
                 "source": "https://github.com/thai-pc/fluxfiles"
             },
-            "time": "2026-12-11T03:22:49+00:00"
+            "time": "2026-12-11T12:19:23+00:00"
         },
         {
             "name": "graham-campbell/result-type",

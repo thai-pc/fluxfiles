@@ -99,9 +99,10 @@ rm -rf "$PLUGIN_DIR/api/Http/Handlers"
 # its disks from its own settings (FluxFilesPlugin::diskConfigs()) and sets $_ENV itself.
 rm -f "$PLUGIN_DIR/api/EnvBootstrap.php" "$PLUGIN_DIR/api/DiskConfig.php"
 # The PDO side of the DB backend (new PDO, schema migrations, export/import, S3 repair,
-# the PDO rate limiter): the plugin keeps its own state in $wpdb tables (FluxFilesDbMetadataHandler,
-# FluxFilesRateLimiterStorage) and only uses the migrator + row logic from api/Db/.
-for f in Connection PdoExecutor DbMetadataHandler Dialect MysqlDialect PgsqlDialect SqliteDialect PrefixMatch MigrationRunner MetadataExporter MetadataImporter S3MetadataRepairer RateLimiterDbStorage; do
+# the PDO rate limiter, the PostgreSQL/SQLite dialects): the plugin keeps its state in $wpdb
+# tables. Core's DbMetadataHandler ships and runs through FluxFilesWpdbExecutor
+# (docs/design/ONE-SQL-HANDLER-DESIGN.md); FluxFilesRateLimiterStorage is the plugin's own.
+for f in Connection PdoExecutor PgsqlDialect SqliteDialect MigrationRunner MetadataExporter MetadataImporter S3MetadataRepairer RateLimiterDbStorage; do
     rm -f "$PLUGIN_DIR/api/Db/$f.php"
 done
 # The raw SMTP client: on WordPress, notice mail goes through wp_mail (the site's SMTP
