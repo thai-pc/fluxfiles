@@ -2,8 +2,9 @@
 
 /**
  * Where a paid module is installed and where the autoloader looks (ModulePaths +
- * ModuleAutoloader::envBase): FLUXFILES_MODULES_PATH > host vendor > core's own vendor, and
- * never the monorepo sibling packages/<module>. Module names are made up (ffmp*).
+ * ModuleAutoloader + DataDir): FLUXFILES_MODULES_PATH > <data dir>/modules > host vendor >
+ * core's own vendor, and never the monorepo sibling packages/<module>. The data dir keeps
+ * modules out of vendor/, so a redeploy does not remove them. Module names are made up (ffmp*).
  *
  * Usage: php tests/unit/test-module-paths.php
  */
@@ -12,6 +13,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
+use FluxFiles\DataDir;
 use FluxFiles\ModuleAutoloader;
 use FluxFiles\ModulePaths;
 use FluxFiles\UpdateClient;
@@ -44,19 +46,41 @@ mkdir("$root/app/packages/ffmpshare/src", 0777, true);
 
 echo "\n{$cyan}══ ModulePaths ══{$reset}\n\n";
 
-test('standalone (Docker / git clone): core\'s own vendor/fluxfiles, never the monorepo sibling', function () use ($cloneCore, $root) {
-    assertEqual($cloneCore . '/vendor/fluxfiles/ffmpshare', ModulePaths::installDir('ffmpshare', $cloneCore, []));
+test('standalone (Docker / git clone): core\'s storage/modules (the mounted volume), never the monorepo sibling', function () use ($cloneCore, $root) {
+    assertEqual($cloneCore . '/storage/modules/ffmpshare', ModulePaths::installDir('ffmpshare', $cloneCore, []));
     assertEqual(null, ModulePaths::hostBase($cloneCore));
+    assertEqual([$cloneCore . '/storage/modules', $cloneCore . '/vendor/fluxfiles'], ModulePaths::bases($cloneCore, []), 'the old vendor location is still searched');
     foreach (ModulePaths::bases($cloneCore, []) as $b) {
         assertTrue(!str_contains($b, '/packages/ffmpshare'), 'sibling used: ' . $b);
     }
 });
 
-test('Composer dependency: the host vendor/fluxfiles wins over core\'s own vendor', function () use ($depCore, $root) {
+test('Composer dependency without a project storage/: the host vendor/fluxfiles (no data dir)', function () use ($depCore, $root) {
     $host = $root . '/host/vendor/fluxfiles';
     assertEqual($host, ModulePaths::hostBase($depCore));
+    assertEqual(null, DataDir::path([], $depCore));
     assertEqual($host . '/ffmpshare', ModulePaths::installDir('ffmpshare', $depCore, []));
     assertEqual([$host, $depCore . '/vendor/fluxfiles'], ModulePaths::bases($depCore, []));
+});
+
+test('Composer dependency with a project storage/ (Laravel): <project>/storage/fluxfiles/modules, outside vendor/', function () use ($depCore, $root) {
+    mkdir($root . '/host/storage', 0777, true);
+    try {
+        assertEqual($root . '/host/storage/fluxfiles', DataDir::path([], $depCore));
+        assertEqual($root . '/host/storage/fluxfiles/modules/ffmpshare', ModulePaths::installDir('ffmpshare', $depCore, []));
+        assertEqual([$root . '/host/storage/fluxfiles/modules', $root . '/host/vendor/fluxfiles', $depCore . '/vendor/fluxfiles'],
+            ModulePaths::bases($depCore, []), 'both vendor locations are still searched, after it');
+    } finally {
+        rmdir($root . '/host/storage');
+    }
+});
+
+test('FLUXFILES_STORAGE_PATH (absolute) is the data dir for every layout; a relative one is ignored', function () use ($depCore, $cloneCore, $root) {
+    $env = ['FLUXFILES_STORAGE_PATH' => $root . '/state/'];
+    assertEqual($root . '/state', DataDir::path($env, $cloneCore));
+    assertEqual($root . '/state/modules/m', ModulePaths::installDir('m', $cloneCore, $env));
+    assertEqual($root . '/state/modules/m', ModulePaths::installDir('m', $depCore, $env));
+    assertEqual($cloneCore . '/storage', DataDir::path(['FLUXFILES_STORAGE_PATH' => 'rel/state'], $cloneCore));
 });
 
 test('FLUXFILES_MODULES_PATH beats both, trailing slash tolerated', function () use ($depCore, $cloneCore, $root) {
@@ -64,12 +88,12 @@ test('FLUXFILES_MODULES_PATH beats both, trailing slash tolerated', function () 
     assertEqual($root . '/data/modules/ffmpshare', ModulePaths::installDir('ffmpshare', $depCore, $env));
     assertEqual($root . '/data/modules/ffmpshare', ModulePaths::installDir('ffmpshare', $cloneCore, $env));
     assertEqual($root . '/data/modules', ModulePaths::bases($cloneCore, $env)[0]);
-    assertEqual(2, count(ModulePaths::bases($cloneCore, $env)));
+    assertEqual(3, count(ModulePaths::bases($cloneCore, $env)), 'env, data dir, core vendor');
 });
 
 test('a relative or blank FLUXFILES_MODULES_PATH is ignored', function () use ($cloneCore) {
     foreach (['', '   ', 'modules', './modules', '../x'] as $v) {
-        assertEqual($cloneCore . '/vendor/fluxfiles/m', ModulePaths::installDir('m', $cloneCore, ['FLUXFILES_MODULES_PATH' => $v]), json_encode($v));
+        assertEqual($cloneCore . '/storage/modules/m', ModulePaths::installDir('m', $cloneCore, ['FLUXFILES_MODULES_PATH' => $v]), json_encode($v));
     }
 });
 
@@ -103,12 +127,42 @@ test('a module installed to FLUXFILES_MODULES_PATH is loadable, and so is the co
     }
 });
 
-test('the install dir with no env is one the stock autoloader searches (core vendor/fluxfiles)', function () {
+test('the install dir with no env is one the stock autoloader searches (core storage/modules), before vendor', function () {
     $core = (string) realpath(__DIR__ . '/../..');
-    $dest = ModulePaths::installDir('ffmptwo', $core, []);
-    // This checkout is a monorepo clone, so the host base is absent and core's own vendor is used.
-    assertEqual($core . '/vendor/fluxfiles/ffmptwo', $dest);
-    assertTrue(in_array($core . '/vendor/fluxfiles/', ModuleAutoloader::bases(), true), 'stock autoloader does not search ' . $core . '/vendor/fluxfiles/');
+    $saved = $_ENV['FLUXFILES_STORAGE_PATH'] ?? null;
+    unset($_ENV['FLUXFILES_STORAGE_PATH']);
+    try {
+        $dest = ModulePaths::installDir('ffmptwo', $core, []);
+        // This checkout is a monorepo clone: no host vendor, so the data dir is core's storage/.
+        assertEqual($core . '/storage/modules/ffmptwo', $dest);
+        $bases = ModuleAutoloader::bases();
+        $data = array_search($core . '/storage/modules/', $bases, true);
+        $vendor = array_search($core . '/vendor/fluxfiles/', $bases, true);
+        assertTrue($data !== false, 'stock autoloader does not search ' . $core . '/storage/modules/');
+        assertTrue($vendor !== false && $data < $vendor, 'the data dir must be searched before vendor');
+    } finally {
+        if ($saved !== null) { $_ENV['FLUXFILES_STORAGE_PATH'] = $saved; }
+    }
+});
+
+test('a module left in the old vendor location still loads; a newer copy in the data dir wins', function () use ($root) {
+    $state = $root . '/state2';
+    @mkdir($state . '/modules/ffmpsix/src', 0777, true);
+    $core = (string) realpath(__DIR__ . '/../..');
+    @mkdir($core . '/vendor/fluxfiles/ffmpsix/src', 0777, true);
+    @mkdir($core . '/vendor/fluxfiles/ffmpseven/src', 0777, true);
+    file_put_contents($core . '/vendor/fluxfiles/ffmpsix/src/Who.php', "<?php\nnamespace FluxFiles\\Ffmpsix;\nclass Who { const FROM = 'vendor'; }\n");
+    file_put_contents($state . '/modules/ffmpsix/src/Who.php', "<?php\nnamespace FluxFiles\\Ffmpsix;\nclass Who { const FROM = 'data'; }\n");
+    file_put_contents($core . '/vendor/fluxfiles/ffmpseven/src/Old.php', "<?php\nnamespace FluxFiles\\Ffmpseven;\nclass Old { const FROM = 'vendor'; }\n");
+    $_ENV['FLUXFILES_STORAGE_PATH'] = $state;
+    try {
+        assertEqual('data', \FluxFiles\Ffmpsix\Who::FROM, 'the data dir copy must win');
+        assertEqual('vendor', \FluxFiles\Ffmpseven\Old::FROM, 'an install from before the data dir must keep working');
+    } finally {
+        unset($_ENV['FLUXFILES_STORAGE_PATH']);
+        rrm($core . '/vendor/fluxfiles/ffmpsix');
+        rrm($core . '/vendor/fluxfiles/ffmpseven');
+    }
 });
 
 test('env base is searched before the stock bases (precedence matches the installer)', function () use ($root) {
@@ -147,6 +201,7 @@ test('inside WordPress (ABSPATH) FLUXFILES_MODULES_PATH is not honoured', functi
     define('ABSPATH', $root . '/');   // last test: a constant cannot be undefined
     assertEqual(null, ModuleAutoloader::envBase(['FLUXFILES_MODULES_PATH' => $root]));
     assertTrue(str_contains((string) ModulePaths::envProblem(['FLUXFILES_MODULES_PATH' => $root]), 'WordPress'));
+    assertEqual(null, DataDir::path(['FLUXFILES_STORAGE_PATH' => $root], $root), 'no data dir inside WordPress');
 });
 
 echo "\n" . ($failed === 0 ? $green : $red) . "{$passed} passed, {$failed} failed{$reset}\n";

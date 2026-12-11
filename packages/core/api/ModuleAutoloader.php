@@ -93,8 +93,20 @@ final class ModuleAutoloader
     /** @return string[] every searched base, the env one (if any) first */
     public static function bases(): array
     {
+        // FLUXFILES_MODULES_PATH first, then the data dir's modules/ (read lazily: .env
+        // loads after this class is registered), then the registered vendor bases.
+        $first = [];
         $env = self::envBase();
-        return $env === null ? self::$bases : array_values(array_unique(array_merge([$env], self::$bases)));
+        if ($env !== null) {
+            $first[] = $env;
+        }
+        // Never fatal from inside an autoloader: without DataDir (an odd load order), the
+        // data dir is simply not searched and the stock bases still are.
+        $data = class_exists(DataDir::class) ? DataDir::modulesDir() : null;
+        if ($data !== null) {
+            $first[] = $data . '/';
+        }
+        return $first === [] ? self::$bases : array_values(array_unique(array_merge($first, self::$bases)));
     }
 
     /** Forget every base (tests). The spl hook stays installed and simply finds nothing. */

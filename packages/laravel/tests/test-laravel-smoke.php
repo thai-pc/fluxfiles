@@ -2307,6 +2307,12 @@ test('review 2026-12-11 A2: rate buckets use core\'s per-tenant key; no_file cod
     assertTrue(str_contains($src, "throw new ApiException('No file uploaded', 400, 'no_file');"), 'no_file code');
 });
 
+test('activation UX: the provider registers <storage_path>/modules with the module autoloader', function () {
+    $src = (string) file_get_contents(__DIR__ . '/../src/FluxFilesServiceProvider.php');
+    assertTrue(str_contains($src, "config('fluxfiles.storage_path'"), 'reads storage_path');
+    assertTrue(str_contains($src, "\FluxFiles\ModuleAutoloader::register([rtrim(\$storagePath, '/\\\\') . '/modules/'])"), 'registers <storage_path>/modules/');
+});
+
 echo "\n{$cyan}──────────────────────────────────────────────────{$reset}\n";
 echo "  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
 echo "{$cyan}──────────────────────────────────────────────────{$reset}\n\n";

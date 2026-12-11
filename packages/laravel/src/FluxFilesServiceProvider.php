@@ -27,6 +27,14 @@ class FluxFilesServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Paid modules installed under this app's FluxFiles storage (core's data dir is
+        // <project>/storage/fluxfiles by default; a storage_path changed only in config,
+        // not in FLUXFILES_STORAGE_PATH, is searched too).
+        $storagePath = (string) config('fluxfiles.storage_path', '');
+        if ($storagePath !== '') {
+            \FluxFiles\ModuleAutoloader::register([rtrim($storagePath, '/\\') . '/modules/']);
+        }
+
         // Artisan commands
         if ($this->app->runningInConsole()) {
             $this->commands([

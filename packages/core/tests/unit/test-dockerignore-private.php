@@ -24,6 +24,22 @@ if ($git === '' || $docker === '') {
 $dockerLines = array_map(static fn ($l) => rtrim(trim($l), '/'), explode("\n", $docker));
 $failed = 0;
 $checked = 0;
+// The data dir holds a licence key and proprietary module code (ACTIVATION-UX-DESIGN.md):
+// neither may reach git or an image, whatever the checkout ran locally.
+foreach (['packages/core/storage/modules/', 'packages/core/storage/license/'] as $must) {
+    $checked++;
+    if (!str_contains($git, $must)) {
+        echo "  FAIL .gitignore lacks '{$must}'\n";
+        $failed++;
+    }
+}
+foreach (['**/storage/modules', '**/storage/license'] as $must) {
+    $checked++;
+    if (!in_array($must, $dockerLines, true)) {
+        echo "  FAIL .dockerignore lacks '{$must}' (a key or paid module code would be baked into the image)\n";
+        $failed++;
+    }
+}
 foreach (explode("\n", $git) as $line) {
     $line = trim($line);
     if ($line === '' || $line[0] === '#' || $line[0] === '!') {

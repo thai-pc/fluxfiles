@@ -25,6 +25,9 @@ packages/core/storage/demo_purge.lock
 packages/core/storage/demo_ip.json
 # Refreshed licence key (fluxfiles license refresh): a secret, never committed
 packages/core/storage/license/
+# Paid modules installed into the data dir (fluxfiles update / activate): proprietary, never committed
+packages/core/storage/modules/
+storage/modules/
 # tus resumable-upload staging (partial bytes, swept after 24h)
 packages/core/storage/tus/
 packages/core/storage/locks/

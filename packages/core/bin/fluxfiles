@@ -425,6 +425,11 @@ function fluxfiles_install_verified(\FluxFiles\UpdateClient $client, string $mod
     }
     // No `composer dump-autoload` needed: ModuleAutoloader finds the module by path.
     fwrite(STDOUT, "Installed {$module} {$version} → {$dest}\n");
+    if (\FluxFiles\DataDir::path($_ENV, dirname(__DIR__)) === null && \FluxFiles\ModulePaths::envDir($_ENV) === null) {
+        // A Composer project with no storage/ and no FLUXFILES_STORAGE_PATH: the module went to
+        // vendor/, which the next `composer install` rebuilds.
+        fwrite(STDERR, "Note: {$dest} is inside vendor/, which `composer install` rebuilds. Set FLUXFILES_STORAGE_PATH (or FLUXFILES_MODULES_PATH)\n      to an absolute directory outside vendor/ and run this again, or re-run `fluxfiles update --all` after every deploy.\n");
+    }
     $GLOBALS['fluxfiles_installed_any'] = true;
     return 0;
 }

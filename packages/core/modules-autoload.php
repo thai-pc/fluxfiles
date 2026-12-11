@@ -34,6 +34,14 @@ declare(strict_types=1);
 if (!class_exists(\FluxFiles\ModuleAutoloader::class, false)) {
     require_once __DIR__ . '/api/ModuleAutoloader.php';
 }
+// The data-dir base (ModuleAutoloader::bases()) needs these two; this file can run before
+// Composer's class loader is usable (a second copy of core in one process), so load them here.
+if (!class_exists(\FluxFiles\ModulePaths::class, false)) {
+    require_once __DIR__ . '/api/ModulePaths.php';
+}
+if (!class_exists(\FluxFiles\DataDir::class, false)) {
+    require_once __DIR__ . '/api/DataDir.php';
+}
 
 // Only the layouts a real install produces (see ModuleAutoloader). Registering again, from
 // here or from a host that adds its own bases, never installs a second autoloader.

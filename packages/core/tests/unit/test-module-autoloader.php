@@ -126,7 +126,8 @@ test('modules-autoload.php survives a SECOND copy of core in the same process (n
     file_put_contents($tmp, "<?php\n" . $php);
     $out = trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tmp) . ' 2>&1'));
     @unlink($tmp);
-    assertEqual('2', $out, 'both stock layouts registered on the first copy, no fatal: ' . $out);
+    // 2 stock vendor layouts + the data dir's modules/ (core's storage/modules here).
+    assertEqual('3', $out, 'both stock layouts and the data dir registered on the first copy, no fatal: ' . $out);
 });
 
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
