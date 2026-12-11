@@ -22,6 +22,7 @@ every new document to the matching section below.
 ## Reference
 
 - [Architecture](reference/ARCHITECTURE.md) — monorepo layout, integration patterns, publish topology, CI map.
+- [Integration contract](reference/INTEGRATION-CONTRACT.md) — what is stable across releases (claims, env vars, REST routes and error codes, iframe messages, SDK and wrappers, token helpers, WordPress hooks, Laravel config, CLI, MCP tools), what is internal, and how a breaking change is deprecated first.
 - [Metadata storage](reference/METADATA-STORAGE-DESIGN.md) — how metadata, trash and audit travel with user storage (the default `json` backend), and what each runtime file under `_fluxfiles/` and `storage/` is.
 
 ## Design records (`design/`)
