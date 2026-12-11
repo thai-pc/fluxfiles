@@ -520,6 +520,76 @@ test('Laravel serves exactly the core routes the route manifest says it does (me
     assertTrue($extra === [], 'Laravel registers these, the manifest does not list them for Laravel: ' . implode(', ', $extra));
 });
 
+test('Laravel applies the dedicated rate bucket from the route manifest in exactly the handlers that need one', function () {
+    // Stage 2 of docs/design/ROUTE-MANIFEST-DESIGN.md: a route the manifest gives a bucket (import,
+    // usage_refresh, notify_test, ai_test) must check it in its handler, and no other handler may.
+    if (!class_exists(\FluxFiles\Http\RouteManifest::class) || !method_exists(\FluxFiles\Http\RouteManifest::class, 'bucket')) {
+        return;
+    }
+    $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
+    // function name => the buckets its body checks
+    preg_match_all('#function\s+([A-Za-z0-9_]+)\s*\(#', $src, $fns, PREG_OFFSET_CAPTURE);
+    $called = [];   // function => buckets its own body checks
+    $calls = [];    // function => the $this->helpers it calls
+    foreach ($fns[1] as [$name, $pos]) {
+        $open = strpos($src, '{', $pos);
+        $semi = strpos($src, ';', $pos);
+        if ($open === false || ($semi !== false && $semi < $open)) {
+            continue; // abstract/interface
+        }
+        $depth = 0;
+        for ($i = $open, $n = strlen($src); $i < $n; $i++) {
+            if ($src[$i] === '{') {
+                $depth++;
+            } elseif ($src[$i] === '}' && --$depth === 0) {
+                break;
+            }
+        }
+        preg_match_all('#rateLimitBucket\(\s*\$claims,\s*\x27([a-z_]+)\x27#', substr($src, $open, $i - $open), $b);
+        if ($b[1] !== []) {
+            $called[$name] = array_values(array_unique($b[1]));
+        }
+        preg_match_all('#\$this->([A-Za-z0-9_]+)\(#', substr($src, $open, $i - $open), $h);
+        $calls[$name] = array_values(array_unique($h[1]));
+    }
+    $handlers = (function (): array {
+        $routes = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
+        preg_match_all("#Route::(get|post|put|patch|delete)\(\s*'([a-z0-9/_{}.-]+)',\s*\[FluxFilesController::class,\s*'([A-Za-z0-9_]+)'\]#", $routes, $m, PREG_SET_ORDER);
+        $out = [];
+        foreach ($m as $x) {
+            $out[strtoupper($x[1]) . ' /api/fm/' . $x[2]] = $x[3];
+        }
+        return $out;
+    })();
+    $expected = [];   // handler => bucket
+    foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
+        if ($route->bucket === null || !$route->servedBy('laravel')) {
+            continue;
+        }
+        $k = $route->method . ' ' . $route->path;
+        assertTrue(isset($handlers[$k]), "no handler found for {$k}");
+        $expected[$handlers[$k]] = $route->bucket;
+    }
+    // A handler may delegate one level (notifyTest → notify($request, 'test'), which checks
+    // the bucket only for 'test'): it passes if it, or a helper it calls, checks its bucket.
+    foreach ($expected as $handler => $bucket) {
+        $where = array_merge([$handler], $calls[$handler] ?? []);
+        $hit = false;
+        foreach ($where as $fn) {
+            $hit = $hit || in_array($bucket, $called[$fn] ?? [], true);
+        }
+        assertTrue($hit, "{$handler} does not check the '{$bucket}' bucket the manifest gives its route");
+    }
+    // And nothing else checks one: every bucket check sits in the handler of a route with that
+    // bucket, or in a helper such a handler calls.
+    foreach ($called as $fn => $buckets) {
+        foreach ($buckets as $bucket) {
+            $owners = array_keys(array_filter($expected, fn ($b, $h) => $b === $bucket && ($h === $fn || in_array($fn, $calls[$h] ?? [], true)), ARRAY_FILTER_USE_BOTH));
+            assertTrue($owners !== [], "{$fn}() checks the '{$bucket}' bucket, but no route the manifest gives that bucket is handled there");
+        }
+    }
+});
+
 test('public share/intake routes dispatch through PublicRoutes (no legacy PublicLinks.php)', function () {
     $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
     assertTrue(!str_contains($src, 'PublicLinks.php'), 'no PublicLinks.php include');

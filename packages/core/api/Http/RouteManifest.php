@@ -9,11 +9,11 @@ namespace FluxFiles\Http;
  * router, the Laravel and WordPress proxies, the audit policy and the rate limits
  * (design: docs/design/ROUTE-MANIFEST-DESIGN.md).
  *
- * STAGE 1: the table is test data. Core's router, both adapters' route registrations,
- * AuditPolicy and the dedicated rate buckets are compared with it in CI
+ * Core's router and both adapters' route registrations are compared with it in CI
  * (tests/unit/test-route-manifest.php and both adapter smoke tests), so a route added,
- * removed or changed in one place without the others fails the build. Nothing reads it at
- * runtime yet (stages 2–3 move the policy and the routing onto it).
+ * removed or changed in one place without the others fails the build. Since stage 2,
+ * AuditPolicy names a write from it and index.php picks the dedicated rate bucket from it;
+ * routing itself still lives in index.php (stage 3 moves it here).
  *
  * A row: [method, path, auth, bucket, audit, module, laravel, wordpress]
  *   auth      bearer (the main JWT) | public (no token, or the share/portal token) |
@@ -154,6 +154,43 @@ final class RouteManifest
         foreach (self::all() as $route) {
             if ($route->method === $method && $route->path === $path) {
                 return $route;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The audit action of a route, by exact path (and method when given); null when the path
+     * is not a route or the route records nothing. Without a method, the path's mutating rows
+     * must agree (they do: PUT and DELETE /metadata are both metadata_update).
+     */
+    public static function auditAction(string $path, ?string $method = null): ?string
+    {
+        foreach (self::ROWS as $r) {
+            if ($r[1] === $path && $r[4] !== null && ($method === null || $r[0] === $method)) {
+                return $r[4];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The dedicated rate bucket of a request, or null. `usage_refresh` on GET /usage applies
+     * only to a forced recompute (?refresh=true); a plain /usage read is served from the cache.
+     *
+     * @param array<string,mixed> $query the query string
+     */
+    public static function bucket(string $method, string $path, array $query = []): ?string
+    {
+        if (str_starts_with($path, '/api/fm/tus/')) {
+            $path = '/api/fm/tus/{id}';
+        }
+        foreach (self::ROWS as $r) {
+            if ($r[0] === $method && $r[1] === $path) {
+                if ($r[3] === 'usage_refresh' && $path === '/api/fm/usage' && ($query['refresh'] ?? '') !== 'true') {
+                    return null;
+                }
+                return $r[3];
             }
         }
         return null;
