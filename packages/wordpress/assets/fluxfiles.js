@@ -18,14 +18,16 @@
     }
 
     function postToIframe(type, payload) {
-        if (!iframe || !iframe.contentWindow) return;
+        // FM_CONFIG carries the token: never post without a known target origin
+        // (no '*' fallback). open() always sets it before the iframe loads.
+        if (!iframe || !iframe.contentWindow || !iframeOrigin) return;
         iframe.contentWindow.postMessage({
             source: SOURCE,
             type: type,
             v: VERSION,
             id: uuid(),
             payload: payload || {}
-        }, iframeOrigin || '*');
+        }, iframeOrigin);
     }
 
     function handleMessage(e) {
@@ -39,7 +41,7 @@
                 ready = true;
                 postToIframe('FM_CONFIG', {
                     disk: config.disk || 'local',
-                    disks: config.disks || ['local'],
+                    disks: config.disks || [config.disk || 'local'],  // same default as React/Vue
                     token: config.token || '',
                     path: config.path || '',
                     mode: config.mode || 'picker',
