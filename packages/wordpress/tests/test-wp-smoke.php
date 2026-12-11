@@ -1813,7 +1813,10 @@ test('the generated core route file is fresh (scripts/gen-wp-routes.php --check)
     // Stage 3 of docs/design/ROUTE-MANIFEST-DESIGN.md: the core routes are generated from the
     // manifest as literal register_rest_route() calls. Skipped against an older core (the
     // adapter-core floor guard), which has no manifest; the generator always reads the sibling core.
-    if (!class_exists(\FluxFiles\Http\RouteManifest::class)) {
+    // The generator reads the monorepo's core, so the check belongs to the normal run: the
+    // adapter-core floor guard (FLUXFILES_CORE_AUTOLOAD) loads an older core and does not
+    // install the monorepo's vendor/.
+    if (!class_exists(\FluxFiles\Http\RouteManifest::class) || getenv('FLUXFILES_CORE_AUTOLOAD')) {
         return;
     }
     $php = escapeshellarg(PHP_BINARY);
