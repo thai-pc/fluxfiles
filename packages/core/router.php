@@ -108,14 +108,31 @@ if (strncmp($uri, '/api/', 5) === 0) {
 // `private => true` (FLUXFILES_LOCAL_PRIVATE) is never served statically: its files go
 // through /api/fm/stream, so its URL falls through to the denies below. An absolute
 // `url` (a CDN) is not ours to serve, and a mount may not shadow the app's own trees.
+//
+// The same file rules as the static asset trees below (never a dot-prefixed segment, never
+// a script extension), and a mount whose root is, or contains, the runtime-state dir is
+// refused outright: that dir holds locks, rate-limit state and the licence key.
+$routerHiddenSegment = static function (array $segs): bool {
+    foreach ($segs as $seg) {
+        if ($seg !== '' && $seg[0] === '.') {
+            return true;
+        }
+    }
+    return false;
+};
+$routerScriptExt = static fn (string $ext): bool => preg_match('/^(php[0-9]?|pht|phtml?|phar|phps|inc|sh|cgi|pl|py)$/', $ext) === 1;
+
 require_once __DIR__ . '/autoload.php';
-\FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::serverDirs(__DIR__));
 $uploadMounts = []; // URL path prefix (no trailing slash) => realpath of the disk root
 try {
+    // Inside the try: a malformed .env must not turn every static request into a 500.
+    \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::serverDirs(__DIR__));
     $routerDisks = \FluxFiles\DiskConfig::load();
 } catch (\Throwable $e) {
     $routerDisks = []; // a broken FLUXFILES_DISKS_CONFIG serves nothing (the API reports it)
 }
+$routerState = trim((string) ($_ENV['FLUXFILES_STORAGE_PATH'] ?? ''));
+$routerState = realpath($routerState !== '' ? $routerState : __DIR__ . '/storage');
 foreach ($routerDisks as $routerDisk) {
     if (!is_array($routerDisk) || ($routerDisk['driver'] ?? '') !== 'local' || !empty($routerDisk['private'])) {
         continue;
@@ -128,6 +145,13 @@ foreach ($routerDisks as $routerDisk) {
     $mountSegs = array_values(array_filter(explode('/', $mountUrl), static fn ($p) => $p !== '' && $p !== '.'));
     if ($mountSegs === [] || in_array('..', $mountSegs, true)
         || in_array(strtolower($mountSegs[0]), ['api', 'public', 'assets', 'tests'], true)
+    ) {
+        continue;
+    }
+    // A root that is, or contains, the state dir would publish locks/, the licence key, ...
+    // (a root INSIDE it, like the default storage/uploads, only publishes its own subtree).
+    if ($routerState !== false
+        && ($mountRoot === $routerState || strncmp($routerState, $mountRoot . DIRECTORY_SEPARATOR, strlen($mountRoot) + 1) === 0)
     ) {
         continue;
     }
@@ -168,6 +192,14 @@ foreach ($uploadMounts as $mountPrefix => $mountRoot) {
             echo 'Forbidden';
             return true;
         }
+    }
+
+    // Dotfiles (.env, .htaccess) and scripts (source) are never public, as in the asset trees.
+    if ($routerHiddenSegment($checkSegs) || ($inRoot && $routerScriptExt(strtolower(pathinfo($file, PATHINFO_EXTENSION))))) {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Forbidden';
+        return true;
     }
 
     // Path-traversal guard: the resolved file must live inside the disk root.
@@ -242,17 +274,15 @@ foreach (['/public/', '/assets/', '/tests/manual/'] as $staticPrefix) {
     if (strncasecmp($uri, $staticPrefix, strlen($staticPrefix)) !== 0) {
         continue;
     }
-    foreach ($segments as $seg) {
-        if ($seg[0] === '.') {
-            break 2;
-        }
+    if ($routerHiddenSegment($segments)) {
+        break;
     }
     $treeBase = realpath(__DIR__ . rtrim($staticPrefix, '/'));
     $real = realpath(__DIR__ . $uri);
     $realExt = $real !== false ? strtolower(pathinfo($real, PATHINFO_EXTENSION)) : '';
     if ($treeBase !== false && $real !== false && is_file($real)
         && strncmp($real, $treeBase . DIRECTORY_SEPARATOR, strlen($treeBase) + 1) === 0
-        && !preg_match('/^(php[0-9]?|pht|phtml?|phar|phps|inc|sh|cgi|pl|py)$/', $realExt)
+        && !$routerScriptExt($realExt)
     ) {
         return false; // the built-in server serves it, with its own content type
     }

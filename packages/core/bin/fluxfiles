@@ -31,6 +31,13 @@ if ($command === 'serve') {
     $root = dirname(__DIR__); // package root: has router.php, public/, api/, assets/, lang/
     $php = PHP_BINARY ?: 'php';
 
+    // The server runs from the package root, so chdir first: a relative FLUXFILES_LOCAL_ROOT
+    // must resolve against the same directory in the check below.
+    if (!@chdir($root)) {
+        fwrite(STDERR, "Cannot chdir to package root: {$root}\n");
+        exit(1);
+    }
+
     // Check the configuration the server will see (same .env search as api/index.php; the
     // child inherits this process's real environment). A Composer install whose data would
     // live inside vendor/ loses it on the next `composer update`: refuse before starting.
@@ -49,10 +56,6 @@ if ($command === 'serve') {
     fwrite(STDOUT, "Document root: {$root}\n");
     fwrite(STDOUT, "(Make sure FLUXFILES_SECRET is set. Press Ctrl+C to stop.)\n\n");
 
-    if (!@chdir($root)) {
-        fwrite(STDERR, "Cannot chdir to package root: {$root}\n");
-        exit(1);
-    }
     $cmd = escapeshellarg($php) . ' -S ' . escapeshellarg("{$host}:{$port}") . ' ' . escapeshellarg('router.php');
     passthru($cmd, $code);
     exit($code);

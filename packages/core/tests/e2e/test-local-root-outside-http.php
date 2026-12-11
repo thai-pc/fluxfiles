@@ -146,6 +146,38 @@ try {
         check(in_array($st, [400, 403, 404], true), "traversal status $st");
     });
 
+    test('dotfiles and script sources under the root are refused (as in the asset trees)', function () use ($base, $dataRoot) {
+        mkdir("$dataRoot/sub/.hid", 0777, true);
+        file_put_contents("$dataRoot/.env", 'FLUXFILES_SECRET=leak');
+        file_put_contents("$dataRoot/.htaccess", 'Require all denied');
+        file_put_contents("$dataRoot/sub/y.php", '<?php // source-leak');
+        file_put_contents("$dataRoot/sub/y.phtml", 'source-leak');
+        file_put_contents("$dataRoot/sub/.hid/ok.txt", 'source-leak');
+        file_put_contents("$dataRoot/sub/run.sh", 'source-leak');
+        foreach (['/.env', '/.htaccess', '/sub/y.php', '/sub/y.phtml', '/sub/.hid/ok.txt', '/sub/run.sh', '/%2eenv'] as $p) {
+            [$st, $body] = http($base . '/storage/uploads' . $p);
+            check(in_array($st, [403, 404], true), "$p status $st");
+            check(strpos($body, 'leak') === false, "$p leaked");
+        }
+    });
+
+    stop(array_pop($procs));
+
+    // ── 1b. a root that contains the state dir is never served ──
+    [$proc, $base] = boot($core, ['FLUXFILES_LOCAL_ROOT' => "$tmp/data", 'FLUXFILES_STORAGE_PATH' => $stateDir] + $baseEnv);
+    $procs[] = $proc;
+    test('a root containing the state dir is not served (locks, licence key)', function () use ($base, $stateDir, $tmp) {
+        mkdir("$stateDir/locks", 0777, true);
+        file_put_contents("$stateDir/locks/k.lock", 'state-leak');
+        mkdir("$stateDir/license", 0777, true);
+        file_put_contents("$stateDir/license/key.json", 'state-leak');
+        file_put_contents("$tmp/data/plain.txt", 'state-leak');
+        foreach (['/storage/uploads/state/locks/k.lock', '/storage/uploads/state/license/key.json', '/storage/uploads/plain.txt'] as $p) {
+            [$st, $body] = http($base . $p);
+            check(in_array($st, [403, 404], true), "$p status $st");
+            check(strpos($body, 'state-leak') === false, "$p leaked");
+        }
+    });
     stop(array_pop($procs));
 
     // ── 2. the same root marked private: nothing is served statically ──
