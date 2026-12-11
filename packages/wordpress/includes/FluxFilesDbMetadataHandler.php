@@ -49,6 +49,12 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         $this->tHolds = $wpdb->prefix . 'fluxfiles_legal_holds';
     }
 
+    /** Every method converts its disk with rowDisk(): BYOB rows are keyed by storage location. */
+    protected function storageKeyedRows(): bool
+    {
+        return true;
+    }
+
     /** Escape LIKE metacharacters in a bound value — never in the SQL string itself. */
     private function escapeLike(string $value): string
     {
@@ -168,6 +174,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function save(string $disk, string $key, array $data): void
     {
+        $disk = $this->rowDisk($disk);
         $existing = $this->fetchRow($disk, $key);
         $ex = $existing ?? [];
 
@@ -195,6 +202,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function indexFile(string $disk, string $key, array $data, bool $overwrite = false): bool
     {
+        $disk = $this->rowDisk($disk);
         $existing = $this->fetchRow($disk, $key);
         if (!$overwrite && $existing !== null) {
             return false;
@@ -236,6 +244,8 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
      */
     public function copyIndexEntry(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $objectMoved = false, bool $fresh = false): void
     {
+        $srcDisk = $this->rowDisk($srcDisk);
+        $dstDisk = $this->rowDisk($dstDisk);
         $src = $this->fetchRow($srcDisk, $srcKey);
         if ($src === null) {
             return;
@@ -254,6 +264,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function delete(string $disk, string $key): void
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $db->query($db->prepare(
             'DELETE FROM %i WHERE disk = %s AND path_hash = %s',
@@ -265,6 +276,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function deleteChildren(string $disk, string $prefix): int
     {
+        $disk = $this->rowDisk($disk);
         $like = $this->escapeLike($prefix) . '/%';
         $db = $this->wpdb;
         return (int) $db->query($db->prepare(
@@ -281,6 +293,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function renameChildren(string $disk, string $oldPrefix, string $newPrefix): int
     {
+        $disk = $this->rowDisk($disk);
         $like = $this->escapeLike($oldPrefix) . '/%';
         $db = $this->wpdb;
         $candidates = $db->get_results($db->prepare(
@@ -333,6 +346,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function getBulk(string $disk, array $keys): array
     {
+        $disk = $this->rowDisk($disk);
         $result = [];
         foreach ($keys as $key) {
             $result[$key] = null;
@@ -376,6 +390,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function search(string $disk, string $query, int $limit = 50, string $pathPrefix = '', bool $includeHidden = false): array
     {
+        $disk = $this->rowDisk($disk);
         $prefix = trim($pathPrefix, '/');
         $cap = max($limit * 20, 500);
         $likeQ = '%' . $this->escapeLike($query) . '%';
@@ -404,7 +419,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
         ), ARRAY_A) ?: [];
 
         $results = [];
-        $diskConfig = $this->diskManager->config($disk);
+        $diskConfig = $this->diskManager->config($this->publicDisk($disk));
         foreach ($rows as $row) {
             $fileKey = $row['path'];
             if ($this->isReservedPath($fileKey) || \FluxFiles\FileManager::isGuardKey($diskConfig, $fileKey)) {
@@ -441,6 +456,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function saveHash(string $disk, string $key, string $hash): void
     {
+        $disk = $this->rowDisk($disk);
         $pathHash = $this->pathHash($key);
         $insertCols = [
             'disk' => $disk, 'owner' => null, 'path' => $key, 'path_hash' => $pathHash,
@@ -453,6 +469,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function findByHash(string $disk, string $hash, string $pathPrefix = '', ?string $ownerUserId = null): ?array
     {
+        $disk = $this->rowDisk($disk);
         $prefix = trim($pathPrefix, '/');
         $db = $this->wpdb;
         $rows = $db->get_results($db->prepare(
@@ -496,6 +513,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function trackDir(string $disk, string $dirKey): void
     {
+        $disk = $this->rowDisk($disk);
         $dirKey = trim($dirKey, '/');
         if ($dirKey === '' || $dirKey === '.' || $this->isReservedPath($dirKey)) {
             return;
@@ -523,6 +541,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function dirsCreated(string $disk): array
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $rows = $db->get_results($db->prepare('SELECT path, created_at FROM %i WHERE disk = %s', $this->tDirs, $disk), ARRAY_A) ?: [];
         $out = [];
@@ -534,6 +553,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function insertDirectoriesPreservingTimestamp(string $disk, array $dirs): int
     {
+        $disk = $this->rowDisk($disk);
         $inserted = 0;
         $db = $this->wpdb;
         foreach ($dirs as $path => $createdAt) {
@@ -556,6 +576,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function renameDirPrefix(string $disk, string $oldPrefix, string $newPrefix): int
     {
+        $disk = $this->rowDisk($disk);
         $oldPrefix = trim($oldPrefix, '/');
         $newPrefix = trim($newPrefix, '/');
         if ($oldPrefix === '' || $oldPrefix === '_fluxfiles') {
@@ -624,6 +645,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function deleteDirPrefix(string $disk, string $prefix): int
     {
+        $disk = $this->rowDisk($disk);
         $prefix = trim($prefix, '/');
         if ($prefix === '' || $prefix === '_fluxfiles') {
             return 0;
@@ -644,6 +666,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function searchFolders(string $disk, string $query, int $limit = 50, string $pathPrefix = '', bool $includeHidden = false): array
     {
+        $disk = $this->rowDisk($disk);
         $prefix = trim($pathPrefix, '/');
         $cap = max($limit * 20, 500);
         $likeQ = '%' . $this->escapeLike($query) . '%';
@@ -691,6 +714,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function readAudit(string $disk, ?string $userId = null): array
     {
+        $disk = $this->rowDisk($disk);
         return $this->readAuditWindow($disk, null, null, $userId);
     }
 
@@ -704,6 +728,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
      */
     public function readAuditWindow(string $disk, ?int $since = null, ?int $limit = null, ?string $userId = null): array
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $byUser = $userId === null ? 0 : 1;
         $bySince = $since === null ? 0 : 1;
@@ -735,6 +760,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function audit(string $disk, string $action, array $context = []): void
     {
+        $disk = $this->rowDisk($disk);
         $cols = [
             'disk' => $disk,
             'owner' => $context['user_id'] ?? null,
@@ -821,6 +847,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function purgeAuditBefore(string $disk, int $beforeTs): array
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $affected = (int) $db->query($db->prepare('DELETE FROM %i WHERE disk = %s AND created_at < %d', $this->tAudit, $disk, $beforeTs));
         return ['archives_deleted' => 0, 'live_lines_removed' => $affected];
@@ -828,6 +855,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function insertAuditEntries(string $disk, array $entries): int
     {
+        $disk = $this->rowDisk($disk);
         $inserted = 0;
         $db = $this->wpdb;
         foreach ($entries as $entry) {
@@ -857,6 +885,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function existingAuditContentHashes(string $disk, array $contentHashes): array
     {
+        $disk = $this->rowDisk($disk);
         if ($contentHashes === []) {
             return [];
         }
@@ -883,6 +912,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function allTrash(string $disk): array
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $rows = $db->get_results($db->prepare('SELECT * FROM %i WHERE disk = %s', $this->tTrash, $disk), ARRAY_A) ?: [];
         $out = [];
@@ -894,6 +924,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function getTrash(string $disk, string $id): ?array
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $row = $db->get_row($db->prepare('SELECT * FROM %i WHERE disk = %s AND id = %s', $this->tTrash, $disk, $id), ARRAY_A);
         return $row === null ? null : $this->rowToTrashEntry($row);
@@ -901,6 +932,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function addTrash(string $disk, string $id, array $entry): void
     {
+        $disk = $this->rowDisk($disk);
         $json = static fn ($v): string => (string) json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $db = $this->wpdb;
         $db->query($db->prepare(
@@ -924,6 +956,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function removeTrash(string $disk, string $id): void
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $db->query($db->prepare('DELETE FROM %i WHERE disk = %s AND id = %s', $this->tTrash, $disk, $id));
     }
@@ -936,6 +969,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function allHolds(string $disk): array
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $rows = $db->get_results($db->prepare('SELECT * FROM %i WHERE disk = %s', $this->tHolds, $disk), ARRAY_A) ?: [];
         $out = [];
@@ -947,6 +981,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function getHold(string $disk, string $id): ?array
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         $row = $db->get_row($db->prepare('SELECT * FROM %i WHERE disk = %s AND id = %s', $this->tHolds, $disk, $id), ARRAY_A);
         return $row === null ? null : $this->rowToHoldEntry($row);
@@ -954,6 +989,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function addHold(string $disk, string $id, array $entry): void
     {
+        $disk = $this->rowDisk($disk);
         // The placing token's scope (a narrower token may not release the hold).
         // Schema 1.4.0 adds the column via dbDelta on the next admin page load; a
         // hold placed before that is still written, just without the scope.
@@ -1011,6 +1047,7 @@ class FluxFilesDbMetadataHandler implements MetadataRepositoryInterface, Migrati
 
     public function countActiveHolds(string $disk): int
     {
+        $disk = $this->rowDisk($disk);
         $db = $this->wpdb;
         return (int) $db->get_var($db->prepare('SELECT COUNT(*) FROM %i WHERE disk = %s AND released_at IS NULL', $this->tHolds, $disk));
     }
