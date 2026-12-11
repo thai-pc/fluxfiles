@@ -21,9 +21,11 @@ namespace FluxFiles;
 final class AuditPolicy
 {
     /**
-     * Route → audit action. Order matters: the FIRST needle contained in the URI
-     * wins, so every longer route must precede its shorter prefix
-     * (/share/revoke → /share, /chunk/presign → /presign, /metadata/import → /metadata).
+     * DEPRECATED fallback (remove in the release after 2.0): route needle → audit action. A
+     * route's action now comes from {@see Http\RouteManifest} by exact path; this table only
+     * answers for a URI that is not a manifest route (a caller passing something else), so a
+     * third-party caller keeps its old answer for one release. Order matters: the FIRST needle
+     * contained in the URI wins, so every longer route precedes its shorter prefix.
      *
      * @var array<string,string>
      */
@@ -84,8 +86,17 @@ final class AuditPolicy
         'legal_hold_active' => 'legal_hold_blocked',
     ];
 
-    public static function resolveAction(string $uri): string
+    /**
+     * The audit action a successful request to this route records: the route manifest's, by
+     * exact path (and method when given), so `/share/revoke` can never be read as `/share`.
+     * 'unknown' for a URI that is neither a manifest route nor matched by the deprecated table.
+     */
+    public static function resolveAction(string $uri, ?string $method = null): string
     {
+        $exact = Http\RouteManifest::auditAction($uri, $method !== null ? strtoupper($method) : null);
+        if ($exact !== null) {
+            return $exact;
+        }
         foreach (self::ACTIONS as $needle => $action) {
             if (strpos($uri, $needle) !== false) {
                 return $action;
@@ -95,7 +106,7 @@ final class AuditPolicy
         return 'unknown';
     }
 
-    /** The needle table, for the CI guard that every mutating route is named. */
+    /** The deprecated needle table (see ACTIONS); the manifest is the source of truth. */
     public static function actionMap(): array
     {
         return self::ACTIONS;

@@ -1,6 +1,6 @@
 # Route manifest: one table for the API surface of core, Laravel and WordPress
 
-> Status: **stage 1 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; stages 2–3 not started. Part of the 2.0 plan.
+> Status: **stages 1–2 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; `AuditPolicy` and core's rate buckets read it. Stage 3 not started. Part of the 2.0 plan.
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem
@@ -98,6 +98,8 @@ These replace the path-only parity tests in both adapters. Any difference found 
 - `index.php` applies the dedicated bucket from `RouteManifest::find()` instead of its `if ($uri === …)` chain.
 - Laravel's `rateLimitBucket()` and WordPress's `bucketLimit()` take the bucket and its limit from the same table.
 - The audit-coverage CI guard (`test-audit-coverage-http.php`) reads the table.
+
+**As built.** `AuditPolicy::resolveAction($uri, ?$method)` asks `RouteManifest::auditAction()` by exact path first; the needle table (`ACTIONS`) answers only a URI that is not a route, and goes in the release after 2.0. `index.php` asks `RouteManifest::bucket($method, $uri, $_GET)` and keeps only the limits (a `match` whose arms CI holds equal to `BUCKETS`). The adapters keep their explicit bucket calls, which carry host config (Laravel's `rate_limit_import`/`rate_limit_usage`); instead, each smoke test checks that the handler of every bucketed route checks that bucket (itself, or in a helper it calls, as `notify($request, 'test')` does) and that no other function checks one. Moving the adapters' calls onto the table is part of stage 3, when their routes come from it. The audit-coverage guard was left as is: it already compares against the same `resolveAction()`.
 
 ### Stage 3: routing from the table
 

@@ -115,25 +115,54 @@ test('each mutating route\'s audit action is what AuditPolicy records today', fu
     }
 });
 
-test('the dedicated rate-limit buckets in index.php are exactly the rows that declare one', function () use ($manifest, $index) {
+test('index.php takes the bucket from the manifest and has a limit for every bucket, no more', function () use ($index) {
     $start = strpos($index, '$rlKey = ');
     $end = strpos($index, '$auditLog = new AuditLogStorage(');
     ok($start !== false && $end !== false && $end > $start, 'rate-limit section not found');
     $section = substr($index, $start, $end - $start);
-    preg_match_all("#\\\$uri === '(/api/fm/[^']+)'#", $section, $m);
-    $inCode = array_values(array_unique(array_diff($m[1], ['/api/fm/tus'])));
-    sort($inCode);
-    $declared = [];
-    foreach ($manifest as $r) {
-        if ($r->bucket !== null && $r->bucket !== 'tus') {
-            $declared[] = $r->path;
-            ok(str_contains($section, "'" . $r->bucket . "')"), "{$r->path}: bucket '{$r->bucket}' is not checked in index.php");
-        }
+    ok(str_contains($section, 'RouteManifest::bucket($method, $uri, $_GET)'), 'the bucket is not read from the manifest');
+    // ($isTus picks the tus dispatcher below, not a bucket.)
+    ok(preg_match_all("#\\\$uri === '/api/fm/(?!tus')#", $section) === 0, 'a route-specific bucket check is back in index.php');
+    ok(preg_match('#\\$bucketLimit = match \\(\\$bucket\\) \\{(.*?)\\};#s', $section, $m) === 1, 'the limit match not found');
+    preg_match_all("#^\\s*'([a-z_]+)' =>#m", $m[1], $arms);
+    $arms = $arms[1];
+    $buckets = RouteManifest::BUCKETS;
+    sort($arms);
+    sort($buckets);
+    ok($arms === $buckets, 'limit arms ' . json_encode($arms) . ' vs BUCKETS ' . json_encode($buckets));
+});
+
+test('RouteManifest::bucket() answers per request as index.php used to', function () {
+    $cases = [
+        ['PATCH', '/api/fm/tus/abc123', [], 'tus'],
+        ['HEAD', '/api/fm/tus/abc123', [], 'tus'],
+        ['DELETE', '/api/fm/tus/abc123', [], null],
+        ['POST', '/api/fm/tus', [], null],
+        ['POST', '/api/fm/import-url', [], 'import'],
+        ['GET', '/api/fm/usage', [], null],
+        ['GET', '/api/fm/usage', ['refresh' => 'true'], 'usage_refresh'],
+        ['GET', '/api/fm/usage', ['refresh' => '1'], null],
+        ['GET', '/api/fm/duplicates', [], 'usage_refresh'],
+        ['POST', '/api/fm/notify/test', [], 'notify_test'],
+        ['POST', '/api/fm/ai/test', [], 'ai_test'],
+        ['POST', '/api/fm/upload', [], null],
+        ['GET', '/api/fm/import-url', [], null],
+        ['GET', '/api/fm/not-a-route', [], null],
+    ];
+    foreach ($cases as [$m, $p, $q, $want]) {
+        ok(RouteManifest::bucket($m, $p, $q) === $want, "{$m} {$p} " . json_encode($q) . ': got ' . json_encode(RouteManifest::bucket($m, $p, $q)));
     }
-    $declared = array_values(array_unique($declared));
-    sort($declared);
-    ok($inCode === $declared, 'index.php buckets ' . json_encode($inCode) . ' vs manifest ' . json_encode($declared));
-    ok(str_contains($section, "->check(\$rlKey, 'tus')"), 'the tus bucket');
+});
+
+test('AuditPolicy names a route by exact path, and keeps the old answer for anything else', function () {
+    ok(AuditPolicy::resolveAction('/api/fm/share/revoke') === 'share_revoke', 'share/revoke');
+    ok(AuditPolicy::resolveAction('/api/fm/share') === 'share_create', 'share');
+    ok(AuditPolicy::resolveAction('/api/fm/metadata', 'DELETE') === 'metadata_update', 'DELETE metadata');
+    ok(AuditPolicy::resolveAction('/api/fm/metadata', 'put') === 'metadata_update', 'put metadata (case)');
+    ok(AuditPolicy::resolveAction('/api/fm/tus/{id}', 'PATCH') === 'upload', 'tus PATCH');
+    // Not a manifest route: the deprecated needle table answers as before.
+    ok(AuditPolicy::resolveAction('/api/fm/share/xyz') === 'share_create', 'legacy needle');
+    ok(AuditPolicy::resolveAction('/api/fm/nothing-like-it') === 'unknown', 'unknown');
 });
 
 test('the paid module of each route is the one its handler gates on', function () use ($manifest, $key, $index) {

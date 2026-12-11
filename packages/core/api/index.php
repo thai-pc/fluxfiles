@@ -406,42 +406,27 @@ try {
     // Per-tenant bucket key (sub + prefix hash), shared with the Laravel and WordPress proxies.
     $rlKey = \FluxFiles\RateLimiterFactory::keyFor($claims);
     $isTus = $uri === '/api/fm/tus' || str_starts_with($uri, '/api/fm/tus/');
-    if ($isTus && in_array($method, ['PATCH', 'HEAD'], true)) {
-        // One large file = hundreds of PATCH chunks: its own roomy bucket, or the
-        // general write limit (10/min) would stall every big upload.
-        $tusLimit = (int) ($_ENV['FLUXFILES_TUS_RATE_LIMIT'] ?? 600);
-        \FluxFiles\RateLimiterFactory::make($tusLimit, $tusLimit, 60, $dbConn)->check($rlKey, 'tus');
-    } else {
+    // The dedicated bucket of this route comes from the route manifest (Http\RouteManifest);
+    // its limit stays here. tus PATCH/HEAD use theirs INSTEAD of the general write bucket (one
+    // large file is hundreds of PATCH chunks); every other dedicated bucket comes on top of it.
+    $bucket = \FluxFiles\Http\RouteManifest::bucket($method, $uri, $_GET);
+    if ($bucket !== 'tus') {
         $rateLimiter->check($rlKey, $isWriteAction ? 'write' : 'read');
     }
-
-    // URL import is an outbound HTTP request from the server — give it its own,
-    // tighter bucket (default 10/min) so it can't be abused at the upload rate.
-    if ($uri === '/api/fm/import-url') {
-        $importLimit = $claims->importRateLimit > 0
-            ? $claims->importRateLimit
-            : (int) ($_ENV['FLUXFILES_IMPORT_RATE_LIMIT'] ?? 10);
-        \FluxFiles\RateLimiterFactory::make($importLimit, $importLimit, 60, $dbConn)
-            ->check($rlKey, 'import');
-    }
-
-    // A forced usage recompute lists the whole prefix — give it its own tight
-    // bucket (2/min) so it can't be abused to hammer the storage with ListObjects.
-    if (($uri === '/api/fm/usage' && ($_GET['refresh'] ?? '') === 'true') || $uri === '/api/fm/duplicates') {
-        \FluxFiles\RateLimiterFactory::make(2, 2, 60, $dbConn)
-            ->check($rlKey, 'usage_refresh');
-    }
-
-    // A notice test is an outbound e-mail per call: 5/min per user.
-    if ($uri === '/api/fm/notify/test') {
-        \FluxFiles\RateLimiterFactory::make(5, 5, 60, $dbConn)
-            ->check($rlKey, 'notify_test');
-    }
-
-    // The AI connection test is a paid provider call per hit: 2/min per user.
-    if ($uri === '/api/fm/ai/test') {
-        \FluxFiles\RateLimiterFactory::make(2, 2, 60, $dbConn)
-            ->check($rlKey, 'ai_test');
+    if ($bucket !== null) {
+        $bucketLimit = match ($bucket) {
+            // Roomy: one large upload is hundreds of PATCH chunks.
+            'tus' => (int) ($_ENV['FLUXFILES_TUS_RATE_LIMIT'] ?? 600),
+            // URL import is an outbound HTTP request from the server: tighter than uploads.
+            'import' => $claims->importRateLimit > 0 ? $claims->importRateLimit : (int) ($_ENV['FLUXFILES_IMPORT_RATE_LIMIT'] ?? 10),
+            // A forced usage recompute or a duplicate scan lists the whole prefix (ListObjects).
+            'usage_refresh' => 2,
+            // A notice test is an outbound e-mail per call.
+            'notify_test' => 5,
+            // The AI connection test is a paid provider call per hit.
+            'ai_test' => 2,
+        };
+        \FluxFiles\RateLimiterFactory::make($bucketLimit, $bucketLimit, 60, $dbConn)->check($rlKey, $bucket);
     }
 
     // Audit log (lưu trong user storage)

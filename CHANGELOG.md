@@ -40,6 +40,7 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ### Internal
 - **Route manifest, stage 1** (`FluxFiles\Http\RouteManifest`, design `docs/design/ROUTE-MANIFEST-DESIGN.md`): one table of all 96 `/api/fm` routes with their auth, dedicated rate bucket, audit action, paid module and the hosts that serve them. Nothing reads it at runtime yet; CI checks it against core's router, `AuditPolicy`, the rate-limit buckets and both adapters (method + path), so a route can no longer drift between hosts unnoticed.
+- **Route manifest, stage 2:** the audit action of a write now comes from the manifest by exact path (`AuditPolicy::resolveAction()`; the substring table is a deprecated fallback for non-route URIs), and core picks the dedicated rate bucket from it. Both adapter smoke tests check that each bucketed route's handler applies that bucket and nothing else does. No behaviour change.
 
 ## [1.0.78] — 2026-12-11
 
