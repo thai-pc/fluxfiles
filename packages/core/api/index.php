@@ -403,13 +403,8 @@ try {
         $dbConn
     );
     $isWriteAction = in_array($method, ['POST', 'PUT', 'DELETE'], true);
-    // `sub` alone is not unique across tenants (two tenants can both have user "1"),
-    // so a scoped token's buckets are keyed on sub + prefix: one tenant cannot use up
-    // another tenant's limits. An unscoped token keeps the plain sub key.
-    $rlPrefix = trim($claims->pathPrefix, '/');
-    // Hashed: the DB limiter stores the key in a VARCHAR(191), and sub + a deep
-    // prefix can be longer than that.
-    $rlKey = $rlPrefix === '' ? $claims->userId : $claims->userId . '@' . substr(hash('sha256', $rlPrefix), 0, 24);
+    // Per-tenant bucket key (sub + prefix hash), shared with the Laravel and WordPress proxies.
+    $rlKey = \FluxFiles\RateLimiterFactory::keyFor($claims);
     $isTus = $uri === '/api/fm/tus' || str_starts_with($uri, '/api/fm/tus/');
     if ($isTus && in_array($method, ['PATCH', 'HEAD'], true)) {
         // One large file = hundreds of PATCH chunks: its own roomy bucket, or the
@@ -561,28 +556,15 @@ try {
         \FluxFiles\AuditPolicy::recordRefusedWrite($auditLog, $claims, $e, $errBody, $_POST);
         \FluxFiles\AuditPolicy::recordDenied($auditLog, $claims, $e, $method, $uri, $errBody, $_POST, $_GET);
     }
-    http_response_code($e->getHttpCode());
-    $errResp = ['data' => null, 'error' => $e->getMessage()];
-    if ($e->getErrorCode() !== null) {
-        $errResp['error_code'] = $e->getErrorCode();
-    }
-    if ($e->getErrorParams()) {
-        $errResp['error_params'] = $e->getErrorParams();
-    }
+    [$errStatus, $errResp] = \FluxFiles\ApiErrorMapper::fromThrowable($e);
+    http_response_code($errStatus);
     echo json_encode($errResp);
-} catch (\League\Flysystem\CorruptedPathDetected | \League\Flysystem\PathTraversalDetected $e) {
-    // A path Flysystem refuses (control character, traversal) is the caller's input.
-    http_response_code(400);
-    echo json_encode(['data' => null, 'error' => 'Name contains invalid characters', 'error_code' => 'name_invalid']);
-} catch (\TypeError $e) {
-    // An array/object where a scalar parameter belongs (`?disk[]=x`): bad input, not a crash.
-    error_log('FluxFiles: malformed parameter type — ' . $e->getMessage());
-    http_response_code(400);
-    echo json_encode(['data' => null, 'error' => 'Invalid request parameter', 'error_code' => 'invalid_param']);
 } catch (\Throwable $e) {
-    http_response_code(500);
-    echo json_encode(['data' => null, 'error' => 'Internal server error', 'error_code' => 'server_error']);
-    error_log('FluxFiles Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    // Bad paths / parameter types → 400, anything else → 500 (logged): one mapping,
+    // shared with the Laravel and WordPress proxies (ApiErrorMapper).
+    [$errStatus, $errResp] = \FluxFiles\ApiErrorMapper::fromThrowable($e);
+    http_response_code($errStatus);
+    echo json_encode($errResp);
 }
 
 // --- Helper functions ---
@@ -1119,7 +1101,7 @@ function routeRequest(
         $disk = $_GET['disk'] ?? 'local';
         $claims->requireDisk($disk);
         $claims->requirePerm('read');
-        $rows = $metaRepo->search($disk, $q, (int) ($_GET['limit'] ?? 50), $claims->pathPrefix, $claims->showHidden);
+        $rows = $metaRepo->search($disk, $q, \FluxFiles\QueryLimit::clamp($_GET['limit'] ?? null), $claims->pathPrefix, $claims->showHidden);
         // Strip the tenant prefix so search keys are relative to the client root,
         // matching list()/navigation (the prefix stays an internal detail).
         foreach ($rows as &$row) {
@@ -1140,7 +1122,7 @@ function routeRequest(
         $disk = $_GET['disk'] ?? 'local';
         $claims->requireDisk($disk);
         $claims->requirePerm('read');
-        $rows = $metaRepo->searchFolders($disk, $q, (int) ($_GET['limit'] ?? 50), $claims->pathPrefix, $claims->showHidden);
+        $rows = $metaRepo->searchFolders($disk, $q, \FluxFiles\QueryLimit::clamp($_GET['limit'] ?? null), $claims->pathPrefix, $claims->showHidden);
         foreach ($rows as &$row) {
             if (isset($row['dir_key'])) {
                 $row['dir_key'] = $claims->unscopePath((string) $row['dir_key']);
@@ -1172,7 +1154,7 @@ function routeRequest(
     if ($method === 'GET' && $uri === '/api/fm/duplicates') {
         return $fm->findDuplicates(
             (string) ($_GET['disk'] ?? 'local'),
-            max(1, min(200, (int) ($_GET['limit'] ?? 50)))
+            \FluxFiles\QueryLimit::clamp($_GET['limit'] ?? null)
         );
     }
 
