@@ -1,0 +1,123 @@
+name: GitHub release
+
+# The GitHub Release page for a core or Laravel tag, written from CHANGELOG.md: its body
+# is the entry whose `> Released:` line names the tag (scripts/changelog-entry.sh). The
+# `[X.Y.Z]` changelog headings are their own counter, so the entry is found by the tag,
+# never by the heading. A tag with no entry, or with two, fails here instead of
+# publishing an empty page; scripts/push-tags.sh refuses such a tag before it is pushed.
+# The WordPress plugin's release (with its ZIP) is made by wordpress-release.yml.
+on:
+  push:
+    tags:
+      - "core-v*"
+      - "laravel-v*"
+
+permissions:
+  actions: read   # require-green-tests.sh reads the Tests runs
+  contents: write # gh release create/edit
+
+jobs:
+  release:
+    name: Release ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    environment: release   # no rules by default; the owner may add required reviewers
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0              # the master-ancestry guard and the Latest check need history + tags
+          persist-credentials: false  # gh authenticates with GH_TOKEN
+
+      # Release tags must be cut from master (an unreviewed branch must not publish).
+      - name: Tag must be on master
+        run: |
+          git fetch --no-tags origin master
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::tag ${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on master"; exit 1; }
+
+      # Publish only what CI passed: the Tests run on master for this exact commit.
+      - name: Tests must be green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/require-green-tests.sh "$GITHUB_SHA"
+
+      - name: Write the release notes from CHANGELOG.md
+        env:
+          MONOREPO_TAG: ${{ github.ref_name }}
+        run: |
+          PKG="${MONOREPO_TAG%%-v*}"
+          VERSION="${MONOREPO_TAG#"${PKG}"-v}"
+          # Strict X.Y.Z: a glob would let `core-v2.0.0-rc.1` through as a full release
+          # (and Latest). Pre-releases are not published by this workflow.
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Expected ${PKG}-vX.Y.Z, got ${MONOREPO_TAG}"
+            exit 1
+          fi
+          MINOR="${VERSION%.*}"
+
+          if ! bash scripts/changelog-entry.sh "$MONOREPO_TAG" > /tmp/entry.md 2>/tmp/entry.err; then
+            echo "::error file=CHANGELOG.md::$(cat /tmp/entry.err)"
+            exit 1
+          fi
+
+          {
+            case "$PKG" in
+              core)
+                echo "FluxFiles core **${VERSION}**: the MIT, self-hosted file manager server (API + UI) that keeps files in your own storage (local, S3, R2, SFTP)."
+                echo
+                echo '```bash'
+                echo "docker pull ghcr.io/thai-pc/fluxfiles:${VERSION}"
+                echo "composer require fluxfiles/fluxfiles:^${MINOR}"
+                echo '```'
+                echo
+                echo "Quick start: [README → Try it in 30 seconds](https://github.com/thai-pc/fluxfiles#try-it-in-30-seconds) · [Live demo](https://fluxfiles-demo.thai-pc.com/) · [Docs](https://github.com/thai-pc/fluxfiles/blob/master/docs/guides/GUIDE.md) · [Full CHANGELOG](https://github.com/thai-pc/fluxfiles/blob/master/CHANGELOG.md)"
+                echo
+                echo "## core ${VERSION}"
+                ;;
+              laravel)
+                echo "FluxFiles Laravel adapter **${VERSION}**: the FluxFiles file manager (API, UI and your own storage) inside a Laravel 10–13 app."
+                echo
+                echo '```bash'
+                echo "composer require fluxfiles/laravel:^${MINOR}"
+                echo '```'
+                echo
+                echo "[Full CHANGELOG](https://github.com/thai-pc/fluxfiles/blob/master/CHANGELOG.md)"
+                echo
+                echo "## Laravel adapter ${VERSION}"
+                ;;
+              *) echo "::error::Unexpected tag ${MONOREPO_TAG}" >&2; exit 1 ;;
+            esac
+            echo
+            # The entry's `###` sections sit under the `##` title above.
+            sed 's/^### /#### /' /tmp/entry.md
+          } > /tmp/notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONOREPO_TAG: ${{ github.ref_name }}
+        run: |
+          PKG="${MONOREPO_TAG%%-v*}"
+          VERSION="${MONOREPO_TAG#"${PKG}"-v}"
+          case "$PKG" in
+            core)    TITLE="core ${VERSION}" ;;
+            laravel) TITLE="Laravel adapter ${VERSION}" ;;
+          esac
+
+          # The repo's "Latest release" is the core server, which is what a visitor is
+          # looking for. Only the highest core tag takes it, so a patch release on an
+          # older line (core-v1.9.8 after core-v1.10.0) does not steal it. Only strict
+          # X.Y.Z tags count: `sort -V` puts core-v2.0.0-rc.1 after core-v2.0.0.
+          LATEST=false
+          HIGHEST=$(git tag --list 'core-v*' | grep -E '^core-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ "$PKG" = "core" ] && [ "$HIGHEST" = "$MONOREPO_TAG" ]; then
+            LATEST=true
+          fi
+
+          # Idempotent: a re-run updates the existing release instead of failing on
+          # "already exists".
+          if gh release view "$MONOREPO_TAG" >/dev/null 2>&1; then
+            gh release edit "$MONOREPO_TAG" --title "$TITLE" --notes-file /tmp/notes.md --latest="$LATEST"
+          else
+            gh release create "$MONOREPO_TAG" --verify-tag --title "$TITLE" --notes-file /tmp/notes.md --latest="$LATEST"
+          fi
+          echo "Released $MONOREPO_TAG (latest: $LATEST)"

@@ -182,6 +182,9 @@ Laravel DB adapter test.
   commit → annotated tag → push commit + tag.
 - **Push ≤3 release tags per `git push`** — pushing >3 at once silently triggers
   no publish workflows. Batch the tags when releasing several packages together.
+  Push them with `bash scripts/push-tags.sh <tag>...` (`--dry-run` to check only): it
+  enforces that limit, master ancestry, green Tests, version files and the
+  CHANGELOG `> Released:` line before pushing.
 - npm packages are published by `npm-publish.yml` and the Python SDK by `pypi-publish.yml`
   when their tag is pushed; both refuse a tag that differs from the manifest version.
 - The WordPress plugin ZIP is built fresh from the current core by

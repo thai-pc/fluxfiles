@@ -234,7 +234,10 @@ composer install -d packages/laravel
 - Version numbers are mirrored across packages such as `packages/react/package.json`, `packages/vue/package.json`, `packages/mcp/package.json`, Laravel composer constraints, and changelog content. Check all package manifests when doing release work.
 - `packages/{vue,react,node,mcp,ckeditor5}/dist` are generated publish artifacts.
 - **After changing `packages/core/api/Http/RouteManifest.php` run `php scripts/gen-wp-routes.php`** and commit the regenerated `packages/wordpress/includes/FluxFilesRoutes.generated.php` (the WordPress smoke test fails while it is stale). A new route the manifest gives WordPress also needs its `FluxFilesApi` method in the script's `HANDLERS`; one given to Laravel needs its controller method in `FluxFiles\Laravel\Http\RouteTable::HANDLERS`. Both smoke tests fail until they are there.
-- `scripts/build-wordpress.sh` is used for WordPress packaging; `wordpress-release.yml` runs it on a `wordpress-v*` tag.
+- `scripts/build-wordpress.sh` is used for WordPress packaging; `wordpress-release.yml` runs it on a `wordpress-v*` tag, then WordPress.org Plugin Check on that exact zip before publishing.
+- **Push release tags with `bash scripts/push-tags.sh [--dry-run] <tag>...`**, never a bare `git push --tags`. It refuses >3 tags per push, a commit not on origin/master, a commit whose master Tests run is not green, version files at the tag that disagree with it (as each publish workflow checks), and a tag without exactly one CHANGELOG entry whose `> Released:` line names it (`scripts/changelog-entry.sh`).
+- `github-release.yml` creates the GitHub Release for `core-v*` / `laravel-v*` tags (after the master + green-Tests gates), body = that CHANGELOG entry; only the highest core tag is marked Latest.
+- `wordpress-checks.yml` (PRs touching `packages/wordpress`, `packages/core/api`, core's composer files or `scripts/build-wordpress.sh`) runs `packages/wordpress/tests/real-wp/plugin-check.sh` (Plugin Check, default + experimental, and the PrefixAllGlobals sniff; a broken sentinel plugin must fail first) and `activation.sh` (WP_DEBUG activation + upgrade from the latest `wordpress-v*` release on mysql:5.6, mariadb:10.1, mysql:8). Both run locally with Docker: `bash packages/wordpress/tests/real-wp/plugin-check.sh build/fluxfiles.zip`.
 
 ## Common Pitfalls
 
