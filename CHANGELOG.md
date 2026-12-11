@@ -10,10 +10,11 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [1.0.84] — 2026-12-11
 
-> Released: `wordpress-v1.3.13` (bundles core 1.12.0).
+> Released: `core-v1.13.0`, `wordpress-v1.3.13` (bundles core 1.13.0).
 
 ### Changed
-- WordPress: the plugin bundles core 1.12.0 (composer floor `^1.12.0`).
+- WordPress: the plugin bundles core 1.13.0 (composer floor `^1.13.0`).
+- **Upgrade note (Composer standalone):** if you installed core with `composer require fluxfiles/fluxfiles` and kept the default storage, your files lived inside `vendor/` and a version change replaced them. This release refuses to start in that layout until `FLUXFILES_STORAGE_PATH` and `FLUXFILES_LOCAL_ROOT` point outside `vendor/` (see the GUIDE). Move your data out **before** you update, and keep a backup.
 
 ### Fixed
 - **Core, Composer install: uploads no longer live inside `vendor/`.** With `composer require fluxfiles/fluxfiles`, the default `local` disk root and the runtime state (`_fluxfiles/` index, trash, metadata, audit log) resolved to `vendor/fluxfiles/fluxfiles/storage/`, which the next `composer update` replaced, deleting every file. When core runs from Composer's `vendor/` and `FLUXFILES_STORAGE_PATH` or the root of a `local` disk resolves inside it, `fluxfiles serve` and `fluxfiles doctor` now refuse to start and print what to set, and the API answers `500 storage_inside_vendor` (translated, no path in the response; the detail goes to the server log). A git clone, the release zip, Docker, Laravel and WordPress are not affected. Move existing files out of `vendor/fluxfiles/fluxfiles/storage/uploads` (including `_fluxfiles/`) and set both variables outside `vendor/`; the GUIDE quick start and the core README now do this.
