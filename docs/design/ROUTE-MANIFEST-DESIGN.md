@@ -1,0 +1,130 @@
+# Route manifest: one table for the API surface of core, Laravel and WordPress
+
+> Status: **design, stage 1 in progress** (2026-12-11). Part of the 2.0 plan.
+> Free/core record; nothing here concerns a paid module's own design.
+
+## Problem
+
+The `/api/fm/*` API is defined three times:
+
+| Host | Where | Size |
+|---|---|---|
+| core | `packages/core/api/index.php`: a chain of `$method === … && $uri === …` branches in `routeRequest()`, plus rate-limit and audit steps around it | about 80 routes |
+| Laravel | `packages/laravel/routes/fluxfiles.php` + `FluxFilesController` (≈ 3,000 lines) | about 77 routes |
+| WordPress | `register_rest_route()` calls + `FluxFilesApi` (≈ 4,200 lines) | about 81 routes |
+
+Each new route or behaviour has to be written three times, and the copies drift.
+The 2026-12-11 review found, among others:
+- rate-limit keys that ignored the tenant prefix in both adapters;
+- non-API errors escaping as fatals;
+- WordPress ignoring `FLUXFILES_RATE_LIMIT_*`;
+- three different `/usage` caches;
+- a missing `no_file` code.
+
+All of these are fixed now, but nothing stops the next one.
+
+What we know about a route is also scattered:
+- **Rate buckets:** `index.php` checks each tighter bucket by URI string (`import`, `usage_refresh`, `notify_test`, `ai_test`, `tus`), and the adapters retype the same numbers.
+- **Audit:** `AuditPolicy::resolveAction()` maps a URI to its audit action by *substring* matching, where the order of the needles matters.
+- **Parity:** the parity tests regex-scrape `index.php` and compare **paths only**: not methods, permissions, buckets, audit actions or the deliberate differences (WordPress leaves out `/content` and `/chmod` for WordPress.org; SSO is core-only).
+
+## Goal
+
+One declarative table, `FluxFiles\Http\RouteManifest`, that answers for every route:
+- method and path;
+- which hosts serve it, and why a host does not;
+- authentication;
+- rate bucket;
+- audit action;
+- paid module;
+- response kind.
+
+The router, the audit policy, the rate limits, both adapters and the parity tests all read it. A new route is added in one place. Each host then either serves it or fails CI with "not wired".
+
+**Non-goals:**
+- Changing any route, status code or envelope: the [integration contract](../reference/INTEGRATION-CONTRACT.md) holds throughout.
+- Moving the WordPress or Laravel request handling into core in this design. A shared kernel is a later step, decided after stage 3.
+
+## The table
+
+```php
+final class Route
+{
+    public function __construct(
+        public readonly string $method,      // GET|POST|PUT|DELETE|PATCH|HEAD
+        public readonly string $path,        // '/api/fm/list'; params as {name}
+        public readonly string $op,          // stable handler id: 'list', 'upload', …
+        public readonly string $auth,        // 'bearer' | 'public' | 'sso'
+        public readonly string $bucket,      // 'read' | 'write' | 'tus' | 'import' | 'usage_refresh' | …
+        public readonly ?string $audit,      // success audit action; required for a mutating route
+        public readonly ?string $module,     // paid module id that gates it, null for core
+        public readonly string $kind,        // 'json' | 'stream' | 'tus' | 'html'
+        public readonly array $hosts,        // ['core' => true, 'laravel' => true, 'wordpress' => 'reason it is absent']
+    ) {}
+}
+
+final class RouteManifest
+{
+    /** @return list<Route> */
+    public static function all(): array;
+    public static function find(string $method, string $path): ?Route;
+}
+```
+
+- `hosts` takes `true`, or a **string reason** when a host deliberately does not serve the route. For example: `'wordpress' => 'WordPress.org scope: no in-browser code editing'`. An absence without a reason is a CI failure.
+- The tighter buckets keep their numbers in one place: `RouteManifest::BUCKETS`, with default, env var and claim override, for example `import → 10/min, FLUXFILES_IMPORT_RATE_LIMIT, import_rate_limit`. `read` and `write` stay the per-token limits.
+- The audit actions are exactly today's `AuditPolicy::ACTIONS` names. Moving them must not rename a logged action, because log readers and the audit-export module key on them.
+
+## Stages
+
+Each stage is its own PR, keeps every route's behaviour, and can ship in a 1.x minor.
+
+### Stage 1: the table as test data
+
+Add `RouteManifest` with every core route, then compare it with what each host actually serves:
+- **Core:** a test parses `index.php`'s `$method`/`$uri` conditions, together with `PublicRoutes::ROUTES` and the SSO routes. Each `(method, path)` must be in the manifest with `hosts.core = true`, and the reverse.
+- **WordPress:** the smoke test already records every `register_rest_route()` call at runtime (`$GLOBALS['WP_REST_ROUTES']`). Compare methods and paths with the rows where `hosts.wordpress === true`. Every other row must carry a reason.
+- **Laravel:** the smoke test boots the route file against a recording router and compares the same way.
+- **Audit:** for every mutating row, `AuditPolicy::resolveAction($path) === $route->audit`. This catches today's order-dependent substring matching.
+- **Buckets:** the dedicated buckets in `index.php` are exactly the rows with a non-`read`/`write` bucket.
+
+These replace the path-only parity tests in both adapters. Any difference found while filling the table is fixed or written down as a reason in that same PR.
+
+### Stage 2: the policy reads the table
+
+- `AuditPolicy::resolveAction()` becomes a manifest lookup, matching the method and an exact path instead of substrings. `AuditPolicy::ACTIONS` stays as a deprecated alias for one minor release.
+- `index.php` applies the dedicated bucket from `RouteManifest::find()` instead of its `if ($uri === …)` chain.
+- Laravel's `rateLimitBucket()` and WordPress's `bucketLimit()` take the bucket and its limit from the same table.
+- The audit-coverage CI guard (`test-audit-coverage-http.php`) reads the table.
+
+### Stage 3: routing from the table
+
+- **Core:** `routeRequest()` becomes a lookup from `op` to a handler. Handlers move into small classes per area (files, trash, metadata, audit, modules) that keep the current code. The 90 `$uri ===` branches go away.
+- **Laravel:** `routes/fluxfiles.php` loops over the manifest rows served by Laravel and maps `op` to a controller method. A missing method fails the smoke test.
+- **WordPress:** WordPress.org reviewers asked for a literal `register_rest_route()` with a literal `permission_callback` on every route (review round 2), so the plugin must not loop at runtime. Instead:
+  - `scripts/gen-wp-routes.php` **generates** `includes/FluxFilesRoutes.generated.php`, with one literal call per row;
+  - a CI job fails when the generated file is stale (the same pattern as `ui-min-fresh`);
+  - the generated file is what ships, and Plugin Check sees literals as today.
+- **JS clients:** `@fluxfiles/mcp` and the SDK may read a JSON export of the table (`RouteManifest::toJson()`) for typed paths. This is optional and additive.
+
+### Later (decided after stage 3)
+
+A framework-neutral kernel (`Kernel::handle(ApiRequest, HostContext): ApiResult`) could run the shared pipeline once (auth, limits, route, audit, webhook, error map) for all three hosts, with each adapter supplying only its host services (`$wpdb`, `wp_remote_get`, Laravel's DB and mail). It is worth doing only if stages 1–3 leave too much duplicated handler code. That will be measured, not assumed.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| A route silently changes method, path, status or audit action | Stage 1 freezes today's surface into the table and the tests compare against it before any code moves; e2e `test-api.sh` and the self-booting `*-http.php` suites run unchanged |
+| WordPress.org review | No runtime loop: routes stay literal (generated, then reviewed like hand-written code); Plugin Check and `check-wp-dist.php` run on every release zip |
+| The audit log changes meaning | Action names are copied, not renamed; a stage 2 test replays every row through the old and new resolver and requires identical output |
+| Adapters on an older core | The manifest is core code, so adapters that read it raise their floor; `check-adapter-core-floor.sh` enforces the order (core tag first) |
+
+## Tests
+
+- `test-route-manifest.php` (core):
+  - every row is valid: a known bucket, an audit action on each mutating row, a reason for each absent host, unique `(method, path)`;
+  - parity with `index.php`.
+- WordPress smoke and Laravel smoke: their route surface equals the manifest's rows for that host.
+- Stage 2 audit-equivalence test (old vs new resolver) and bucket-equivalence test.
+- Stage 3: the generated WordPress routes file is fresh, and every manifest `op` has a handler in each serving host.
