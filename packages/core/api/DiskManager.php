@@ -23,6 +23,8 @@ class DiskManager
     private array $s3Clients = [];
     private array $configs;
     private array $staticDiskNames;
+    /** @var array<string,true> names registered by registerByobDisk() this request */
+    private array $byobNames = [];
 
     public function __construct(array $configs)
     {
@@ -120,7 +122,14 @@ class DiskManager
             throw new ApiException("BYOB disk '{$name}' cannot use local driver", 403);
         }
 
+        // `byob:` is the namespace of the DB metadata row keys (storageKey()): a BYOB
+        // disk named like one could otherwise address another location's rows.
+        if (str_starts_with($name, 'byob:')) {
+            throw new ApiException("BYOB disk name '{$name}' is reserved", 403, 'byob_disk_name_reserved');
+        }
+
         $this->configs[$name] = $config;
+        $this->byobNames[$name] = true;
 
         // Clear cached instances so next call rebuilds with new config
         unset($this->disks[$name], $this->s3Clients[$name]);
@@ -129,6 +138,45 @@ class DiskManager
     public function config(string $name): array
     {
         return $this->configs[$name] ?? [];
+    }
+
+    /** True for a disk registered from a token's `byob_disks` claim (not the operator's config). */
+    public function isByob(string $name): bool
+    {
+        return isset($this->byobNames[$name]);
+    }
+
+    /**
+     * Where a disk's bytes live, as a stable hash: only location fields (no credential,
+     * nothing that changes per request such as a pinned IP). Two disks with the same
+     * identity hold the same objects.
+     */
+    public function storageIdentity(string $name): string
+    {
+        $cfg = $this->configs[$name] ?? [];
+        $where = [];
+        foreach (['driver', 'bucket', 'endpoint', 'region', 'prefix', 'root', 'host', 'port', 'path_style', 'username'] as $k) {
+            if (isset($cfg[$k]) && is_scalar($cfg[$k])) {
+                $where[$k] = (string) $cfg[$k];
+            }
+        }
+        return hash('sha256', (string) json_encode($where, JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * The value the DB metadata backend stores in its `disk` columns. An operator disk
+     * keeps its name (existing rows stay valid). A BYOB disk is keyed by its storage
+     * identity, so two tokens that give the same name to different buckets never share
+     * rows (metadata, search index, trash, holds, audit), and the same bucket under
+     * any name does. Always 45 characters, within every `disk` column (64). Idempotent:
+     * a key is not a registered BYOB name, so it maps to itself.
+     */
+    public function storageKey(string $name): string
+    {
+        if (!isset($this->byobNames[$name])) {
+            return $name;
+        }
+        return 'byob:' . substr($this->storageIdentity($name), 0, 40);
     }
 
     private function build(string $name, array $cfg): Filesystem

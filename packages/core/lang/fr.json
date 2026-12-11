@@ -426,6 +426,7 @@
     "ocr_failed": "L'analyse OCR n'a pas pu être effectuée.",
     "ocr_timeout": "L'analyse OCR a expiré.",
     "byob_disk_collision": "Ce nom de disque de stockage entre en conflit avec un disque déjà configuré sur le serveur.",
+    "byob_disk_name_reserved": "Ce nom de disque de stockage est réservé. Choisissez un nom qui ne commence pas par « byob: ».",
     "presign_put_disabled": "Les envois directs PUT sont désactivés pour ce compte — utilisez un envoi par formulaire (POST)",
     "chunk_upload_disabled": "Les envois par morceaux sont désactivés pour ce compte — utilisez l'envoi standard",
     "path_case_mismatch": "Ce nom diffère du nom enregistré par la casse ou les accents — utilisez le nom exact",

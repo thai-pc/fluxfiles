@@ -426,6 +426,7 @@
     "ocr_failed": "Không thể hoàn tất việc quét OCR.",
     "ocr_timeout": "Quá trình quét OCR đã hết thời gian chờ.",
     "byob_disk_collision": "Tên ổ đĩa lưu trữ này trùng với một ổ đĩa đã được cấu hình sẵn trên máy chủ.",
+    "byob_disk_name_reserved": "Tên disk lưu trữ này đã được dành riêng. Hãy chọn tên không bắt đầu bằng \"byob:\".",
     "presign_put_disabled": "Tải lên trực tiếp bằng PUT đã bị tắt cho tài khoản này — hãy dùng tải lên dạng form (POST)",
     "chunk_upload_disabled": "Tải lên theo từng phần đã bị tắt cho tài khoản này — hãy dùng tải lên thông thường",
     "path_case_mismatch": "Tên này khác tên tệp đã lưu ở chữ hoa/thường hoặc dấu — hãy dùng đúng tên",

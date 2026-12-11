@@ -8,6 +8,9 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Security
+- Core, `db` storage backend (`FLUXFILES_STORAGE_BACKEND=db`, opt-in): rows of a BYOB disk were keyed by the disk name alone. Two tokens that gave the same name to different buckets shared file metadata (titles, alt text, tags, owner), the search and folder index, trash, legal holds and the audit log, so one tenant could find another's file names and a hold in one bucket blocked the same path in the other. File bytes were never exposed. A BYOB disk's rows are now keyed by its storage location (`byob:` + a hash of driver, bucket, endpoint, region, prefix, root, host, port, path style and username; never a credential), so the same bucket shares rows under any name and different buckets never do. Operator disks keep their names, so existing rows are unchanged. Rows a BYOB disk wrote before this release stay under its bare name and are no longer read; re-index those buckets if you need their metadata. A BYOB disk name starting with `byob:` is refused (`403 byob_disk_name_reserved`). The JSON backend (the default) stores metadata inside each bucket and was never affected. The WordPress and Laravel database handlers get the same fix in their next releases.
+
 ### Fixed
 - UI: uploading more files than the write limit allows per minute (10 by default) no longer fails the rest of the batch. The upload waits for the time in `Retry-After`, shows a countdown and carries on; multipart and resumable uploads repeat only the refused request. A batch now keeps its destination folder if you browse elsewhere while it runs.
 

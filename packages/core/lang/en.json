@@ -426,6 +426,7 @@
     "ocr_failed": "The OCR scan could not be completed.",
     "ocr_timeout": "The OCR scan timed out.",
     "byob_disk_collision": "This storage disk name conflicts with a disk already configured on the server.",
+    "byob_disk_name_reserved": "This storage disk name is reserved. Choose a name that does not start with \"byob:\".",
     "presign_put_disabled": "Direct PUT uploads are disabled for this account — use a form (POST) upload",
     "chunk_upload_disabled": "Chunked uploads are disabled for this account — use the standard upload",
     "path_case_mismatch": "This name differs from the stored file name in letter case or accents — use the exact name",

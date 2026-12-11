@@ -426,6 +426,7 @@
     "ocr_failed": "Não foi possível concluir a digitalização OCR.",
     "ocr_timeout": "A digitalização OCR expirou.",
     "byob_disk_collision": "Este nome de disco de armazenamento entra em conflito com um disco já configurado no servidor.",
+    "byob_disk_name_reserved": "Este nome de disco de armazenamento é reservado. Escolha um nome que não comece com \"byob:\".",
     "presign_put_disabled": "Os envios diretos via PUT estão desativados para esta conta — use um envio por formulário (POST)",
     "chunk_upload_disabled": "Envios em partes estão desativados para esta conta — use o envio padrão",
     "path_case_mismatch": "Este nome difere do nome salvo em maiúsculas ou acentos — use o nome exato",

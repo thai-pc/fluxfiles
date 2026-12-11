@@ -230,7 +230,7 @@ One row per real file (not per metadata edit — same "row per object" model
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigint / integer PK (autoincrement/serial) | Internal surrogate key. |
-| `disk` | varchar(64) | Disk name (`local`, `s3`, `r2`, a BYOB disk name, …). |
+| `disk` | varchar(64) | `DiskManager::storageKey()`: an operator disk's name (`local`, `s3`, `r2`, …), or for a BYOB disk `byob:` + 40 hex of its storage location (driver, bucket, endpoint, region, prefix, root, host, port, path_style, username; never a credential). Every table's `disk` column holds the same key. Keying BYOB rows by name let two tokens that gave one name to different buckets share metadata, the index, trash, holds and audit (fixed in core 1.9.6); the same bucket under any name now shares rows, like the bytes. |
 | `owner` | varchar(191), nullable | `uploaded_by` — the uploader's `Claims::$userId`. Source of truth for `owner_only`. |
 | `path` | varchar(1024) | Full, **unscoped** storage key (includes any tenant `prefix` — same key Flysystem uses). |
 | `path_hash` | char(64) | `hash('sha256', "{$disk}|{$path}")`. The actual **unique key** — see §3.4 for why raw `path` is a poor index column on some engines. |
