@@ -28,7 +28,7 @@ class MetadataImporter
     /**
      * @param array<int, array<string, mixed>> $entries
      * @param callable $isPathAllowed function(string $path): bool — the caller's Claims::isPathInScope
-     * @return array{imported:int, errors: array<int, array{row:int, error:string}>}
+     * @return array{imported:int, errors: array<int, array{row:int, error:string, field?:string}>}
      */
     public function import(string $disk, array $entries, callable $isPathAllowed, ?string $ownerId = null): array
     {
@@ -45,6 +45,23 @@ class MetadataImporter
             }
             if (!$isPathAllowed($path)) {
                 $errors[] = ['row' => $i, 'error' => 'path_out_of_scope'];
+                continue;
+            }
+            // Same field types as PUT /metadata: an array bound into a text column
+            // (or kept in it) breaks every later search on the disk.
+            foreach (\FluxFiles\MetadataFields::TEXT as $field) {
+                $value = \FluxFiles\MetadataFields::normalize($field, $entry[$field] ?? null);
+                if ($value === false) {
+                    $errors[] = ['row' => $i, 'error' => 'invalid_metadata', 'field' => $field];
+                    continue 2;
+                }
+                $entries[$i][$field] = $value;
+            }
+            foreach (['owner', 'mime', 'size', 'width', 'height', 'file_hash', 'object_uuid', 'created_at', 'modified_at'] as $field) {
+                if (isset($entry[$field]) && !is_scalar($entry[$field])) {
+                    $errors[] = ['row' => $i, 'error' => 'invalid_metadata', 'field' => $field];
+                    continue 2;
+                }
             }
         }
         if ($errors !== []) {

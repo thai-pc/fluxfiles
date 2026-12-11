@@ -175,6 +175,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $existing = $this->fetchRow($disk, $key);
         $ex = $existing ?? [];
 
+        // An array would hit "Array to string conversion" in PDO and land as "Array".
+        $data = \FluxFiles\MetadataFields::coerce($data);
         $title    = $data['title'] ?? ($ex['title'] ?? '');
         $altText  = $data['alt_text'] ?? ($ex['alt_text'] ?? '');
         $caption  = $data['caption'] ?? ($ex['caption'] ?? '');
@@ -210,6 +212,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         }
         $ex = $existing ?? [];
 
+        // An array would hit "Array to string conversion" in PDO and land as "Array".
+        $data = \FluxFiles\MetadataFields::coerce($data);
         $title    = $data['title'] ?? ($ex['title'] ?? null);
         $altText  = $data['alt_text'] ?? ($ex['alt_text'] ?? null);
         $caption  = $data['caption'] ?? ($ex['caption'] ?? null);

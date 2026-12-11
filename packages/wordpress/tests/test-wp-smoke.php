@@ -2466,6 +2466,22 @@ test('A-H2: metadata save/delete/get refuse system paths (_fluxfiles/) like core
     assertEqual(403, $get->get_status(), 'get on _fluxfiles/ refused');
 });
 
+test('PUT /metadata refuses non-text fields (422 invalid_metadata) and joins a tags list', function () {
+    // The check ships with core >= the release that added MetadataFields; the floor core lacks it.
+    if (!class_exists(\FluxFiles\MetadataFields::class)) {
+        return;
+    }
+    $api = new FluxFilesApi();
+    $r = $api->handleSaveMetadata(new WP_REST_Request(['disk' => 'local', 'key' => 'docs/meta-types.txt', 'title' => 5]));
+    assertEqual(422, $r->get_status(), 'a number title is refused');
+    assertEqual('invalid_metadata', $r->get_data()['error_code'] ?? null, 'invalid_metadata');
+    assertEqual('title', $r->get_data()['error_params']['field'] ?? null, 'names the field');
+    $r = $api->handleSaveMetadata(new WP_REST_Request(['disk' => 'local', 'key' => 'docs/meta-types.txt', 'title' => 't', 'tags' => ['a', 'b']]));
+    assertEqual(200, $r->get_status(), 'a tags list is accepted');
+    $r = $api->handleGetMetadata(new WP_REST_Request([], ['disk' => 'local', 'key' => 'docs/meta-types.txt']));
+    assertEqual('a, b', $r->get_data()['data']['tags'] ?? null, 'tags stored joined with ", "');
+});
+
 test('round 4: a metadata read of a dotfile path needs show_hidden, like listing it', function () use ($ffAsUser) {
     $ffAsUser(7871, ['show_hidden' => false], function () {
         $r = (new FluxFilesApi())->handleGetMetadata(new WP_REST_Request([], ['disk' => 'local', 'key' => '.env']));

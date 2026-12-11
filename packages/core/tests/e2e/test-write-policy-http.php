@@ -93,6 +93,10 @@ try {
             check($status === 422, 'unsafe import path accepted: ' . $status . ' ' . json_encode($json));
         }
     });
+    test('HTTP import of a badly typed row answers invalid_metadata, not out-of-scope', function () use ($prefix) {
+        [$status, $json] = request('POST', 'metadata/import', token('alice'), ['disk' => 'local', 'entries' => [['path' => $prefix . '/t.txt', 'tags' => ['k' => 'v']]]]);
+        check($status === 422 && ($json['error_code'] ?? null) === 'invalid_metadata' && ($json['error_params']['field'] ?? null) === 'tags', 'got ' . $status . ' ' . json_encode($json));
+    });
 } finally {
     proc_terminate($proc); proc_close($proc);
     $db = null;

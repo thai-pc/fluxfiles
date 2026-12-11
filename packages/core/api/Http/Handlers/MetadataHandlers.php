@@ -8,6 +8,7 @@ use FluxFiles\ApiException;
 use FluxFiles\Claims;
 use FluxFiles\DiskManager;
 use FluxFiles\FileManager;
+use FluxFiles\MetadataFields;
 use FluxFiles\MetadataRepositoryInterface;
 
 /** File metadata: the stat-like summary (/meta), the editable title/alt/caption/tags record (/metadata), and the DB-backend export/import. */
@@ -144,7 +145,12 @@ final class MetadataHandlers
             }
         }, $claims->ownerOnly ? $claims->userId : null);
         if ($result['errors'] !== []) {
-            throw new ApiException('Import rejected — one or more rows are out of scope', 422, 'metadata_import_rejected', ['errors' => $result['errors']]);
+            // Only type errors: say so, not "out of scope".
+            $types = array_column($result['errors'], 'error');
+            if (array_unique($types) === ['invalid_metadata']) {
+                throw new ApiException('Invalid metadata field', 422, 'invalid_metadata', ['field' => (string) ($result['errors'][0]['field'] ?? ''), 'errors' => $result['errors']]);
+            }
+            throw new ApiException('Import rejected — one or more rows are out of scope or invalid', 422, 'metadata_import_rejected', ['errors' => $result['errors']]);
         }
         return $result;
     }
@@ -200,12 +206,9 @@ final class MetadataHandlers
         // Normalize BEFORE building any downstream path — see validateScopedPath().
         $key = $fm->assertCanModifyScopedPath($disk, $key);
 
-        $data = [
-            'title'    => $body['title'] ?? null,
-            'alt_text' => $body['alt_text'] ?? null,
-            'caption'  => $body['caption'] ?? null,
-            'tags'     => $body['tags'] ?? null,
-        ];
+        // Text or null only (tags may be a list of strings, joined as the UI does):
+        // an array stored here broke every later search on the disk.
+        $data = MetadataFields::fromInput($body);
 
         $metaRepo->save($disk, $key, $data);
         $metaRepo->syncToS3Tags($disk, $key, $data, $diskManager);
