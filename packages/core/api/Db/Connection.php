@@ -97,6 +97,16 @@ class Connection
      * sets — calling $pdo->commit() after it throws "There is no active
      * transaction" even though SQLite itself is genuinely mid-transaction.
      */
+    /**
+     * This connection as an SqlExecutor on core's own tables, for DbMetadataHandler. Kept
+     * here so the handler itself names no PDO class: the WordPress plugin ships the
+     * handler with its own $wpdb executor and leaves this file out.
+     */
+    public function executor(): SqlExecutor
+    {
+        return new PdoExecutor($this);
+    }
+
     public function beginExclusive(): void
     {
         $pdo = $this->pdo();
