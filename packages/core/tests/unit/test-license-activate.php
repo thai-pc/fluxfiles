@@ -48,7 +48,13 @@ $file = $dir . '/license/license-refresh.json';
 register_shutdown_function(static function () use ($dir): void { exec('rm -rf ' . escapeshellarg($dir)); });
 $noEnv = ['FLUXFILES_LICENSE_FILE' => $file];
 $reset = static function () use ($file): void { @unlink($file); };
-$touchOld = static function () use ($file): void { @touch($file, time() - 10); };   // past the 2 s memo guard
+// Past the 2 s memo guard, and a different mtime every call: the memo is keyed on (inode, mtime,
+// size), and Linux reuses a freed inode at once, so two same-size keys written in a row with the
+// same back-dated mtime would look like one file. (A real write always gets a fresh mtime.)
+$touchOld = static function () use ($file): void {
+    static $n = 0;
+    @touch($file, time() - 10 - (++$n));
+};
 
 $KEY = $mint(['jti' => 'aaaaaaaaaaaaaaaaaaaaaaaa']);
 
