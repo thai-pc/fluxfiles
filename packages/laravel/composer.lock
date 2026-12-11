@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "def0de7ce2d40288985949b7b1a73a8c",
+    "content-hash": "8aef3ff547f433e2f9adb512505ecc40",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -452,16 +452,16 @@
         },
         {
             "name": "fluxfiles/fluxfiles",
-            "version": "v1.9.6",
+            "version": "v1.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thai-pc/fluxfiles-core.git",
-                "reference": "1853f4f6f5edb5ac338af1e672b18a6caf2f34c6"
+                "reference": "fc4e64d2e01ac5e640a5d8b18ae9fed6cb2ddddd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/1853f4f6f5edb5ac338af1e672b18a6caf2f34c6",
-                "reference": "1853f4f6f5edb5ac338af1e672b18a6caf2f34c6",
+                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/fc4e64d2e01ac5e640a5d8b18ae9fed6cb2ddddd",
+                "reference": "fc4e64d2e01ac5e640a5d8b18ae9fed6cb2ddddd",
                 "shasum": ""
             },
             "require": {
@@ -538,7 +538,7 @@
                 "issues": "https://github.com/thai-pc/fluxfiles/issues",
                 "source": "https://github.com/thai-pc/fluxfiles"
             },
-            "time": "2026-12-11T02:47:41+00:00"
+            "time": "2026-12-11T05:57:41+00:00"
         },
         {
             "name": "fruitcake/php-cors",

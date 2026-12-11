@@ -1187,12 +1187,6 @@ class FluxFilesController
             if (!$claims->hasPerm('audit') || trim($claims->pathPrefix, '/') !== '') {
                 throw new ApiException('Permission denied', 403, 'forbidden');
             }
-            // LicenseStatus ships in the core release after 1.9.7; until this adapter's floor is
-            // raised to it, an older core answers a clear 501 instead of a fatal. Remove with the bump.
-            if (!class_exists(\FluxFiles\LicenseStatus::class)) {
-                throw new ApiException('The licence panel needs a newer FluxFiles core', 501, 'module_update_required', ['module' => 'core']);
-            }
-
             return $this->ok(\FluxFiles\LicenseStatus::build(\FluxFiles\ModuleRegistry::license(), $claims));
         } catch (\Throwable $e) {
             return $this->failure($e);
