@@ -137,7 +137,30 @@ test('constants equal their core sources', function () {
 
 test('DANGEROUS_EXTENSIONS is the list core enforces (a .phar write is refused)', function () use ($dm, $meta, $secret) {
     [$host] = mhHost($dm, $meta, $secret);
-    assertTrue(apiCode(fn () => $host->writeFile('local', $host->validateUserPath('x.phar', 'local'), '<?php')) !== '', 'phar write refused');
+    assertEqual('ext_dangerous', apiCode(fn () => $host->writeFile('local', $host->validateUserPath('x.phar', 'local'), '<?php')), 'phar write refused');
+});
+
+test('for() refuses an unwired FileManager and Claims it does not enforce (LogicException)', function () use ($dm, $meta, $secret) {
+    $c = mhClaims();
+    $raw = new FileManager($dm, $c, $meta);
+    foreach ([
+        'unwired' => fn () => ModuleHost::for($raw, $c, $dm, $meta),
+        'other claims' => fn () => ModuleHost::for(FileManagerFactory::wire(new FileManager($dm, $c, $meta), $c, $dm, $meta, $secret), mhClaims(), $dm, $meta),
+    ] as $case => $fn) {
+        try {
+            $fn();
+            throw new \RuntimeException("{$case}: accepted");
+        } catch (\LogicException $e) {
+        }
+    }
+    assertTrue(ModuleHost::for(FileManagerFactory::wire($raw, $c, $dm, $meta, $secret), $c, $dm, $meta) instanceof ModuleHost, 'wired + same claims');
+});
+
+test('__debugInfo() redacts the secret', function () use ($dm, $meta, $secret) {
+    [$host] = mhHost($dm, $meta, $secret);
+    $dump = print_r($host, true);
+    assertTrue(!str_contains($dump, $secret), 'secret not dumped');
+    assertTrue(str_contains($dump, '[redacted]'));
 });
 
 // ── identity + paths ───────────────────────────────────────────────────────
@@ -275,11 +298,11 @@ test('metadata(), retentionRules(), license(), mailer(), streamSecret()', functi
 
 test('audit() forwards to the host callable, is a no-op without one, never throws', function () use ($dm, $meta, $secret) {
     $lines = [];
-    [$host] = mhHost($dm, $meta, $secret, null, function (string $a, string $d, string $k, string $detail) use (&$lines) {
-        $lines[] = [$a, $d, $k, $detail];
+    [$host, , $c] = mhHost($dm, $meta, $secret, null, function (Claims $actor, string $a, string $d, string $k, string $detail) use (&$lines) {
+        $lines[] = [$actor, $a, $d, $k, $detail];
     });
     $host->audit('share_create', 'local', 'users/1/a.txt', 'x');
-    assertEqual([['share_create', 'local', 'users/1/a.txt', 'x']], $lines);
+    assertEqual([[$c, 'share_create', 'local', 'users/1/a.txt', 'x']], $lines);
     [$none] = mhHost($dm, $meta, $secret);
     $none->audit('x', 'local', 'k');
     [$boom] = mhHost($dm, $meta, $secret, null, function () { throw new \RuntimeException('disk full'); });
@@ -308,12 +331,46 @@ test('forPublic(): a new host acting as the owner, wired like core (quota, secre
     $fm = prop($pub, 'fm');
     assertTrue($fm !== prop($host, 'fm'), 'its own FileManager');
     assertTrue(prop($fm, 'quotaManager') instanceof \FluxFiles\QuotaManager, 'quota');
+    assertTrue(prop(prop($fm, 'quotaManager'), 'meta') === $meta, 'quota reads the metadata repository');
     assertEqual($secret, prop($fm, 'streamSecret'), 'stream secret');
     assertTrue(is_callable(prop($fm, 'virusScanner')), 'virus scanner');
     assertTrue(is_callable(prop($fm, 'dlpScanner')), 'dlp scanner');
     // Operator-request features are not wired for a recipient.
-    foreach (['uploadOptimizer', 'aiTagger', 'versionKeeper'] as $p) {
+    foreach (['uploadOptimizer', 'aiTagger'] as $p) {
         assertEqual(null, prop($fm, $p), $p);
+    }
+});
+
+test('forPublic(): audit() records the OWNER as the actor, not the operator', function () use ($dm, $meta, $secret) {
+    $actors = [];
+    [$host, , $operator] = mhHost($dm, $meta, $secret, null, function (Claims $actor, string $action) use (&$actors) {
+        $actors[] = [$actor, $action];
+    });
+    $owner = portalOwner();
+    $host->forPublic($owner)->audit('intake_upload', 'local', 'users/1/inbox/a.txt');
+    $host->audit('intake_create', 'local', 'users/1/inbox');
+    assertTrue($actors[0][0] === $owner && $actors[0][1] === 'intake_upload', 'public host → owner');
+    assertTrue($actors[1][0] === $operator, 'operator host → operator');
+});
+
+test('forPublic(): passive version hooks when installed + licensed; keeper only on the owner\'s allow_versioning', function () use ($dm, $meta, $secret) {
+    ModuleRegistry::register('versioning', FakeVersioning::class);
+    ModuleRegistry::setLicenseResolver(fn () => new LicenseAll());
+    [$host] = mhHost($dm, $meta, $secret);
+    $owner = portalOwner();
+    $fm = prop($host->forPublic($owner), 'fm');
+    assertEqual(null, prop($fm, 'versionKeeper'), 'no keeper without the claim');
+    assertTrue(is_callable(prop($fm, 'versionPurger')) && is_callable(prop($fm, 'versionMover')), 'passive hooks');
+    $owner->allowVersioning = true;
+    $fm = prop($host->forPublic($owner), 'fm');
+    assertTrue(is_callable(prop($fm, 'versionKeeper')), 'keeper on the owner claim');
+    (prop($fm, 'versionKeeper'))('local', 'users/1/inbox/k', $dm->disk('local'));
+    assertEqual([['keep', 'users/1/inbox/k']], FakeRecorder::$calls);
+
+    ModuleRegistry::setLicenseResolver(fn () => new LicenseNone());
+    $fm = prop($host->forPublic($owner), 'fm');
+    foreach (['versionKeeper', 'versionPurger', 'versionMover'] as $p) {
+        assertEqual(null, prop($fm, $p), "unlicensed {$p}");
     }
 });
 
@@ -460,7 +517,7 @@ test('ModuleHost: every method in the design §2 table exists and is public', fu
         'upload', 'writeFile', 'writeStream', 'attachDerivedFile', 'attachCopiedFile', 'removeKeys', 'withIndexBatch',
         'metadata', 'retentionRules',
         'audit', 'license', 'mailer', 'streamSecret',
-        'forPublic', 'levelOf',
+        'forPublic', 'levelOf', '__debugInfo',
     ];
     $public = array_map(fn ($m) => $m->getName(), (new ReflectionClass(ModuleHost::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     sort($public);

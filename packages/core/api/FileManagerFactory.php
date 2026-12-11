@@ -66,6 +66,85 @@ final class FileManagerFactory
             });
         }
 
+        self::wireVersioning($fm, $claims, $diskManager, $metaRepo);
+        self::wireScanners($fm, $claims);
+        $fm->markFactoryWired();
+
+        return $fm;
+    }
+
+    /**
+     * Webhook dispatcher (paid module): a signed HTTP POST on file events. Non-null
+     * only when the token carries a `webhook_url` + `allow_webhooks` AND the module is
+     * installed + licensed. Event-driven = stateless: it fires on the request that
+     * caused the event (no scheduler/queue). Best-effort — a webhook failure never
+     * breaks the operation. The host decides WHEN to call it (core: after the
+     * response is flushed).
+     *
+     * @return (callable(string $event, array $context):void)|null
+     */
+    public static function webhookDispatcher(Claims $claims, #[\SensitiveParameter] string $secret): ?callable
+    {
+        if (!$claims->allowWebhooks || $claims->webhookUrl === '') {
+            return null;
+        }
+        $webhooksClass = ModuleRegistry::classFor('webhooks');
+        if ($webhooksClass === null || !ModuleRegistry::license()->licensed('webhooks')) {
+            return null;
+        }
+        $webhooks = new $webhooksClass();
+        return static function (string $event, array $context) use ($webhooks, $claims, $secret) {
+            $webhooks->dispatch($claims, $secret, $event, $context);
+        };
+    }
+
+    /**
+     * A FileManager for a recipient request (an Intake portal drop): no main JWT, the
+     * acting claims are $owner's (decoded from the portal token). Quota, stream secret
+     * and the fail-closed virus/DLP scanners are wired exactly like wire(), so an
+     * anonymous sender is held to the operator's own limits and scan policy. Version
+     * hooks follow the same rule as wire(): the passive purger/mover whenever the module
+     * is installed + licensed (a drop that overwrites still re-keys/erases history), the
+     * keeper only on the owner's `allow_versioning`. Optimizer and AI tagger are
+     * operator-request features and stay off. Backs ModuleHost::forPublic().
+     */
+    public static function wireForPublic(
+        Claims $owner,
+        DiskManager $diskManager,
+        MetadataRepositoryInterface $metaRepo,
+        #[\SensitiveParameter] string $streamSecret
+    ): FileManager {
+        $fm = new FileManager($diskManager, $owner, $metaRepo);
+        self::wireBase($fm, $diskManager, $metaRepo, $streamSecret);
+        self::wireVersioning($fm, $owner, $diskManager, $metaRepo);
+        self::wireScanners($fm, $owner);
+        $fm->markFactoryWired();
+        return $fm;
+    }
+
+    /** Quota + stream secret: every host, operator or recipient. */
+    private static function wireBase(
+        FileManager $fm,
+        DiskManager $diskManager,
+        MetadataRepositoryInterface $metaRepo,
+        #[\SensitiveParameter] string $streamSecret
+    ): void {
+        $fm->setQuotaManager((new QuotaManager($diskManager))->setMetadata($metaRepo));
+        // Enables gated-local media: file URLs on a `private => true` local disk become
+        // tokened /api/fm/stream links, and list() emits img_base for /api/fm/img.
+        $fm->setStreamSecret($streamSecret);
+    }
+
+    /**
+     * The PASSIVE version hooks (see the class docblock) plus the claim-gated keeper.
+     * Resolved through ModuleRegistry::classFor(), never a class name.
+     */
+    private static function wireVersioning(
+        FileManager $fm,
+        Claims $claims,
+        DiskManager $diskManager,
+        MetadataRepositoryInterface $metaRepo
+    ): void {
         // File versioning (paid module). Two halves with different gates:
         //  · housekeeping (purger + mover) runs whenever the module is installed +
         //    licensed, REGARDLESS of this token's claim. History is written by one
@@ -101,68 +180,6 @@ final class FileManagerFactory
                 });
             }
         }
-
-        self::wireScanners($fm, $claims);
-
-        return $fm;
-    }
-
-    /**
-     * Webhook dispatcher (paid module): a signed HTTP POST on file events. Non-null
-     * only when the token carries a `webhook_url` + `allow_webhooks` AND the module is
-     * installed + licensed. Event-driven = stateless: it fires on the request that
-     * caused the event (no scheduler/queue). Best-effort — a webhook failure never
-     * breaks the operation. The host decides WHEN to call it (core: after the
-     * response is flushed).
-     *
-     * @return (callable(string $event, array $context):void)|null
-     */
-    public static function webhookDispatcher(Claims $claims, #[\SensitiveParameter] string $secret): ?callable
-    {
-        if (!$claims->allowWebhooks || $claims->webhookUrl === '') {
-            return null;
-        }
-        $webhooksClass = ModuleRegistry::classFor('webhooks');
-        if ($webhooksClass === null || !ModuleRegistry::license()->licensed('webhooks')) {
-            return null;
-        }
-        $webhooks = new $webhooksClass();
-        return static function (string $event, array $context) use ($webhooks, $claims, $secret) {
-            $webhooks->dispatch($claims, $secret, $event, $context);
-        };
-    }
-
-    /**
-     * A FileManager for a recipient request (an Intake portal drop): no main JWT, the
-     * acting claims are $owner's (decoded from the portal token). Quota, stream secret
-     * and the fail-closed virus/DLP scanners are wired exactly like wire(), so an
-     * anonymous sender is held to the operator's own limits and scan policy. Nothing
-     * else: optimizer, AI tagger and version hooks are operator-request features.
-     * Backs ModuleHost::forPublic().
-     */
-    public static function wireForPublic(
-        Claims $owner,
-        DiskManager $diskManager,
-        MetadataRepositoryInterface $metaRepo,
-        #[\SensitiveParameter] string $streamSecret
-    ): FileManager {
-        $fm = new FileManager($diskManager, $owner, $metaRepo);
-        self::wireBase($fm, $diskManager, $metaRepo, $streamSecret);
-        self::wireScanners($fm, $owner);
-        return $fm;
-    }
-
-    /** Quota + stream secret: every host, operator or recipient. */
-    private static function wireBase(
-        FileManager $fm,
-        DiskManager $diskManager,
-        MetadataRepositoryInterface $metaRepo,
-        #[\SensitiveParameter] string $streamSecret
-    ): void {
-        $fm->setQuotaManager((new QuotaManager($diskManager))->setMetadata($metaRepo));
-        // Enables gated-local media: file URLs on a `private => true` local disk become
-        // tokened /api/fm/stream links, and list() emits img_base for /api/fm/img.
-        $fm->setStreamSecret($streamSecret);
     }
 
     /**
@@ -172,7 +189,7 @@ final class FileManagerFactory
     private static function wireScanners(FileManager $fm, Claims $claims): void
     {
         // Virus scan (paid module). Wired whenever the token asks for it — and ONLY on the
-        // claim, unlike the passive versioning hooks in wire(), because this one is fail-closed: the
+        // claim, unlike the passive versioning hooks, because this one is fail-closed: the
         // module/licence gate runs INSIDE the callback (lazily, on the first write that
         // needs a scan) so a tenant with `allow_virus_scan` but no installed/licensed
         // module gets 501/402/403 on upload instead of silently unscanned files. Resolving

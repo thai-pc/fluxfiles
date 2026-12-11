@@ -1433,10 +1433,16 @@ test('A-N6: /public/index.html sends Referrer-Policy no-referrer and frame-ances
 test('B2: version purger + mover are wired whenever versioning is installed+licensed (shared factory); only the keeper is claim-gated', function () {
     $src = (string) file_get_contents(__DIR__ . '/../../core/api/FileManagerFactory.php');
     // The module class comes from the registry (ModuleRegistry::classFor()); the outer
-    // gate is "resolved (installed) + licensed" only. Behaviour: core test-module-host.php.
+    // gate is "resolved (installed) + licensed" only. wire() and wireForPublic() share
+    // wireVersioning(), which sits right before wireScanners(). Behaviour: core
+    // test-module-host.php.
+    assertEqual(2, substr_count($src, 'self::wireVersioning('), 'wire() and wireForPublic() both wire versioning');
+    assertEqual(2, substr_count($src, 'self::wireScanners('), 'wire() and wireForPublic() both wire the scanners');
     $start = strpos($src, "ModuleRegistry::classFor('versioning')");
     assertTrue($start !== false, 'versioning resolved through the registry');
-    $block = substr($src, $start, strpos($src, 'self::wireScanners(', $start) - $start);
+    $end = strpos($src, 'function wireScanners(', $start);
+    assertTrue($end !== false, 'end marker (wireScanners) found after the versioning block');
+    $block = substr($src, $start, $end - $start);
     $cond = substr($block, 0, strpos($block, '{'));
     assertTrue(strpos($cond, "licensed('versioning')") !== false, 'outer gate is installed+licensed only');
     assertTrue(strpos($cond, 'allowVersioning') === false, 'outer condition does not test the claim');

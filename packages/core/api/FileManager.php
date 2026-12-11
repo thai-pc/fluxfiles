@@ -39,6 +39,8 @@ class FileManager
 
     /** @var string Secret for minting per-file stream tokens (gated local media). '' = feature off. */
     private $streamSecret = '';
+    /** @internal See markFactoryWired(). */
+    private bool $factoryWired = false;
 
     /** @var array<string,string> See mediaTokenByob(). */
     private array $mediaByobBlobs = [];
@@ -522,6 +524,28 @@ class FileManager
     public function setStreamSecret(#[\SensitiveParameter] string $secret): void
     {
         $this->streamSecret = $secret;
+    }
+
+    /**
+     * @internal Set by FileManagerFactory::wire()/wireForPublic() once the quota and the
+     * fail-closed scanners are wired. ModuleHost::for() refuses a FileManager without it,
+     * so a module never writes through an unwired (unscanned, unbounded) instance.
+     */
+    public function markFactoryWired(): void
+    {
+        $this->factoryWired = true;
+    }
+
+    /** @internal See markFactoryWired(). */
+    public function isFactoryWired(): bool
+    {
+        return $this->factoryWired;
+    }
+
+    /** @internal Is $claims the instance this FileManager enforces? (ModuleHost::for()) */
+    public function enforces(Claims $claims): bool
+    {
+        return $this->claims === $claims;
     }
 
     /**
