@@ -8,11 +8,10 @@ use FluxFiles\Http\RouteManifest;
 
 /**
  * Route manifest op → the handler that serves it in the standalone app (stage 3 of
- * docs/design/ROUTE-MANIFEST-DESIGN.md). index.php's routeRequest() asks here first; a route
- * not listed yet is still served by its legacy branch there, until its area moves over.
- * CI (test-route-manifest.php) holds every op here to a core-served bearer route of the
- * manifest, every handler to an existing public static method, and a moved route to have no
- * branch left in index.php.
+ * docs/design/ROUTE-MANIFEST-DESIGN.md). index.php's routeRequest() serves every bearer
+ * route through here. CI (test-route-manifest.php) holds the keys to exactly the manifest's
+ * core bearer routes (tus is dispatched before routeRequest), every handler to an existing
+ * public static method, and routeRequest() to have no route branch of its own.
  */
 final class Registry
 {
@@ -58,6 +57,55 @@ final class Registry
         'search'         => [ToolHandlers::class, 'search'],
         'search_folders' => [ToolHandlers::class, 'searchFolders'],
         'optimize'       => [ToolHandlers::class, 'optimize'],
+        // licence
+        'license'             => [LicenseHandlers::class, 'license'],
+        'license.status'      => [LicenseHandlers::class, 'status'],
+        'modules.unavailable' => [LicenseHandlers::class, 'unavailableModules'],
+        // share + intake (operator side; the public side is PublicRoutes)
+        'share'            => [SharingHandlers::class, 'share'],
+        'share.list'       => [SharingHandlers::class, 'shareList'],
+        'share.revoke'     => [SharingHandlers::class, 'shareRevoke'],
+        'share.analytics'  => [SharingHandlers::class, 'shareAnalytics'],
+        'intake'           => [SharingHandlers::class, 'intake'],
+        'intake.list'      => [SharingHandlers::class, 'intakeList'],
+        'intake.revoke'    => [SharingHandlers::class, 'intakeRevoke'],
+        'intake.analytics' => [SharingHandlers::class, 'intakeAnalytics'],
+        // paid-module tools and connection tests
+        'versions'         => [ModuleHandlers::class, 'versions'],
+        'versions.restore' => [ModuleHandlers::class, 'versionRestore'],
+        'webhooks.test'    => [ModuleHandlers::class, 'webhookTest'],
+        'notify.test'      => [ModuleHandlers::class, 'notifyTest'],
+        'notify.run'       => [ModuleHandlers::class, 'notifyRun'],
+        'notify.mute'      => [ModuleHandlers::class, 'notifyMute'],
+        'ai.test'          => [ModuleHandlers::class, 'aiTest'],
+        'ai_vision'        => [ModuleHandlers::class, 'aiVision'],
+        'virus.scan'       => [ModuleHandlers::class, 'virusScan'],
+        'ocr'              => [ModuleHandlers::class, 'ocr'],
+        'backup'           => [ModuleHandlers::class, 'backup'],
+        'c2pa'             => [ModuleHandlers::class, 'c2paVerify'],
+        'c2pa.sign'        => [ModuleHandlers::class, 'c2paSign'],
+        // usage
+        'quota'      => [UsageHandlers::class, 'quota'],
+        'usage'      => [UsageHandlers::class, 'usage'],
+        'duplicates' => [UsageHandlers::class, 'duplicates'],
+        // audit, compliance, retention, legal hold
+        'audit'                => [ComplianceHandlers::class, 'audit'],
+        'compliance.scorecard' => [ComplianceHandlers::class, 'scorecard'],
+        'audit.export'         => [ComplianceHandlers::class, 'auditExport'],
+        'retention.run'        => [ComplianceHandlers::class, 'retentionRun'],
+        'fixity.check'         => [ComplianceHandlers::class, 'fixityCheck'],
+        'audit.verify'         => [ComplianceHandlers::class, 'auditVerify'],
+        'audit.purge'          => [ComplianceHandlers::class, 'auditPurge'],
+        'hold.status'          => [ComplianceHandlers::class, 'holdStatus'],
+        'hold'                 => [ComplianceHandlers::class, 'hold'],
+        'hold.release'         => [ComplianceHandlers::class, 'holdRelease'],
+        'hold.list'            => [ComplianceHandlers::class, 'holdList'],
+        'disk.doctor'          => [ComplianceHandlers::class, 'diskDoctor'],
+        // chunked (S3 multipart) uploads
+        'chunk.init'     => [ChunkHandlers::class, 'init'],
+        'chunk.presign'  => [ChunkHandlers::class, 'presign'],
+        'chunk.complete' => [ChunkHandlers::class, 'complete'],
+        'chunk.abort'    => [ChunkHandlers::class, 'abort'],
     ];
 
     /** The handler of this request, or null when its route is still served by index.php. */

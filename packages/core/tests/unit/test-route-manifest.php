@@ -215,5 +215,34 @@ test('stage 3: every Registry handler serves a core bearer route, exists, and le
     ok(Registry::for('GET', '/api/fm/trash') === null, 'for() matches the method too');
 });
 
+test('stage 3 complete: the Registry serves every core bearer route, and routeRequest() has no branch of its own', function () use ($index) {
+    $missing = [];
+    foreach (RouteManifest::all() as $r) {
+        if ($r->auth === 'bearer' && !str_starts_with($r->path, '/api/fm/tus') && !isset(Registry::HANDLERS[$r->op])) {
+            $missing[] = $r->method . ' ' . $r->path;
+        }
+    }
+    ok($missing === [], 'bearer routes without a Registry handler: ' . implode(', ', $missing));
+    $start = strpos($index, 'function routeRequest(');
+    $end = strpos($index, "\n}\n", (int) $start);
+    ok($start !== false && $end !== false, 'routeRequest() not found');
+    $body = substr($index, (int) $start, (int) $end - (int) $start);
+    ok(preg_match("#\\$uri === '/api/fm/#", $body) === 0, 'routeRequest() has a route branch again');
+});
+
+test('the chunk scan guard runs before any chunk route is dispatched, and in every chunk handler', function () use ($index) {
+    $start = (int) strpos($index, 'function routeRequest(');
+    $guard = strpos($index, 'ChunkHandlers::refuseUnscannable($claims)', $start);
+    $dispatch = strpos($index, 'Registry::for($method, $uri)', $start);
+    ok($guard !== false && $dispatch !== false && $guard < $dispatch, 'refuseUnscannable() must run before Registry::for()');
+    foreach (Registry::HANDLERS as $op => [$class, $fn]) {
+        if (!str_starts_with($op, 'chunk.')) { continue; }
+        $m = new \ReflectionMethod($class, $fn);
+        $lines = file((string) $m->getFileName());
+        $body = implode('', array_slice($lines, $m->getStartLine() - 1, $m->getEndLine() - $m->getStartLine() + 1));
+        ok(str_contains($body, 'self::refuseUnscannable($c->claims);'), "{$op} does not refuse unscannable uploads");
+    }
+});
+
 echo "\n  {$passed} passed, {$failed} failed\n\n";
 exit($failed > 0 ? 1 : 0);

@@ -45,10 +45,15 @@ eval('namespace LinkUrl;' . $code);
 
 /** Both create branches must go through the helper — no inline duplicate. */
 test('both create routes build the fallback with the helper', function () use ($indexSrc) {
-    assertTrue(strpos($indexSrc, "ff_public_link_url('share.html'") !== false, 'share branch');
-    assertTrue(strpos($indexSrc, "ff_public_link_url('intake.html'") !== false, 'intake branch');
-    // The old inline form must not creep back in alongside it.
-    assertTrue(strpos($indexSrc, "ff_request_origin() . '/public/share.html?token='") === false, 'no inline duplicate');
+    // The create routes are served by Http\Handlers\SharingHandlers (route manifest stage 3).
+    $routes = (string) file_get_contents(__DIR__ . '/../../api/Http/Handlers/SharingHandlers.php');
+    assertTrue(strpos($routes, "ff_public_link_url('share.html'") !== false, 'share branch');
+    assertTrue(strpos($routes, "ff_public_link_url('intake.html'") !== false, 'intake branch');
+    // The old inline form must not creep back in alongside it, in either file.
+    foreach ([$indexSrc, $routes] as $src) {
+        assertTrue(strpos($src, "ff_request_origin() . '/public/share.html?token='") === false, 'no inline duplicate');
+        assertTrue(strpos($src, "ff_request_origin() . '/public/intake.html?token='") === false, 'no inline duplicate (intake)');
+    }
 });
 
 test('origin + page + token, http by default', function () {

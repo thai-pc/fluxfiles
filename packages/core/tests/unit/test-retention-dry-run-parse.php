@@ -15,7 +15,7 @@
 declare(strict_types=1);
 
 $files = [
-    'core'      => __DIR__ . '/../../api/index.php',
+    'core'      => __DIR__ . '/../../api/Http/Handlers/ComplianceHandlers.php',
     'wordpress' => __DIR__ . '/../../../wordpress/includes/FluxFilesApi.php',
     'laravel'   => __DIR__ . '/../../../laravel/src/Http/Controllers/FluxFilesController.php',
 ];
