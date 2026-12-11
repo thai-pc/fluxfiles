@@ -15,9 +15,9 @@ PERF_BACKENDS=db bash scripts/perf/run.sh           # one backend only
 ```
 
 Needs PHP ≥ 8.1 with `pdo_sqlite`, `curl`, `gd` (and `opcache` for representative numbers), `curl`
-on the PATH, and Node ≥ 18 for the UI pass. The UI pass uses the Playwright install of
-`packages/core/tests/browser`; `run.sh` runs `npm install` + `npx playwright install chromium`
-there when it is missing.
+and `rsync` on the PATH, and Node ≥ 18 for the UI pass. The UI pass uses the Playwright install of
+`packages/core/tests/browser` (`cd packages/core/tests/browser && npm install && npx playwright
+install chromium`, once).
 
 | Knob | Default | Meaning |
 |---|---|---|
@@ -26,17 +26,28 @@ there when it is missing.
 | `PERF_BACKENDS` | `json db` | metadata backends to run (`db` = SQLite) |
 | `PERF_UI` / `PERF_UI_RUNS` | 1 / 10 | UI pass on/off, page loads per folder (after 1 warmup load) |
 | `PERF_OUT` | `scripts/perf/out/<stamp>` | output directory |
+| `PERF_INSTALL` | 0 | 1 = install Playwright + Chromium when missing (network) |
 | `PHP` | `php` | PHP binary (e.g. to compare PHP versions) |
 
 ## What it does, and what it never touches
 
-- `packages/core/.env` is **never read**. If one exists it is moved aside unread and moved back on
-  exit (also on Ctrl-C); the run writes a throwaway `.env` with only a random `FLUXFILES_SECRET`.
-  Every PHP process starts from `env -i`, so no `FLUXFILES_*`/`AWS_*` variable of your shell leaks in.
-- The local disk root is a fresh `packages/core/storage/uploads/perf-<stamp>-<backend>/`
-  (`FLUXFILES_LOCAL_ROOT`), so the disk-wide `_fluxfiles/index.json` holds only the seeded data and a
-  dev disk is never touched. Runtime state (`FLUXFILES_STORAGE_PATH`) and the SQLite file live in a
-  temp dir. Everything is deleted on exit.
+- **The checkout is only read.** Core runs from a throwaway copy of the working tree's
+  `packages/core` in a temp dir (`rsync` without `.env*`, `storage/` and `tests/`; `vendor/` is
+  copied, so every class and every `__DIR__` default resolves inside the copy). The copy's own
+  `.env` holds only a random `FLUXFILES_SECRET`. No `.env` of the checkout is read, moved or written,
+  and the copy lives outside the repo, so neither `packages/core/.env` nor the repo-root `.env` is on
+  core's `.env` search path. Several runs (and Playwright suites) can share a checkout.
+- The local disk root (`FLUXFILES_LOCAL_ROOT`), runtime state (`FLUXFILES_STORAGE_PATH`) and the
+  SQLite file live in the same temp dir; it is deleted on exit, also on Ctrl-C.
+- Every process (core, `bench.php`, `report.php`, `ui.mjs`, `curl`) starts from `env -i`: no
+  `FLUXFILES_*`/`AWS_*` variable and no `http_proxy` of your shell; curl runs with `--noproxy '*'` /
+  `CURLOPT_PROXY => ''`.
+- Each `php -S` starts in its own process group and is stopped by killing the group (the server forks
+  `PHP_CLI_SERVER_WORKERS` workers, which survive a kill of the master alone); the run checks that the
+  port is closed and fails if any process of a server's group is still alive at the end.
+- Nothing is installed or fetched: without Playwright in `packages/core/tests/browser` the run stops
+  with the install command. `PERF_INSTALL=1` lets it run `npm install` + `npx playwright install
+  chromium` itself (network).
 - Server: `php -S` + `router.php`, `PHP_CLI_SERVER_WORKERS=4`, `opcache.enable_cli=1`,
   `memory_limit=256M`, rate limits raised out of the way. Requests are sequential (one client), so
   the numbers are single-request latency, not throughput.

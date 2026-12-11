@@ -11,10 +11,11 @@ declare(strict_types=1);
  *   php bench.php dbimport [--out=setup.json]              JSON index -> DB (one transaction)
  *   php bench.php token    --prefix=<p>                    print a JWT (secret from PERF_SECRET)
  *   php bench.php api      --base=<url> --prefix=<p> --dir=<abs prefix dir> --url-base=<disk url> --backend=json|db
- *                          [--runs=30] [--warmup=5] --out=<file.json>
+ *                          [--runs=30] [--warmup=3] --out=<file.json>
  *   php bench.php payload  --out=<file.json> [--ui=<ui.json>]
  *
- * Only CLI. Never reads packages/core/.env: the secret arrives through PERF_SECRET.
+ * Only CLI. Never reads the checkout's .env: the secret arrives through PERF_SECRET, and `index` /
+ * `dbimport` load only the .env of run.sh's throwaway copy (PERF_CORE), which holds just that secret.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -22,7 +23,8 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $repo = realpath(__DIR__ . '/../..');
-$core = $repo . '/packages/core';
+// run.sh points PERF_CORE at its throwaway copy of packages/core; standalone use falls back to the checkout.
+$core = (string) (getenv('PERF_CORE') ?: $repo . '/packages/core');
 require_once $core . '/vendor/autoload.php';
 
 $mode = $argv[1] ?? '';
@@ -235,6 +237,7 @@ final class Client
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 120,
             CURLOPT_ENCODING => '',
+            CURLOPT_PROXY => '', // never through a proxy from the caller's environment
         ];
         if (is_array($body) && isset($body['__multipart'])) {
             unset($body['__multipart']);
@@ -355,6 +358,9 @@ function api(array $opt): void
     $small = static fn(int $i): string => random_bytes(10 * 1024);
     $big = random_bytes(5 * 1024 * 1024);
     $tmp = tempnam(sys_get_temp_dir(), 'ffperf');
+    register_shutdown_function(static function () use ($tmp): void {
+        @unlink($tmp); // also when fail() exits mid-run
+    });
     $upload = static function (string $name, string $bytes) use ($tmp): array {
         file_put_contents($tmp, $bytes);
         return ['POST', '/api/fm/upload', ['__multipart' => 1, 'disk' => 'local', 'path' => 'up',

@@ -20,6 +20,9 @@ a median of 10 % per p50, 23 % at the 90th percentile and 36 % at most, in both 
 - Re-take the baseline on a quiet machine before using `compare.php --fail` as a CI budget, and
   run base and candidate back to back.
 - Byte sizes and line counts are exact and machine-independent.
+- This baseline was taken with the first version of `run.sh`, whose stopped `php -S` servers left
+  their forked workers running (fixed since: process-group kill + a leftover check). The orphans were
+  idle listeners on other ports, so they did not take part in the measured requests.
 
 ## Findings: the five slowest or heaviest things
 
