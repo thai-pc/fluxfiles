@@ -261,6 +261,7 @@
     "disk_denied": "Acceso denegado a este disco",
     "name_exists": "Ya existe un archivo o carpeta con ese nombre",
     "server_error": "Error del servidor. Inténtelo de nuevo.",
+    "storage_inside_vendor": "El almacenamiento de archivos está dentro de la carpeta vendor/ de Composer y se borraría en la próxima actualización. El administrador debe configurar FLUXFILES_STORAGE_PATH y FLUXFILES_LOCAL_ROOT fuera de vendor/.",
     "upload_failed": "Error al subir. Inténtelo de nuevo",
     "delete_failed": "No se pudo eliminar este archivo",
     "move_failed": "No se pudo mover esta carpeta",

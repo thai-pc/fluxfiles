@@ -261,6 +261,7 @@
     "disk_denied": "تم رفض الوصول إلى هذا القرص",
     "name_exists": "يوجد ملف أو مجلد بهذا الاسم بالفعل",
     "server_error": "خطأ في الخادم. حاول مرة أخرى.",
+    "storage_inside_vendor": "يقع تخزين الملفات داخل مجلد vendor/ الخاص بـ Composer وسيُحذف عند التحديث التالي. يجب على المسؤول تعيين FLUXFILES_STORAGE_PATH و FLUXFILES_LOCAL_ROOT خارج vendor/.",
     "upload_failed": "فشل الرفع. حاول مرة أخرى",
     "delete_failed": "تعذر حذف هذا الملف",
     "move_failed": "تعذر نقل هذا المجلد",

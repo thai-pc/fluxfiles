@@ -261,6 +261,7 @@
     "disk_denied": "无权访问此存储磁盘",
     "name_exists": "同名文件或文件夹已存在",
     "server_error": "服务器错误，请重试。",
+    "storage_inside_vendor": "文件存储位于 Composer 的 vendor/ 目录中，下次更新时会被删除。管理员必须将 FLUXFILES_STORAGE_PATH 和 FLUXFILES_LOCAL_ROOT 设置到 vendor/ 之外。",
     "upload_failed": "上传失败，请重试",
     "delete_failed": "无法删除此文件",
     "move_failed": "无法移动此文件夹",

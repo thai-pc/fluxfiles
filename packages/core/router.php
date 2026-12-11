@@ -101,25 +101,91 @@ if (strncmp($uri, '/api/', 5) === 0) {
     return true;
 }
 
-// Never expose storage-resident bookkeeping (metadata sidecars, the search/folder
-// index, audit.jsonl + its archives, trash.json and the soft-deleted bytes under
-// trash/<id>/, and _fluxfiles/originals/ — the pre-watermark masters the
-// preview-only overlay model depends on staying private).
+// Public uploads: each non-private `local` disk's folder is served at the path of its
+// `url` (default: /storage/uploads → storage/uploads; FLUXFILES_LOCAL_ROOT +
+// FLUXFILES_LOCAL_URL move both, e.g. a Composer install that keeps its data outside
+// vendor/). The config is read the way api/index.php reads it. A disk with
+// `private => true` (FLUXFILES_LOCAL_PRIVATE) is never served statically: its files go
+// through /api/fm/stream, so its URL falls through to the denies below. An absolute
+// `url` (a CDN) is not ours to serve, and a mount may not shadow the app's own trees.
 //
-// This MUST precede the public uploads branch below: the generic `/storage/` deny
-// further down never fires for a `/storage/uploads/…` URI because that branch
-// claims it first. Mirrors docker/nginx.conf's `_fluxfiles` deny rules.
-//
-// `_fluxfiles/` is matched as a path SEGMENT at any depth, not as a fixed
-// `/storage/uploads/_fluxfiles/` prefix: a path-scoped token puts the tenant's
-// bookkeeping at `<prefix>/_fluxfiles/…`, so the un-nested spelling is the rare
-// case (an unscoped token), not the common one. Case-INSENSITIVE, because on a
-// case-insensitive filesystem (APFS/Windows/SMB) `_FLUXFILES/` resolves to the
-// very same directory — same reasoning as FileManager::isReservedKey().
-//
-// `_variants/` is deliberately NOT blocked: variant URLs are public by design.
-if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
-    foreach (explode('/', trim($uri, '/')) as $segment) {
+// The same file rules as the static asset trees below (never a dot-prefixed segment, never
+// a script extension), and a mount whose root is, or contains, the runtime-state dir is
+// refused outright: that dir holds locks, rate-limit state and the licence key.
+$routerHiddenSegment = static function (array $segs): bool {
+    foreach ($segs as $seg) {
+        if ($seg !== '' && $seg[0] === '.') {
+            return true;
+        }
+    }
+    return false;
+};
+$routerScriptExt = static fn (string $ext): bool => preg_match('/^(php[0-9]?|pht|phtml?|phar|phps|inc|sh|cgi|pl|py)$/', $ext) === 1;
+
+require_once __DIR__ . '/autoload.php';
+$uploadMounts = []; // URL path prefix (no trailing slash) => realpath of the disk root
+try {
+    // Inside the try: a malformed .env must not turn every static request into a 500.
+    \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::serverDirs(__DIR__));
+    $routerDisks = \FluxFiles\DiskConfig::load();
+} catch (\Throwable $e) {
+    $routerDisks = []; // a broken FLUXFILES_DISKS_CONFIG serves nothing (the API reports it)
+}
+$routerState = trim((string) ($_ENV['FLUXFILES_STORAGE_PATH'] ?? ''));
+$routerState = realpath($routerState !== '' ? $routerState : __DIR__ . '/storage');
+foreach ($routerDisks as $routerDisk) {
+    if (!is_array($routerDisk) || ($routerDisk['driver'] ?? '') !== 'local' || !empty($routerDisk['private'])) {
+        continue;
+    }
+    $mountUrl = (string) ($routerDisk['url'] ?? '');
+    $mountRoot = realpath((string) ($routerDisk['root'] ?? ''));
+    if ($mountRoot === false || $mountUrl === '' || $mountUrl[0] !== '/' || str_starts_with($mountUrl, '//')) {
+        continue;
+    }
+    $mountSegs = array_values(array_filter(explode('/', $mountUrl), static fn ($p) => $p !== '' && $p !== '.'));
+    if ($mountSegs === [] || in_array('..', $mountSegs, true)
+        || in_array(strtolower($mountSegs[0]), ['api', 'public', 'assets', 'tests'], true)
+    ) {
+        continue;
+    }
+    // A root that is, or contains, the state dir would publish locks/, the licence key, ...
+    // (a root INSIDE it, like the default storage/uploads, only publishes its own subtree).
+    if ($routerState !== false
+        && ($mountRoot === $routerState || strncmp($routerState, $mountRoot . DIRECTORY_SEPARATOR, strlen($mountRoot) + 1) === 0)
+    ) {
+        continue;
+    }
+    $uploadMounts['/' . implode('/', $mountSegs)] = $mountRoot;
+}
+uksort($uploadMounts, static fn ($a, $b) => strlen($b) <=> strlen($a)); // most specific first
+
+foreach ($uploadMounts as $mountPrefix => $mountRoot) {
+    if (strncasecmp($uri, $mountPrefix . '/', strlen($mountPrefix) + 1) !== 0) {
+        continue;
+    }
+
+    // Never expose storage-resident bookkeeping (metadata sidecars, the search/folder
+    // index, audit.jsonl + its archives, trash.json and the soft-deleted bytes under
+    // trash/<id>/, and _fluxfiles/originals/ — the pre-watermark masters the
+    // preview-only overlay model depends on staying private). Mirrors
+    // docker/nginx.conf's `_fluxfiles` deny rules.
+    //
+    // `_fluxfiles/` is matched as a path SEGMENT at any depth, not as a fixed
+    // `<mount>/_fluxfiles/` prefix: a path-scoped token puts the tenant's
+    // bookkeeping at `<prefix>/_fluxfiles/…`, so the un-nested spelling is the rare
+    // case (an unscoped token), not the common one. Case-INSENSITIVE, because on a
+    // case-insensitive filesystem (APFS/Windows/SMB) `_FLUXFILES/` resolves to the
+    // very same directory — same reasoning as FileManager::isReservedKey(). Checked
+    // on the request AND on the resolved path (a symlink inside the root).
+    //
+    // `_variants/` is deliberately NOT blocked: variant URLs are public by design.
+    $file = realpath($mountRoot . substr($uri, strlen($mountPrefix)));
+    $inRoot = $file !== false && strncmp($file, $mountRoot . DIRECTORY_SEPARATOR, strlen($mountRoot) + 1) === 0;
+    $checkSegs = explode('/', trim($uri, '/'));
+    if ($inRoot) {
+        $checkSegs = array_merge($checkSegs, explode(DIRECTORY_SEPARATOR, substr($file, strlen($mountRoot) + 1)));
+    }
+    foreach ($checkSegs as $segment) {
         if (strcasecmp($segment, '_fluxfiles') === 0) {
             http_response_code(403);
             header('Content-Type: text/plain; charset=utf-8');
@@ -127,18 +193,17 @@ if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
             return true;
         }
     }
-}
 
-// Serve uploaded files from /storage/uploads/
-if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
-    $uploadsBase = realpath(__DIR__ . '/storage/uploads');
-    $file = realpath(__DIR__ . $uri);
+    // Dotfiles (.env, .htaccess) and scripts (source) are never public, as in the asset trees.
+    if ($routerHiddenSegment($checkSegs) || ($inRoot && $routerScriptExt(strtolower(pathinfo($file, PATHINFO_EXTENSION))))) {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Forbidden';
+        return true;
+    }
 
-    // Path-traversal guard: the resolved file must live inside the uploads dir.
-    if ($uploadsBase !== false && $file !== false
-        && strncmp($file, $uploadsBase . DIRECTORY_SEPARATOR, strlen($uploadsBase) + 1) === 0
-        && is_file($file)
-    ) {
+    // Path-traversal guard: the resolved file must live inside the disk root.
+    if ($inRoot && is_file($file)) {
         $mimeTypes = [
             'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
             'gif' => 'image/gif', 'webp' => 'image/webp', 'svg' => 'image/svg+xml',
@@ -165,6 +230,7 @@ if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
         readfile($file);
         return true;
     }
+    break;
 }
 
 // Everything else under storage/ is server runtime state, not public content
@@ -208,17 +274,15 @@ foreach (['/public/', '/assets/', '/tests/manual/'] as $staticPrefix) {
     if (strncasecmp($uri, $staticPrefix, strlen($staticPrefix)) !== 0) {
         continue;
     }
-    foreach ($segments as $seg) {
-        if ($seg[0] === '.') {
-            break 2;
-        }
+    if ($routerHiddenSegment($segments)) {
+        break;
     }
     $treeBase = realpath(__DIR__ . rtrim($staticPrefix, '/'));
     $real = realpath(__DIR__ . $uri);
     $realExt = $real !== false ? strtolower(pathinfo($real, PATHINFO_EXTENSION)) : '';
     if ($treeBase !== false && $real !== false && is_file($real)
         && strncmp($real, $treeBase . DIRECTORY_SEPARATOR, strlen($treeBase) + 1) === 0
-        && !preg_match('/^(php[0-9]?|pht|phtml?|phar|phps|inc|sh|cgi|pl|py)$/', $realExt)
+        && !$routerScriptExt($realExt)
     ) {
         return false; // the built-in server serves it, with its own content type
     }

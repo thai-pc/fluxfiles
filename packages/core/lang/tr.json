@@ -261,6 +261,7 @@
     "disk_denied": "Bu diske erişim reddedildi",
     "name_exists": "Bu isimde bir dosya veya klasör zaten mevcut",
     "server_error": "Sunucu hatası. Lütfen tekrar deneyin.",
+    "storage_inside_vendor": "Dosya depolama alanı Composer'ın vendor/ klasörünün içinde ve bir sonraki güncellemede silinir. Yönetici FLUXFILES_STORAGE_PATH ve FLUXFILES_LOCAL_ROOT değerlerini vendor/ dışına ayarlamalıdır.",
     "upload_failed": "Yükleme başarısız. Lütfen tekrar deneyin",
     "delete_failed": "Bu dosya silinemedi",
     "move_failed": "Bu klasör taşınamadı",

@@ -261,6 +261,7 @@
     "disk_denied": "Access denied to this storage disk",
     "name_exists": "A file or folder with that name already exists",
     "server_error": "Server error. Please try again.",
+    "storage_inside_vendor": "File storage is inside Composer's vendor/ folder and would be deleted by the next update. The administrator must set FLUXFILES_STORAGE_PATH and FLUXFILES_LOCAL_ROOT outside vendor/.",
     "upload_failed": "Upload failed. Please try again",
     "delete_failed": "Could not delete this file",
     "move_failed": "Could not move this folder",
