@@ -98,6 +98,7 @@ require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesAiTransport.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesMediaEndpoint.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesSiteHealth.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesApi.php';
+require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesRoutes.generated.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesShortcode.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesMediaButton.php';
 require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesAttachments.php';

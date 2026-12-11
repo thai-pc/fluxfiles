@@ -233,6 +233,7 @@ composer install -d packages/laravel
 
 - Version numbers are mirrored across packages such as `packages/react/package.json`, `packages/vue/package.json`, `packages/mcp/package.json`, Laravel composer constraints, and changelog content. Check all package manifests when doing release work.
 - `packages/{vue,react,node,mcp,ckeditor5}/dist` are generated publish artifacts.
+- **After changing `packages/core/api/Http/RouteManifest.php` run `php scripts/gen-wp-routes.php`** and commit the regenerated `packages/wordpress/includes/FluxFilesRoutes.generated.php` (the WordPress smoke test fails while it is stale). A new route the manifest gives WordPress also needs its `FluxFilesApi` method in the script's `HANDLERS`; one given to Laravel needs its controller method in `FluxFiles\Laravel\Http\RouteTable::HANDLERS`. Both smoke tests fail until they are there.
 - `scripts/build-wordpress.sh` is used for WordPress packaging; `wordpress-release.yml` runs it on a `wordpress-v*` tag.
 
 ## Common Pitfalls
