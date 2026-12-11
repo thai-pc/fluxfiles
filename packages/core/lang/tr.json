@@ -336,6 +336,7 @@
     "invalid_trash_id": "Geçersiz çöp öğesi.",
     "module_not_installed": "Bu özellik yüklü değil.",
     "module_update_required": "Bu özelliğin modülü güncel değil. Devam etmek için güncelleyin.",
+    "core_update_required": "Bu özelliğin modülü daha yeni bir FluxFiles sürümü gerektiriyor. Devam etmek için FluxFiles'ı güncelleyin.",
     "not_a_zip": "Bu dosya bir ZIP arşivi değil.",
     "not_image": "Bu dosya bir görsel değil.",
     "not_sftp": "Bu işlem yalnızca SFTP diskinde çalışır.",
@@ -732,11 +733,15 @@
               "install": "Yüklü değil",
               "token": "Bu jetonda kapalı",
               "plan": "Planınızda yok",
-              "key": "Lisans anahtarı yok"
+              "key": "Lisans anahtarı yok",
+              "update": "Güncel değil",
+              "core": "Daha yeni FluxFiles gerekiyor"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "Jetonda izin verin: {claim}"
+              "token": "Jetonda izin verin: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "FluxFiles çekirdeğini güncelleyin"
           },
           "sodium_missing": "PHP sodium eklentisi eksik, bu yüzden hiçbir lisans anahtarı doğrulanamıyor.",
           "vendor_warning": "Modüller vendor/ içine kuruluyor ve sonraki composer install onları siliyor. FLUXFILES_STORAGE_PATH ayarlayın."

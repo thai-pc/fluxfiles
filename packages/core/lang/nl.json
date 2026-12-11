@@ -336,6 +336,7 @@
     "invalid_trash_id": "Ongeldig prullenbak-item.",
     "module_not_installed": "Deze functie is niet geïnstalleerd.",
     "module_update_required": "De module van deze functie is verouderd. Werk deze bij om door te gaan.",
+    "core_update_required": "De module van deze functie vereist een nieuwere versie van FluxFiles. Werk FluxFiles bij om door te gaan.",
     "not_a_zip": "Dit bestand is geen ZIP-archief.",
     "not_image": "Dit bestand is geen afbeelding.",
     "not_sftp": "Deze actie werkt alleen op een SFTP-schijf.",
@@ -732,11 +733,15 @@
               "install": "Niet geïnstalleerd",
               "token": "Uit in dit token",
               "plan": "Niet in je abonnement",
-              "key": "Geen licentiesleutel"
+              "key": "Geen licentiesleutel",
+              "update": "Verouderd",
+              "core": "Vereist nieuwere FluxFiles"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "Toestaan in het token: {claim}"
+              "token": "Toestaan in het token: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "Werk de FluxFiles-core bij"
           },
           "sodium_missing": "De PHP-extensie sodium ontbreekt, dus geen enkele licentiesleutel kan worden gecontroleerd.",
           "vendor_warning": "Modules worden in vendor/ geïnstalleerd en de volgende composer install verwijdert ze. Stel FLUXFILES_STORAGE_PATH in."

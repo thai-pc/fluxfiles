@@ -231,13 +231,21 @@ if ($command === 'license' && ($argv[2] ?? '') === 'status') {
         'ext-sodium' => $sodium ? 'loaded' : 'MISSING',
     ];
     $todo = [];
+    $stale = [];
     foreach ($out['module_status'] as $ms) {
         if ($ms['next'] === 'install') {
             $todo[] = $ms['id'] . ' (fluxfiles update ' . $ms['id'] . ')';
+        } elseif ($ms['next'] === 'update') {
+            $stale[] = $ms['id'] . ' (too old for this core: fluxfiles update ' . $ms['id'] . ')';
+        } elseif ($ms['next'] === 'core') {
+            $stale[] = $ms['id'] . ' (needs a newer FluxFiles core)';
         }
     }
     if ($todo !== []) {
         $rows['Not installed'] = implode(', ', $todo);
+    }
+    if ($stale !== []) {
+        $rows['Version mismatch'] = implode(', ', $stale);
     }
     $w = max(array_map('strlen', array_keys($rows)));
     foreach ($rows as $label => $value) {

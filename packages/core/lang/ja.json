@@ -336,6 +336,7 @@
     "invalid_trash_id": "ゴミ箱の項目が無効です。",
     "module_not_installed": "この機能はインストールされていません。",
     "module_update_required": "この機能のモジュールが古くなっています。続行するには更新してください。",
+    "core_update_required": "この機能のモジュールには新しいバージョンの FluxFiles が必要です。続行するには FluxFiles を更新してください。",
     "not_a_zip": "このファイルは ZIP ではありません。",
     "not_image": "このファイルは画像ではありません。",
     "not_sftp": "この操作は SFTP ディスクでのみ可能です。",
@@ -732,11 +733,15 @@
               "install": "未インストール",
               "token": "このトークンでは無効",
               "plan": "プランに含まれていません",
-              "key": "ライセンスキーがありません"
+              "key": "ライセンスキーがありません",
+              "update": "古いバージョン",
+              "core": "新しい FluxFiles が必要"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "トークンで許可: {claim}"
+              "token": "トークンで許可: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "FluxFiles コアを更新"
           },
           "sodium_missing": "PHP の sodium 拡張機能がないため、ライセンスキーを検証できません。",
           "vendor_warning": "モジュールは vendor/ にインストールされ、次回の composer install で削除されます。FLUXFILES_STORAGE_PATH を設定してください。"

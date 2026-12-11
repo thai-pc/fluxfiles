@@ -336,6 +336,7 @@
     "invalid_trash_id": "Elemento de la papelera no válido.",
     "module_not_installed": "Esta función no está instalada.",
     "module_update_required": "El módulo de esta función está desactualizado. Actualízalo para continuar.",
+    "core_update_required": "El módulo de esta función necesita una versión más reciente de FluxFiles. Actualiza FluxFiles para continuar.",
     "not_a_zip": "Este archivo no es un ZIP.",
     "not_image": "Este archivo no es una imagen.",
     "not_sftp": "Esta acción solo funciona en un disco SFTP.",
@@ -732,11 +733,15 @@
               "install": "No instalado",
               "token": "Desactivado en este token",
               "plan": "No incluido en tu plan",
-              "key": "Sin clave de licencia"
+              "key": "Sin clave de licencia",
+              "update": "Desactualizado",
+              "core": "Necesita un FluxFiles más reciente"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "Permitir en el token: {claim}"
+              "token": "Permitir en el token: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "Actualiza el núcleo de FluxFiles"
           },
           "sodium_missing": "Falta la extensión sodium de PHP, así que no se puede verificar ninguna clave de licencia.",
           "vendor_warning": "Los módulos se instalan en vendor/ y el próximo composer install los elimina. Define FLUXFILES_STORAGE_PATH."

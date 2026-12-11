@@ -54,6 +54,7 @@ final class LicenseStatus
             $claim = array_key_exists($id, self::MODULE_CLAIMS) ? self::MODULE_CLAIMS[$id] : null;
             $licensed = $license->licensed($id);
             $installed = ModuleRegistry::installed($id);
+            $apiLevel = ModuleRegistry::apiLevel($id);
             $tokenAllows = null;
             if ($claims !== null) {
                 $tokenAllows = $claim === null
@@ -66,6 +67,10 @@ final class LicenseStatus
                 $next = 'plan';
             } elseif (!$installed) {
                 $next = 'install';
+            } elseif ($apiLevel !== null && !ModuleRegistry::apiSupported($apiLevel)) {
+                // Built for a module API level this core does not run: `update` the module
+                // (too old) or update core (module built for a newer one).
+                $next = $apiLevel < ModuleHost::API_MIN ? 'update' : 'core';
             } elseif ($tokenAllows === false) {
                 $next = 'token';
             } else {
@@ -76,6 +81,7 @@ final class LicenseStatus
                 'in_plan'      => in_array($id, $planModules, true),
                 'licensed'     => $licensed,
                 'installed'    => $installed,
+                'api_level'    => $apiLevel,
                 'claim'        => $claim,
                 'token_allows' => $tokenAllows,
                 'next'         => $next,

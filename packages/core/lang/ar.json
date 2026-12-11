@@ -336,6 +336,7 @@
     "invalid_trash_id": "عنصر المهملات غير صالح.",
     "module_not_installed": "هذه الميزة غير مثبّتة.",
     "module_update_required": "وحدة هذه الميزة قديمة. حدّثها للمتابعة.",
+    "core_update_required": "تتطلب وحدة هذه الميزة إصدارًا أحدث من FluxFiles. حدّث FluxFiles للمتابعة.",
     "not_a_zip": "هذا الملف ليس أرشيف ZIP.",
     "not_image": "هذا الملف ليس صورة.",
     "not_sftp": "هذا الإجراء يعمل فقط على قرص SFTP.",
@@ -732,11 +733,15 @@
               "install": "غير مثبتة",
               "token": "متوقفة في هذا الرمز",
               "plan": "ليست ضمن خطتك",
-              "key": "لا يوجد مفتاح ترخيص"
+              "key": "لا يوجد مفتاح ترخيص",
+              "update": "قديمة",
+              "core": "تتطلب FluxFiles أحدث"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "اسمح بها في الرمز: {claim}"
+              "token": "اسمح بها في الرمز: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "حدّث نواة FluxFiles"
           },
           "sodium_missing": "امتداد sodium في PHP غير موجود، لذا لا يمكن التحقق من أي مفتاح ترخيص.",
           "vendor_warning": "تُثبَّت الوحدات داخل vendor/ وسيحذفها أمر composer install التالي. اضبط FLUXFILES_STORAGE_PATH."

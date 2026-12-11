@@ -336,6 +336,7 @@
     "invalid_trash_id": "Mục trong thùng rác không hợp lệ.",
     "module_not_installed": "Tính năng này chưa được cài đặt.",
     "module_update_required": "Mô-đun của tính năng này đã cũ. Hãy cập nhật để tiếp tục.",
+    "core_update_required": "Mô-đun của tính năng này cần phiên bản FluxFiles mới hơn. Hãy cập nhật FluxFiles để tiếp tục.",
     "not_a_zip": "Tệp này không phải là tệp ZIP.",
     "not_image": "Tệp này không phải là hình ảnh.",
     "not_sftp": "Thao tác này chỉ áp dụng cho ổ đĩa SFTP.",
@@ -732,11 +733,15 @@
               "install": "Chưa cài",
               "token": "Token chưa bật",
               "plan": "Không có trong gói",
-              "key": "Chưa có licence key"
+              "key": "Chưa có licence key",
+              "update": "Đã cũ",
+              "core": "Cần FluxFiles mới hơn"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "Bật trong token: {claim}"
+              "token": "Bật trong token: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "Cập nhật FluxFiles core"
           },
           "sodium_missing": "Thiếu extension sodium của PHP nên không xác minh được licence key nào.",
           "vendor_warning": "Module đang được cài vào vendor/ và sẽ mất sau lần composer install tiếp theo. Hãy đặt FLUXFILES_STORAGE_PATH."

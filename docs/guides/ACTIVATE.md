@@ -333,6 +333,7 @@ The three checks are separate on purpose, so a failure tells you which one to fi
 |---|---|---|
 | `501 module_not_installed` | the code is not there | step 1 |
 | `501 module_update_required` | the module is installed but older than this core needs (it predates the interface core now calls) | run `fluxfiles update <module>` |
+| `501 core_update_required` | the module was built for a newer FluxFiles core than this one (`error_params`: `module_api`, `core_api`) | update FluxFiles itself (`composer update fluxfiles/fluxfiles`, a new image or release zip), then retry |
 | `402 license_required` | installed, but no valid key | step 2 |
 | `402 module_not_in_plan` | your licence is valid, but its edition does not include this module (the message names both) | upgrade the plan, or stop minting the claim that enables it |
 | `402 license_expired` | a subscription key is past its payment-recovery grace | renew to re-enable paid-module endpoints; files and module records are retained |
