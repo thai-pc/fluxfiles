@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.80] — 2026-12-11
+
+> Released: `laravel-v1.1.9`.
+
+### Changed
+- Laravel: requires core `^1.10.0`. The licence panel route (`GET /api/fm/license/status`) no longer needs the temporary `501 module_update_required` answer for an older core, so that check is removed.
+
 ## [1.0.79] — 2026-12-11
 
 > Released: `core-v1.10.0`.
