@@ -725,13 +725,116 @@ test('readAuditWindow(): SQL-side limit/since/user window, oldest-first, same en
     assertTrue(str_contains(strtolower(implode(' ', array_column($conn->getQueryLog(), 'query'))), 'limit 2'), 'LIMIT is applied in SQL');
 });
 
-test('the trait supplies the shared row logic; the handler no longer carries its own copies', function () {
+test('the handler is core\'s: no SQL of its own, no S3 breadcrumb (docs/design/ONE-SQL-HANDLER-DESIGN.md)', function () {
     $src = (string) file_get_contents(__DIR__ . '/../src/LaravelDbMetadataHandler.php');
-    assertTrue(str_contains($src, 'use MetadataRowLogic;'), 'uses the core trait');
-    foreach (['function isReservedPath(', 'function highlight(', 'function rowToHoldEntry(', 'function matchOverlappingHold(', 'function holdsCoveringMany(', 'function countChildren(', 'function trackParents('] as $dup) {
-        assertTrue(!str_contains($src, $dup), "duplicate removed: {$dup}");
+    assertTrue(str_contains($src, 'extends DbMetadataHandler'), 'extends core\'s handler');
+    assertTrue(str_contains($src, 'new LaravelSqlExecutor($connection), $diskManager, false'), 'Laravel executor, breadcrumb off');
+    assertTrue(!preg_match('/\b(SELECT|INSERT|UPDATE|DELETE)\b|->table\(|DB::/', $src), 'no SQL or query builder left in the handler');
+});
+
+// ── The DB metadata contract on the package's REAL migrations ───────────────
+// tests/support/db-metadata-contract.php is the one suite every host runs. Here it runs on
+// the schema the shipped migrations create (not the inline schema above), on a plain and a
+// prefixed connection, so a migration that forgets the prefix fails too.
+require_once __DIR__ . '/../src/LaravelSqlExecutor.php';
+require_once __DIR__ . '/../../core/tests/support/db-metadata-contract.php';
+/** A Capsule connection config from one of core's FXTEST_DB_* DSNs, or null when unset. */
+$fxServerConn = function (string $env, string $driver, string $prefix): ?array {
+    $dsn = getenv("FXTEST_DB_{$env}_DSN");
+    if (!$dsn) {
+        return null;
     }
-    assertTrue(!str_contains($src, 'class_exists('), 'no old-core shim left');
+    $parts = [];
+    foreach (explode(';', substr($dsn, strpos($dsn, ':') + 1)) as $kv) {
+        [$k, $v] = array_pad(explode('=', $kv, 2), 2, '');
+        $parts[$k] = $v;
+    }
+    return ['driver' => $driver, 'host' => $parts['host'] ?? '127.0.0.1', 'port' => $parts['port'] ?? null,
+        'database' => $parts['dbname'] ?? '', 'username' => getenv("FXTEST_DB_{$env}_USER") ?: '',
+        'password' => getenv("FXTEST_DB_{$env}_PASSWORD") ?: '', 'prefix' => $prefix,
+        'charset' => $driver === 'mysql' ? 'utf8mb4' : 'utf8', 'collation' => $driver === 'mysql' ? 'utf8mb4_unicode_ci' : null];
+};
+$contractConns = ['mig' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''],
+    'mig_pfx' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'fx_']];
+// The CI db-mysql / db-postgres jobs set these (core's DB tests use the same server).
+foreach (['mig_mysql' => $fxServerConn('MYSQL', 'mysql', 'lv_'), 'mig_pgsql' => $fxServerConn('PGSQL', 'pgsql', 'lv_')] as $n => $cfg) {
+    if ($cfg !== null) {
+        $contractConns[$n] = $cfg;
+    }
+}
+foreach ($contractConns as $connName => $connCfg) {
+    $tablePrefix = $connCfg['prefix'];
+    if ($connCfg['driver'] === 'pgsql') {
+        // PostgreSQL index names are unique per schema, and core's suite uses the same
+        // database: give these tables their own schema.
+        $capsule->addConnection($connCfg, $connName . '_boot');
+        \Illuminate\Support\Facades\DB::connection($connName . '_boot')->statement('CREATE SCHEMA IF NOT EXISTS fxlaravel');
+        $connCfg['search_path'] = $connCfg['schema'] = 'fxlaravel';
+    }
+    $capsule->addConnection($connCfg, $connName);
+    // A server database outlives the run: start from no FluxFiles tables at all.
+    foreach (['file_metadata', 'directories', 'trash', 'audit_log', 'audit_chain_head', 'legal_holds', 'rate_limits'] as $t) {
+        \Illuminate\Support\Facades\DB::connection($connName)->getSchemaBuilder()->dropIfExists('fluxfiles_' . $t);
+    }
+    $GLOBALS['FX_DB_CONN'] = $connName;
+    $migrated = [];
+    try {
+        foreach (glob(__DIR__ . '/../database/migrations/*.php') as $file) {
+            (require $file)->up();
+            $migrated[] = basename($file);
+        }
+        $root = sys_get_temp_dir() . '/ff_laravel_contract_' . $connName . '_' . getmypid();
+        @mkdir($root, 0775, true);
+        $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root, 'url' => '/storage']]);
+        echo "\n{$yellow}► the DB metadata contract on the migrations ({$connName}, prefix '{$tablePrefix}'){$reset}\n";
+        foreach (fx_db_contract_tests(new LaravelDbMetadataHandler($dm, $connName), 'local', $dm, $root) as $name => $fn) {
+            test("[{$connName}] {$name}", $fn);
+        }
+        exec('rm -rf ' . escapeshellarg($root));
+    } catch (\Throwable $e) {
+        test("[{$connName}] the migrations run (" . count($migrated) . ' ran)', function () use ($e) { throw $e; });
+    } finally {
+        $GLOBALS['FX_DB_CONN'] = null;
+    }
+}
+if (isset($contractConns['mig_mysql'])) {
+    test('[mig_mysql] the repair migration restores NOT NULL, utf8mb4_bin and the path index on a broken install', function () {
+        $GLOBALS['FX_DB_CONN'] = 'mig_mysql';
+        try {
+            $c = \Illuminate\Support\Facades\DB::connection('mig_mysql');
+            $shape = function () use ($c): array {
+                $out = [];
+                foreach (['lv_fluxfiles_file_metadata', 'lv_fluxfiles_directories'] as $t) {
+                    $col = $c->selectOne('SELECT is_nullable AS n, collation_name AS c FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [$t, 'path']);
+                    $idx = $c->selectOne('SELECT COUNT(*) AS n FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [$t, 'path']);
+                    $out[$t] = [$col->n, $col->c, (int) $idx->n > 0];
+                }
+                return $out;
+            };
+            $good = ['lv_fluxfiles_file_metadata' => ['NO', 'utf8mb4_bin', true], 'lv_fluxfiles_directories' => ['NO', 'utf8mb4_bin', true]];
+            assertEqual($good, $shape(), 'fresh install');
+            // What 2026_09_01 used to leave on the mariadb driver: nullable, case-insensitive, no index.
+            foreach (['lv_fluxfiles_file_metadata', 'lv_fluxfiles_directories'] as $t) {
+                $c->statement("DROP INDEX idx_{$t}_disk_path ON {$t}");
+                $c->statement("ALTER TABLE {$t} MODIFY path TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+            }
+            $repair = require __DIR__ . '/../database/migrations/2026_12_11_000000_repair_fluxfiles_path_columns.php';
+            $repair->up();
+            assertEqual($good, $shape(), 'repaired');
+            $repair->up();
+            assertEqual($good, $shape(), 'idempotent');
+        } finally {
+            $GLOBALS['FX_DB_CONN'] = null;
+        }
+    });
+}
+test('the migrations create every table the executor names, behind the prefix', function () {
+    $s = \Illuminate\Support\Facades\DB::connection('mig_pfx')->getSchemaBuilder();
+    foreach (['file_metadata', 'directories', 'trash', 'audit_log', 'audit_chain_head', 'legal_holds'] as $t) {
+        $real = (new \FluxFiles\Laravel\LaravelSqlExecutor('mig_pfx'))->table($t);
+        assertEqual('fx_fluxfiles_' . $t, $real, 'prefixed name');
+        assertTrue($s->hasTable('fluxfiles_' . $t), "fluxfiles_{$t} exists");
+    }
 });
 
 test('DB-mode rate limiter: LaravelPdoConnection + RateLimiterFactory::makeDb() count in the app database and 429 over the limit', function () use ($schema) {

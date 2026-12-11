@@ -1866,6 +1866,7 @@ test('rate limiter: db mode selects the DB limiter; a missing/unusable DB falls 
 
     // No Illuminate DB in this smoke, so the DB limiter cannot run: it must degrade, still enforce the limit.
     require_once __DIR__ . '/../src/LaravelPdoConnection.php';
+    require_once __DIR__ . '/../src/LaravelSqlExecutor.php';
     require_once __DIR__ . '/../src/LaravelDbMetadataHandler.php';
     $prevLog = ini_set('error_log', '/dev/null');
     try {
