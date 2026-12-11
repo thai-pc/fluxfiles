@@ -55,6 +55,40 @@ $coreAutoload = getenv('FLUXFILES_CORE_AUTOLOAD') ?: __DIR__ . '/../../core/vend
 require_once $coreAutoload;   // FluxFiles\JwtCompat, CredentialEncryptor
 require_once __DIR__ . '/../src/ClaimsResolverRequired.php';
 require_once __DIR__ . '/../src/FluxFilesManager.php';
+require_once __DIR__ . '/route-recorder-stub.php';
+require_once __DIR__ . '/../src/Http/RouteTable.php';
+
+/**
+ * The core /api/fm routes the adapter REALLY registers: runs routes/fluxfiles.php (the
+ * FluxFilesAuth group) and RouteTable::registerPublic() (the provider's no-middleware routes)
+ * against the recording Route stub. 'METHOD /api/fm/path' => [action, group, prefix, without].
+ * The host's own routes (token, fluxfiles.js, public/*.html, assets/*) are not core routes and
+ * stay literal in FluxFilesServiceProvider.
+ *
+ * @return array<string, array{action: string, group: string, prefix: string, without: list<string>}>
+ */
+function laravelCoreRoutes(): array
+{
+    $log = [];
+    \Illuminate\Support\Facades\Route::$log = [];
+    require __DIR__ . '/../routes/fluxfiles.php';
+    $log['proxied'] = \Illuminate\Support\Facades\Route::$log;
+    \Illuminate\Support\Facades\Route::$log = [];
+    \FluxFiles\Laravel\Http\RouteTable::registerPublic('api/fm');
+    $log['public'] = \Illuminate\Support\Facades\Route::$log;
+    $out = [];
+    foreach ($log as $group => $rows) {
+        foreach ($rows as $r) {
+            foreach ($r->methods as $m) {
+                $k = strtoupper($m) . ' /api/fm/' . $r->uri;
+                assertTrue(!isset($out[$k]), "registered twice: {$k}");
+                assertTrue($r->action[0] === \FluxFiles\Laravel\Http\Controllers\FluxFilesController::class, "{$k} goes to FluxFilesController");
+                $out[$k] = ['action' => $r->action[1], 'group' => $group, 'prefix' => $r->prefix, 'without' => $r->without];
+            }
+        }
+    }
+    return $out;
+}
 
 use FluxFiles\Laravel\FluxFilesManager;
 
@@ -413,111 +447,58 @@ test("default local disk root matches public storage URL", function () {
     assertEqual("/storage/fluxfiles/uploads", $cfg["disks"]["local"]["url"], "local url");
 });
 
-test('proxy route surface covers every core /api/fm route', function () {
-    // The Laravel proxy is an explicit allow-list, so a core route that isn't
-    // proxied 404s for Laravel users (this is the disk/doctor + trash gap).
-    // Diff core's literal `$uri === '/api/fm/…'` routes against routes/fluxfiles.php.
-    $coreSrc  = (string) file_get_contents(__DIR__ . '/../../core/api/index.php');
-    $routeSrc = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
-
-    preg_match_all("#\\\$uri === '/api/fm/([a-z0-9/_-]+)'#", $coreSrc, $cm);
-    $coreRoutes = array_unique($cm[1]);
-    // Share/Intake's public routes are no longer literal `$uri === …` checks in index.php:
-    // PublicRoutes::dispatch() owns them, so read the table it routes from.
-    // Guarded: the adapter-core floor guard runs this smoke against older cores that
-    // predate PublicRoutes and still check these routes literally in index.php.
-    if (class_exists(\FluxFiles\PublicRoutes::class)) {
-        foreach (\FluxFiles\PublicRoutes::ROUTES as $publicPaths) {
-            foreach ($publicPaths as $publicPath) {
-                $coreRoutes[] = substr($publicPath, strlen('/api/fm/'));
-            }
-        }
-    }
-    $coreRoutes = array_values(array_unique($coreRoutes));
-    sort($coreRoutes);
-
-    // Share/Intake's public recipient routes live in the ServiceProvider (they must
-    // be registered outside the FluxFilesAuth group), not routes/fluxfiles.php —
-    // scan both so this guard reflects true adapter route coverage.
-    $provSrcForParity = (string) file_get_contents(__DIR__ . '/../src/FluxFilesServiceProvider.php');
-    // Matches both `Route::get('path', ...)` (routes/fluxfiles.php) and the
-    // chained `Route::prefix($prefix)->get('path', ...)` form used for the
-    // public recipient routes in FluxFilesServiceProvider — `->where(...)`
-    // is deliberately excluded so its first string arg (a param name, not a
-    // path) never gets mistaken for a route.
-    preg_match_all("#(?:Route::|->)(?:get|post|put|patch|delete)\\(\\s*'([a-z0-9/_{}.-]+)'#", $routeSrc . "\n" . $provSrcForParity, $rm);
-    $proxyRoutes = array_map(fn ($r) => preg_replace('#/\{[^}]+\}#', '', $r), $rm[1]);
-
-    // Core routes that are intentionally NOT proxied (keep empty unless justified).
-    // chmod and zip USED to be listed here. Both rationales had gone stale:
-    // chmod's ("the proxy doesn't expose SFTP") is contradicted by a BYOB
-    // sftp disk in the token reaching proxy mode; zip's ("the
-    // JSON-returning controllers don't do streaming") is contradicted by
-    // auditExport()'s response()->stream() and stream(). allow_zip defaults TRUE,
-    // so the UI's "Download ZIP" button rendered in proxy mode and 404'd. Both
-    // are proxied now.
-    $intentionallyUnproxied = [
-        // Share + Intake (operator create/list/revoke/analytics AND the public
-        // info/unlock/file/upload landing routes), file Versioning (list/restore),
-        // Audit export/purge, AI Vision/OCR/Backup Bridge/C2PA, the SSH terminal,
-        // and gated media stream/img are now fully proxied — see
-        // routes/fluxfiles.php + FluxFilesServiceProvider::registerRoutes().
-        // SSO bridge: pre-auth routes for the standalone /public UI's own login
-        // screen. They exist to gate deployments with NO host app minting tokens —
-        // Laravel apps already authenticate via fluxfiles_token(), so there is
-        // nothing for the proxy to forward here at all (see the NOTE in
-        // FluxFilesManager::applyOverrides about SSO not being a claim concern).
-        // - metadata/export, metadata/import (docs/design/DB-STORAGE-MIGRATION-DESIGN.md §7):
-        //   \FluxFiles\Db\MetadataExporter/MetadataImporter work directly against
-        //   core's own \FluxFiles\Db\Connection/dialect SQL layer (raw table access,
-        //   not MetadataRepositoryInterface). Laravel's `db` backend option (§5)
-        //   uses LaravelDbMetadataHandler on Laravel's own Eloquent connection
-        //   instead, so these two classes have nothing to bind to in proxy mode —
-        //   porting export/import would mean a second, Eloquent-flavored
-        //   implementation, not a passthrough. No such port exists yet.
-        'sso/login', 'sso/callback', 'sso/exchange',
-        'metadata/export', 'metadata/import',
-        // - tus (resumable uploads): stages partial bytes in core's own
-        //   <FLUXFILES_STORAGE_PATH>/tus/ and speaks raw tus (PATCH/HEAD, no JSON
-        //   envelope). The embedded UI falls back to a plain upload when /tus
-        //   404s, so proxy mode loses nothing it had before. A port would need the
-        //   adapter's own staging dir + PATCH body streaming — not done in v1.
-        'tus'];
-
-    $missing = array_values(array_diff($coreRoutes, $proxyRoutes, $intentionallyUnproxied));
-    assertTrue($missing === [], 'core routes not proxied by Laravel: ' . implode(', ', $missing));
-});
-
-test('Laravel serves exactly the core routes the route manifest says it does (method + path)', function () {
-    // Stage 1 of docs/design/ROUTE-MANIFEST-DESIGN.md. Skipped against a core that predates the
-    // manifest (the adapter-core floor guard runs this smoke against the declared floor).
-    if (!class_exists(\FluxFiles\Http\RouteManifest::class)) {
-        return;
-    }
-    $src = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php') . "\n"
-        . (string) file_get_contents(__DIR__ . '/../src/FluxFilesServiceProvider.php');
-    preg_match_all("#(?:Route::|->)(get|post|put|patch|delete)\\(\\s*'([a-z0-9/_{}.-]+)'#", $src, $m, PREG_SET_ORDER);
-    // The host's own routes under the same prefix, not core API routes: its pages and assets,
-    // and `token` (re-mints the JWT from the Laravel session when the embedded one expires).
-    $hostOnly = ['GET /api/fm/token', 'GET /api/fm/fluxfiles.js', 'GET /api/fm/public/index.html', 'GET /api/fm/assets/{file}',
-        'GET /api/fm/public/share.html', 'GET /api/fm/public/intake.html'];
-    $laravel = [];
-    foreach ($m as $x) {
-        $k = strtoupper($x[1]) . ' /api/fm/' . ltrim($x[2], '/');
-        if (!in_array($k, $hostOnly, true)) {
-            $laravel[$k] = true;
-        }
-    }
+test('Laravel registers exactly the core routes the route manifest gives it, each with a controller method (stage 3)', function () {
+    // docs/design/ROUTE-MANIFEST-DESIGN.md: routes/fluxfiles.php and the provider loop over the
+    // manifest, so a route exists here iff its row says Laravel serves it AND RouteTable::HANDLERS
+    // names its method. This is where a new core route the adapter forgot shows up.
+    $ctrlSrc = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
     $expected = [];
     foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
         if ($route->servedBy('laravel')) {
-            $expected[$route->method . ' ' . $route->path] = true;
+            $expected[$route->op] = $route;
+            assertTrue(isset(\FluxFiles\Laravel\Http\RouteTable::HANDLERS[$route->op]), "the manifest gives Laravel {$route->method} {$route->path} (op {$route->op}), RouteTable::HANDLERS has no method for it");
         }
     }
-    $missing = array_keys(array_diff_key($expected, $laravel));
-    $extra = array_keys(array_diff_key($laravel, $expected));
-    assertTrue($missing === [], 'manifest says Laravel serves these, routes do not: ' . implode(', ', $missing));
-    assertTrue($extra === [], 'Laravel registers these, the manifest does not list them for Laravel: ' . implode(', ', $extra));
+    foreach (\FluxFiles\Laravel\Http\RouteTable::HANDLERS as $op => $method) {
+        assertTrue(isset($expected[$op]), "RouteTable::HANDLERS names '{$op}', which the manifest does not give Laravel");
+        assertTrue(preg_match('#public function\s+' . preg_quote($method, '#') . '\s*\(#', $ctrlSrc) === 1, "FluxFilesController has no public {$method}() for '{$op}'");
+    }
+    $registered = laravelCoreRoutes();
+    $want = [];
+    foreach ($expected as $route) {
+        $want[$route->method . ' ' . $route->path] = \FluxFiles\Laravel\Http\RouteTable::HANDLERS[$route->op];
+    }
+    $got = array_map(fn ($r) => $r['action'], array_intersect_key($registered, $want));
+    ksort($want);
+    ksort($got);
+    assertEqual($want, $got, 'each route goes to its method');
+    $extra = array_keys(array_diff_key($registered, $want));
+    $missing = array_keys(array_diff_key($want, $registered));
+    assertTrue($missing === [], 'the manifest gives Laravel these, nothing registers them: ' . implode(', ', $missing));
+    assertTrue($extra === [], 'registered but not given to Laravel by the manifest: ' . implode(', ', $extra));
+});
+
+test('route groups keep their auth posture: bearer in the FluxFilesAuth group, lang drops auth, public + media outside any group', function () {
+    foreach (laravelCoreRoutes() as $k => $r) {
+        $route = \FluxFiles\Http\RouteManifest::find(...explode(' ', $k, 2));
+        assertTrue($route !== null, "{$k} is a manifest route");
+        if ($route->auth === 'bearer') {
+            assertEqual(['proxied', []], [$r['group'], $r['without']], "{$k}: inside the auth group, nothing removed");
+        } elseif (in_array($route->op, ['lang', 'lang.locale'], true)) {
+            // The UI fetches translations WITHOUT its Bearer (A-H3).
+            assertEqual(['proxied', ['auth', \FluxFiles\Laravel\Http\Middleware\FluxFilesAuth::class]], [$r['group'], $r['without']], "{$k}: in the session group, auth layers removed");
+        } else {
+            // public share/intake + media: no middleware at all, not even 'web' (CSRF would 403 them).
+            assertTrue(in_array($route->auth, ['public', 'media'], true), "{$k}: auth {$route->auth}");
+            assertEqual(['public', 'api/fm', []], [$r['group'], $r['prefix'], $r['without']], "{$k}: outside every group, under the prefix");
+        }
+    }
+    $prov = (string) file_get_contents(__DIR__ . '/../src/FluxFilesServiceProvider.php');
+    $groupAt = strpos($prov, "->group(__DIR__ . '/../routes/fluxfiles.php')");
+    $publicAt = strpos($prov, 'Http\RouteTable::registerPublic($prefix);');
+    assertTrue($groupAt !== false && $publicAt !== false, 'provider registers both');
+    // registerPublic() must not run inside a Route::group() closure / middleware chain.
+    assertTrue(str_contains($prov, "\n        Http\\RouteTable::registerPublic(\$prefix);\n"), 'registerPublic() is a top-level statement of registerRoutes()');
 });
 
 test('Laravel applies the dedicated rate bucket from the route manifest in exactly the handlers that need one', function () {
@@ -552,15 +533,7 @@ test('Laravel applies the dedicated rate bucket from the route manifest in exact
         preg_match_all('#\$this->([A-Za-z0-9_]+)\(#', substr($src, $open, $i - $open), $h);
         $calls[$name] = array_values(array_unique($h[1]));
     }
-    $handlers = (function (): array {
-        $routes = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
-        preg_match_all("#Route::(get|post|put|patch|delete)\(\s*'([a-z0-9/_{}.-]+)',\s*\[FluxFilesController::class,\s*'([A-Za-z0-9_]+)'\]#", $routes, $m, PREG_SET_ORDER);
-        $out = [];
-        foreach ($m as $x) {
-            $out[strtoupper($x[1]) . ' /api/fm/' . $x[2]] = $x[3];
-        }
-        return $out;
-    })();
+    $handlers = array_map(fn ($r) => $r['action'], laravelCoreRoutes());
     $expected = [];   // handler => bucket
     foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
         if ($route->bucket === null || !$route->servedBy('laravel')) {
@@ -598,17 +571,18 @@ test('public share/intake routes dispatch through PublicRoutes (no legacy Public
     foreach (['RetentionProviderInterface', 'FixityProviderInterface', 'AuditVerifierInterface'] as $i) {
         assertTrue(str_contains($src, 'instanceof \FluxFiles\\' . $i), "instanceof {$i}");
     }
-    $prov = (string) file_get_contents(__DIR__ . '/../src/FluxFilesServiceProvider.php');
-    assertTrue(str_contains($prov, "'share/page'") && str_contains($prov, "'intake/page'"), 'page routes registered');
+    $routes = laravelCoreRoutes();
+    assertTrue(isset($routes['GET /api/fm/share/page'], $routes['GET /api/fm/intake/page']), 'page routes registered');
 });
 
 test('every proxy route maps to an existing controller method', function () {
-    $routeSrc = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
+    // The host's own literal routes in the provider, plus every core route RouteTable registers.
     $provSrc  = (string) file_get_contents(__DIR__ . '/../src/FluxFilesServiceProvider.php');
     $ctrlSrc  = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
-    preg_match_all("#FluxFilesController::class,\\s*'([a-zA-Z0-9_]+)'#", $routeSrc . "\n" . $provSrc, $m);
+    preg_match_all("#FluxFilesController::class,\\s*'([a-zA-Z0-9_]+)'#", $provSrc, $m);
+    assertTrue(count($m[1]) >= 6, 'found the host routes (token, sdkJs, publicIndex, asset, the two pages)');
     $missing = [];
-    foreach (array_unique($m[1]) as $method) {
+    foreach (array_unique(array_merge($m[1], array_column(laravelCoreRoutes(), 'action'))) as $method) {
         if (!preg_match('#function\s+' . preg_quote($method, '#') . '\s*\(#', $ctrlSrc)) {
             $missing[] = $method;
         }
@@ -766,11 +740,11 @@ test('the 4 legal-hold routes exist and only place/release/list are module-gated
     assertTrue(strpos($ctrlSrc, 'function holdRelease(') !== false, 'holdRelease() exists');
     assertTrue(strpos($ctrlSrc, 'function holdList(') !== false, 'holdList() exists');
 
-    $routesSrc = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
-    assertTrue(strpos($routesSrc, "'hold/status'") !== false, 'GET hold/status route registered');
-    assertTrue(strpos($routesSrc, "'hold'") !== false, 'POST hold route registered');
-    assertTrue(strpos($routesSrc, "'hold/release'") !== false, 'POST hold/release route registered');
-    assertTrue(strpos($routesSrc, "'hold/list'") !== false, 'GET hold/list route registered');
+    $routes = array_map(fn ($r) => $r['action'], laravelCoreRoutes());
+    assertEqual('holdStatus', $routes['GET /api/fm/hold/status'] ?? null, 'GET hold/status route registered');
+    assertEqual('hold', $routes['POST /api/fm/hold'] ?? null, 'POST hold route registered');
+    assertEqual('holdRelease', $routes['POST /api/fm/hold/release'] ?? null, 'POST hold/release route registered');
+    assertEqual('holdList', $routes['GET /api/fm/hold/list'] ?? null, 'GET hold/list route registered');
 });
 
 test('compliance/scorecard route exists, maps to complianceScorecard(), and is gated by audit perm only (free/core, no module/license gate)', function () {
@@ -787,8 +761,7 @@ test('compliance/scorecard route exists, maps to complianceScorecard(), and is g
     assertTrue(strpos($body, 'ComplianceScorecard::build(') !== false, 'complianceScorecard() calls the shared ComplianceScorecard::build()');
     assertTrue(strpos($body, 'ModuleRegistry::require(') === false, 'complianceScorecard() must NOT have a module/license gate — it is free/core');
 
-    $routesSrc = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
-    assertTrue(strpos($routesSrc, "'compliance/scorecard'") !== false, 'GET compliance/scorecard route registered');
+    assertEqual('complianceScorecard', laravelCoreRoutes()['GET /api/fm/compliance/scorecard']['action'] ?? null, 'GET compliance/scorecard route registered');
 });
 
 test('fileManager() wires every hook through the shared core factory (the inert-claims regression)', function () {
@@ -919,17 +892,24 @@ test('every successful write is audited + webhooked centrally, through AuditPoli
     assertTrue(strpos($ok, 'recordWrite(') !== false, 'ok() records the write');
     assertEqual(0, preg_match('/\$this->(logAudit|dispatchWebhook)\(/', $ctrlSrc), 'no route logs or dispatches by hand');
     // Every mutating route in the route file resolves to a named action (not "unknown").
-    $routes = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
-    preg_match_all("#Route::(?:post|put|delete)\\('([a-z0-9/_-]+)'#", $routes, $m);
-    foreach ($m[1] as $route) {
+    $mutating = 0;
+    foreach (array_keys(laravelCoreRoutes()) as $k) {
+        [$method, $path] = explode(' ', $k, 2);
+        if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)
+            || \FluxFiles\Http\RouteManifest::find($method, $path)->auth !== 'bearer') {
+            continue; // share/unlock + intake/upload are the modules' own public posts, audited there
+        }
+        $mutating++;
+        $route = substr($path, strlen('/api/fm/'));
         // The adapter-core floor guard runs this against older cores: there the notify
         // routes answer 501 module_update_required (no NotifyEndpoint), never a success.
         if (str_starts_with($route, 'notify/') && !class_exists(\FluxFiles\NotifyEndpoint::class)) {
             continue;
         }
-        $action = \FluxFiles\AuditPolicy::resolveAction('/api/fm/' . $route);
-        assertTrue($action !== 'unknown', "POST/PUT/DELETE /{$route} maps to an audit action");
+        $action = \FluxFiles\AuditPolicy::resolveAction($path, $method);
+        assertTrue($action !== 'unknown', "{$method} /{$route} maps to an audit action");
     }
+    assertTrue($mutating >= 40, "found the mutating routes ({$mutating})");
 });
 
 // ══ 2026-10-23 adapter audit ══════════════════════════════════════════════
@@ -1272,8 +1252,10 @@ test('A-H3: FluxFilesAuth — no Bearer: writes refused, reads need a resolver +
 });
 
 test('A-H3: lang routes skip FluxFilesAuth (the UI fetches them without a Bearer); blade sends the ticket header', function () {
-    $routes = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
-    assertEqual(2, substr_count($routes, "withoutMiddleware(['auth', \\FluxFiles\\Laravel\\Http\\Middleware\\FluxFilesAuth::class])"), 'both lang routes');
+    $routes = laravelCoreRoutes();
+    foreach (['GET /api/fm/lang', 'GET /api/fm/lang/{locale}'] as $k) {
+        assertEqual(['auth', FluxFilesAuth::class], $routes[$k]['without'] ?? null, "{$k} drops auth + FluxFilesAuth");
+    }
     $blade = (string) file_get_contents(__DIR__ . '/../src/Views/components/fluxfiles.blade.php');
     assertTrue(strpos($blade, "'X-FluxFiles-Refresh-Ticket': @json(\$refreshTicket)") !== false, 'default refresh hook sends the ticket');
     assertTrue(strpos($blade, 'refreshTicketForUser($overrides)') !== false, 'ticket carries the tag overrides');
@@ -2083,8 +2065,7 @@ $aiPost = function (array $over, array $input = ['disk' => 'local'], ?FluxFilesC
         assertEqual('claude', $d['provider']);
         assertEqual(1, SmokeAiTransport::$calls, 'one provider call');
         assertTrue(!str_contains((string) json_encode($r->getData()), 'SMOKESECRET'), 'key never in the response');
-        $routes = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php');
-        assertTrue(str_contains($routes, "'ai/test', [FluxFilesController::class, 'aiTest']"), 'route registered');
+        assertEqual('aiTest', laravelCoreRoutes()['POST /api/fm/ai/test']['action'] ?? null, 'route registered');
     });
     test('ai/test: a failed test is a 200 diagnosis with the code + hint; detail only for an operator-grade token', function () use ($aiCfg, $aiAuth, $aiBind, $aiPost) {
         $aiBind($aiAuth);
