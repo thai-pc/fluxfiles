@@ -261,6 +261,7 @@
     "disk_denied": "Toegang tot deze schijf geweigerd",
     "name_exists": "Er bestaat al een bestand of map met deze naam",
     "server_error": "Serverfout. Probeer het opnieuw.",
+    "storage_inside_vendor": "De bestandsopslag staat in de vendor/-map van Composer en wordt bij de volgende update verwijderd. De beheerder moet FLUXFILES_STORAGE_PATH en FLUXFILES_LOCAL_ROOT buiten vendor/ instellen.",
     "upload_failed": "Upload mislukt. Probeer het opnieuw",
     "delete_failed": "Dit bestand kon niet worden verwijderd",
     "move_failed": "Kan deze map niet verplaatsen",

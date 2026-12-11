@@ -261,6 +261,7 @@
     "disk_denied": "このディスクへのアクセスが拒否されました",
     "name_exists": "同じ名前のファイルまたはフォルダが既に存在します",
     "server_error": "サーバーエラー。もう一度お試しください。",
+    "storage_inside_vendor": "ファイルの保存先が Composer の vendor/ フォルダー内にあり、次回の更新で削除されます。管理者は FLUXFILES_STORAGE_PATH と FLUXFILES_LOCAL_ROOT を vendor/ の外に設定してください。",
     "upload_failed": "アップロードに失敗しました。もう一度お試しください",
     "delete_failed": "このファイルを削除できませんでした",
     "move_failed": "このフォルダーを移動できませんでした",

@@ -43,9 +43,23 @@ Then open:
   the bundled standalone server from an installed dependency:
 
   ```bash
+  # Data outside vendor/: Composer replaces vendor/fluxfiles/fluxfiles on every update.
+  mkdir -p storage/fluxfiles/uploads
+  export FLUXFILES_STORAGE_PATH="$PWD/storage/fluxfiles"
+  export FLUXFILES_LOCAL_ROOT="$PWD/storage/fluxfiles/uploads"
   php vendor/bin/fluxfiles serve --host=127.0.0.1 --port=8080
   # → http://127.0.0.1:8080/public/  (finds the autoloader + docroot in either layout)
   ```
+
+  **Keep uploads and state outside `vendor/`.** By default the `local` disk
+  (`storage/uploads`) and the runtime state (`storage/`) live inside the package, so the
+  next `composer update` would delete every file, the trash, the metadata and the audit
+  log. When core runs from `vendor/`, `fluxfiles serve`, `fluxfiles doctor` and the API
+  refuse to start (`storage_inside_vendor`) until `FLUXFILES_STORAGE_PATH` and
+  `FLUXFILES_LOCAL_ROOT` point outside it. `serve` serves the file URLs
+  (`FLUXFILES_LOCAL_URL`, default `/storage/uploads`) from `FLUXFILES_LOCAL_ROOT`. Under
+  nginx/Apache, map that URL to the same folder and deny `_fluxfiles/` (or set
+  `FLUXFILES_LOCAL_PRIVATE=true` and serve nothing statically).
 
 ## Configuration
 

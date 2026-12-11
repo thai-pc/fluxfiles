@@ -31,9 +31,23 @@ if ($command === 'serve') {
     $root = dirname(__DIR__); // package root: has router.php, public/, api/, assets/, lang/
     $php = PHP_BINARY ?: 'php';
 
+    // Check the configuration the server will see (same .env search as api/index.php; the
+    // child inherits this process's real environment). A Composer install whose data would
+    // live inside vendor/ loses it on the next `composer update`: refuse before starting.
+    \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::serverDirs($root));
+    try {
+        $serveProblems = \FluxFiles\VendorStorageGuard::problems(\FluxFiles\DiskConfig::load());
+    } catch (\FluxFiles\ApiException $e) {
+        $serveProblems = []; // a broken FLUXFILES_DISKS_CONFIG: the API reports it per request
+    }
+    if ($serveProblems !== []) {
+        fwrite(STDERR, \FluxFiles\VendorStorageGuard::message($serveProblems) . "\n");
+        exit(1);
+    }
+
     fwrite(STDOUT, "FluxFiles standalone → http://{$host}:{$port}/public/\n");
     fwrite(STDOUT, "Document root: {$root}\n");
-    fwrite(STDOUT, "(Make sure {$root}/.env sets FLUXFILES_SECRET. Press Ctrl+C to stop.)\n\n");
+    fwrite(STDOUT, "(Make sure FLUXFILES_SECRET is set. Press Ctrl+C to stop.)\n\n");
 
     if (!@chdir($root)) {
         fwrite(STDERR, "Cannot chdir to package root: {$root}\n");
@@ -938,6 +952,11 @@ if ($command === 'doctor') {
         $dConfigs = \FluxFiles\DiskConfig::load(__DIR__ . '/../config/disks.php');
     } catch (\FluxFiles\ApiException $e) {
         fwrite(STDERR, ($e instanceof \FluxFiles\DiskConfigException ? $e->getDetail() : $e->getMessage()) . "\n");
+        exit(1);
+    }
+    $dVendor = \FluxFiles\VendorStorageGuard::problems($dConfigs);
+    if ($dVendor !== []) {
+        fwrite(STDERR, \FluxFiles\VendorStorageGuard::message($dVendor) . "\n");
         exit(1);
     }
     $dDisk ??= 'local';

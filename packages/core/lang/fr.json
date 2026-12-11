@@ -261,6 +261,7 @@
     "disk_denied": "Accès refusé à ce disque",
     "name_exists": "Un fichier ou dossier avec ce nom existe déjà",
     "server_error": "Erreur serveur. Veuillez réessayer.",
+    "storage_inside_vendor": "Le stockage des fichiers se trouve dans le dossier vendor/ de Composer et serait supprimé à la prochaine mise à jour. L'administrateur doit définir FLUXFILES_STORAGE_PATH et FLUXFILES_LOCAL_ROOT en dehors de vendor/.",
     "upload_failed": "Échec du téléchargement. Veuillez réessayer",
     "delete_failed": "Impossible de supprimer ce fichier",
     "move_failed": "Impossible de déplacer ce dossier",

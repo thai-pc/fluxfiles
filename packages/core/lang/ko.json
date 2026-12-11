@@ -261,6 +261,7 @@
     "disk_denied": "이 디스크에 대한 접근이 거부되었습니다",
     "name_exists": "같은 이름의 파일 또는 폴더가 이미 존재합니다",
     "server_error": "서버 오류. 다시 시도해 주세요.",
+    "storage_inside_vendor": "파일 저장소가 Composer의 vendor/ 폴더 안에 있어 다음 업데이트 때 삭제됩니다. 관리자가 FLUXFILES_STORAGE_PATH와 FLUXFILES_LOCAL_ROOT를 vendor/ 밖으로 설정해야 합니다.",
     "upload_failed": "업로드 실패. 다시 시도해 주세요",
     "delete_failed": "이 파일을 삭제할 수 없습니다",
     "move_failed": "이 폴더를 이동할 수 없습니다",

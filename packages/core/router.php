@@ -101,25 +101,67 @@ if (strncmp($uri, '/api/', 5) === 0) {
     return true;
 }
 
-// Never expose storage-resident bookkeeping (metadata sidecars, the search/folder
-// index, audit.jsonl + its archives, trash.json and the soft-deleted bytes under
-// trash/<id>/, and _fluxfiles/originals/ — the pre-watermark masters the
-// preview-only overlay model depends on staying private).
-//
-// This MUST precede the public uploads branch below: the generic `/storage/` deny
-// further down never fires for a `/storage/uploads/…` URI because that branch
-// claims it first. Mirrors docker/nginx.conf's `_fluxfiles` deny rules.
-//
-// `_fluxfiles/` is matched as a path SEGMENT at any depth, not as a fixed
-// `/storage/uploads/_fluxfiles/` prefix: a path-scoped token puts the tenant's
-// bookkeeping at `<prefix>/_fluxfiles/…`, so the un-nested spelling is the rare
-// case (an unscoped token), not the common one. Case-INSENSITIVE, because on a
-// case-insensitive filesystem (APFS/Windows/SMB) `_FLUXFILES/` resolves to the
-// very same directory — same reasoning as FileManager::isReservedKey().
-//
-// `_variants/` is deliberately NOT blocked: variant URLs are public by design.
-if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
-    foreach (explode('/', trim($uri, '/')) as $segment) {
+// Public uploads: each non-private `local` disk's folder is served at the path of its
+// `url` (default: /storage/uploads → storage/uploads; FLUXFILES_LOCAL_ROOT +
+// FLUXFILES_LOCAL_URL move both, e.g. a Composer install that keeps its data outside
+// vendor/). The config is read the way api/index.php reads it. A disk with
+// `private => true` (FLUXFILES_LOCAL_PRIVATE) is never served statically: its files go
+// through /api/fm/stream, so its URL falls through to the denies below. An absolute
+// `url` (a CDN) is not ours to serve, and a mount may not shadow the app's own trees.
+require_once __DIR__ . '/autoload.php';
+\FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::serverDirs(__DIR__));
+$uploadMounts = []; // URL path prefix (no trailing slash) => realpath of the disk root
+try {
+    $routerDisks = \FluxFiles\DiskConfig::load();
+} catch (\Throwable $e) {
+    $routerDisks = []; // a broken FLUXFILES_DISKS_CONFIG serves nothing (the API reports it)
+}
+foreach ($routerDisks as $routerDisk) {
+    if (!is_array($routerDisk) || ($routerDisk['driver'] ?? '') !== 'local' || !empty($routerDisk['private'])) {
+        continue;
+    }
+    $mountUrl = (string) ($routerDisk['url'] ?? '');
+    $mountRoot = realpath((string) ($routerDisk['root'] ?? ''));
+    if ($mountRoot === false || $mountUrl === '' || $mountUrl[0] !== '/' || str_starts_with($mountUrl, '//')) {
+        continue;
+    }
+    $mountSegs = array_values(array_filter(explode('/', $mountUrl), static fn ($p) => $p !== '' && $p !== '.'));
+    if ($mountSegs === [] || in_array('..', $mountSegs, true)
+        || in_array(strtolower($mountSegs[0]), ['api', 'public', 'assets', 'tests'], true)
+    ) {
+        continue;
+    }
+    $uploadMounts['/' . implode('/', $mountSegs)] = $mountRoot;
+}
+uksort($uploadMounts, static fn ($a, $b) => strlen($b) <=> strlen($a)); // most specific first
+
+foreach ($uploadMounts as $mountPrefix => $mountRoot) {
+    if (strncasecmp($uri, $mountPrefix . '/', strlen($mountPrefix) + 1) !== 0) {
+        continue;
+    }
+
+    // Never expose storage-resident bookkeeping (metadata sidecars, the search/folder
+    // index, audit.jsonl + its archives, trash.json and the soft-deleted bytes under
+    // trash/<id>/, and _fluxfiles/originals/ — the pre-watermark masters the
+    // preview-only overlay model depends on staying private). Mirrors
+    // docker/nginx.conf's `_fluxfiles` deny rules.
+    //
+    // `_fluxfiles/` is matched as a path SEGMENT at any depth, not as a fixed
+    // `<mount>/_fluxfiles/` prefix: a path-scoped token puts the tenant's
+    // bookkeeping at `<prefix>/_fluxfiles/…`, so the un-nested spelling is the rare
+    // case (an unscoped token), not the common one. Case-INSENSITIVE, because on a
+    // case-insensitive filesystem (APFS/Windows/SMB) `_FLUXFILES/` resolves to the
+    // very same directory — same reasoning as FileManager::isReservedKey(). Checked
+    // on the request AND on the resolved path (a symlink inside the root).
+    //
+    // `_variants/` is deliberately NOT blocked: variant URLs are public by design.
+    $file = realpath($mountRoot . substr($uri, strlen($mountPrefix)));
+    $inRoot = $file !== false && strncmp($file, $mountRoot . DIRECTORY_SEPARATOR, strlen($mountRoot) + 1) === 0;
+    $checkSegs = explode('/', trim($uri, '/'));
+    if ($inRoot) {
+        $checkSegs = array_merge($checkSegs, explode(DIRECTORY_SEPARATOR, substr($file, strlen($mountRoot) + 1)));
+    }
+    foreach ($checkSegs as $segment) {
         if (strcasecmp($segment, '_fluxfiles') === 0) {
             http_response_code(403);
             header('Content-Type: text/plain; charset=utf-8');
@@ -127,18 +169,9 @@ if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
             return true;
         }
     }
-}
 
-// Serve uploaded files from /storage/uploads/
-if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
-    $uploadsBase = realpath(__DIR__ . '/storage/uploads');
-    $file = realpath(__DIR__ . $uri);
-
-    // Path-traversal guard: the resolved file must live inside the uploads dir.
-    if ($uploadsBase !== false && $file !== false
-        && strncmp($file, $uploadsBase . DIRECTORY_SEPARATOR, strlen($uploadsBase) + 1) === 0
-        && is_file($file)
-    ) {
+    // Path-traversal guard: the resolved file must live inside the disk root.
+    if ($inRoot && is_file($file)) {
         $mimeTypes = [
             'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
             'gif' => 'image/gif', 'webp' => 'image/webp', 'svg' => 'image/svg+xml',
@@ -165,6 +198,7 @@ if (strncasecmp($uri, '/storage/uploads/', 17) === 0) {
         readfile($file);
         return true;
     }
+    break;
 }
 
 // Everything else under storage/ is server runtime state, not public content

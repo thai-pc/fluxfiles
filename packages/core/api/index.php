@@ -20,14 +20,8 @@ use FluxFiles\QuotaManager;
 use FluxFiles\StorageMetadataHandler;
 
 // Load config: real env vars first, then .env for anything still unset (EnvBootstrap)
-$envDirs = [
-    // Package root (default when installed via composer)
-    realpath(__DIR__ . '/..') ?: (__DIR__ . '/..'),
-    // Monorepo root (developer checkout): packages/core/api -> repo root
-    realpath(__DIR__ . '/../../..') ?: (__DIR__ . '/../../..'),
-];
-
-\FluxFiles\EnvBootstrap::load($envDirs);
+// (package root, then the monorepo / host project root: EnvBootstrap::serverDirs)
+\FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::serverDirs(__DIR__ . '/..'));
 
 // Trusted SFTP/import hosts allowed past the SSRF public-IP requirement. Legit
 // use: an operator whose SFTP server lives on their own private/reserved network
@@ -292,6 +286,17 @@ if ($method === 'GET' && preg_match('#^/api/fm/lang/([a-z]{2,5})$#', $uri, $m)) 
         'dir'      => $data['_meta']['direction'] ?? 'ltr',
         'messages' => $data,
     ], 'error' => null]);
+    exit;
+}
+
+// A Composer install whose data would live inside vendor/ (deleted by the next
+// `composer update`) serves no data route at all; the UI page and the language files
+// above still load, so the UI can show the translated error. See VendorStorageGuard.
+try {
+    \FluxFiles\VendorStorageGuard::assertSafe(\FluxFiles\DiskConfig::load());
+} catch (ApiException $e) {
+    http_response_code($e->getHttpCode());
+    echo json_encode(['data' => null, 'error' => $e->getMessage(), 'error_code' => $e->getErrorCode()]);
     exit;
 }
 

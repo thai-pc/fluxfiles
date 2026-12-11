@@ -70,6 +70,22 @@ final class EnvBootstrap
     }
 
     /**
+     * Directories the web entry points (api/index.php, router.php) search for `.env`,
+     * first match wins: the package root, then two levels above it (the monorepo root in
+     * a checkout). `fluxfiles serve` checks its configuration with the same list, so it
+     * sees what the server will.
+     *
+     * @return array<int,string>
+     */
+    public static function serverDirs(string $coreRoot): array
+    {
+        return [
+            realpath($coreRoot) ?: $coreRoot,
+            realpath($coreRoot . '/../..') ?: ($coreRoot . '/../..'),
+        ];
+    }
+
+    /**
      * Directories the CLI searches for `.env`, first match wins (see load()).
      *
      *  1. the current directory, when it holds composer.json or .env: cron and

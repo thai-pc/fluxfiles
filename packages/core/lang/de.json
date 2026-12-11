@@ -261,6 +261,7 @@
     "disk_denied": "Zugriff auf dieses Laufwerk verweigert",
     "name_exists": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
     "server_error": "Serverfehler. Bitte versuchen Sie es erneut.",
+    "storage_inside_vendor": "Der Dateispeicher liegt im vendor/-Ordner von Composer und würde beim nächsten Update gelöscht. Der Administrator muss FLUXFILES_STORAGE_PATH und FLUXFILES_LOCAL_ROOT außerhalb von vendor/ setzen.",
     "upload_failed": "Upload fehlgeschlagen. Bitte erneut versuchen",
     "delete_failed": "Diese Datei konnte nicht gelöscht werden",
     "move_failed": "Dieser Ordner konnte nicht verschoben werden",

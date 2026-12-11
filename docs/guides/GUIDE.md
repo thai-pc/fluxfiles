@@ -208,7 +208,7 @@ depends on how you installed:
 | Install | Where to put the settings |
 |---|---|
 | **Monorepo clone** | `cp packages/core/.env.example packages/core/.env` (the API also reads a `.env` at the repo root) |
-| **`composer require`** | Prefer real env vars (php-fpm `env[...]`, systemd, your host's panel). A `.env` file works only inside the package: `cp vendor/fluxfiles/fluxfiles/.env.example vendor/fluxfiles/fluxfiles/.env` — `vendor/` is not your project root, so a `.env` in your project root is **not** read, and Composer may remove the file when it updates or reinstalls the package. `vendor/bin/fluxfiles serve` prints the path it expects. Disks beyond the env-configured built-ins go in your own file outside `vendor/`, named by `FLUXFILES_DISKS_CONFIG` — see [Adding a Custom Disk](#adding-a-custom-disk). |
+| **`composer require`** | Prefer real env vars (php-fpm `env[...]`, systemd, your host's panel). A `.env` file works only inside the package: `cp vendor/fluxfiles/fluxfiles/.env.example vendor/fluxfiles/fluxfiles/.env` — `vendor/` is not your project root, so a `.env` in your project root is **not** read, and Composer may remove the file when it updates or reinstalls the package. Set `FLUXFILES_STORAGE_PATH` and `FLUXFILES_LOCAL_ROOT` to absolute directories **outside** `vendor/` (e.g. `<project>/storage/fluxfiles` and `<project>/storage/fluxfiles/uploads`): their defaults are inside the package, which `composer update` replaces, so `fluxfiles serve`, `fluxfiles doctor` and the API refuse to run until you do (`storage_inside_vendor`). `fluxfiles serve` still serves file URLs (`FLUXFILES_LOCAL_URL`, default `/storage/uploads`) from that root. Disks beyond the env-configured built-ins go in your own file outside `vendor/`, named by `FLUXFILES_DISKS_CONFIG` — see [Adding a Custom Disk](#adding-a-custom-disk). |
 | **Docker** | Pass `-e` variables (see [Run with Docker](#run-with-docker-fastest)) |
 
 ### 3. Run
@@ -216,6 +216,11 @@ depends on how you installed:
 ```bash
 # composer require fluxfiles/fluxfiles — the secret can come from the shell, no .env in vendor/ needed
 export FLUXFILES_SECRET=$(openssl rand -hex 32)   # the backend that mints tokens needs the same value
+# Keep the data OUTSIDE vendor/: Composer replaces the package folder on every update
+# (serve refuses to start while the uploads or the state dir resolve inside vendor/).
+mkdir -p storage/fluxfiles/uploads
+export FLUXFILES_STORAGE_PATH="$PWD/storage/fluxfiles"
+export FLUXFILES_LOCAL_ROOT="$PWD/storage/fluxfiles/uploads"
 export FLUXFILES_DEV_TOKEN_URL=1                  # local only: lets the page open from ?token=
 php vendor/bin/fluxfiles serve --port=8080 &
 # in the same shell: mint a token to open the UI with (?token= is for local testing only)
