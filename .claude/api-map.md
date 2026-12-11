@@ -13,7 +13,7 @@ falls back to a plain upload there), `/api/fm/metadata/export` + `/api/fm/metada
 an explicit "intentionally unproxied" allowlist. The public share/intake recipient
 routes and `/stream`/`/img` are proxied too (registered outside the auth group).
 
-**Route manifest.** `packages/core/api/Http/RouteManifest.php` is the table of every route (method, path, auth, dedicated bucket, audit action, paid module, and which host serves it or why not). CI compares it with `index.php`, `AuditPolicy` and both adapters, so a new route needs a row there too (design: `docs/design/ROUTE-MANIFEST-DESIGN.md`).
+**Route manifest.** `packages/core/api/Http/RouteManifest.php` is the table of every route (method, path, auth, dedicated bucket, audit action, paid module, and which host serves it or why not). CI compares it with `index.php`, `AuditPolicy` and both adapters, so a new route needs a row there too (design: `docs/design/ROUTE-MANIFEST-DESIGN.md`). Core handlers are moving out of `index.php` into `packages/core/api/Http/Handlers/` (registered in `Registry::HANDLERS` by op); put a new route in the handler class of its area when that area has moved.
 
 **Token types.** Every narrow token handed to an untrusted party is signed with the same
 `FLUXFILES_SECRET` but carries a type marker: `t=stream` (`StreamToken`), `t=img`

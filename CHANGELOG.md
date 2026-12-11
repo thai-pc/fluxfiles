@@ -8,6 +8,9 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Internal
+- **Route manifest, stage 3 (core, part 1):** the standalone router serves the file and trash routes (15) from handler classes in `api/Http/Handlers/`, looked up by the route's manifest op; the other routes still use `index.php`'s branches until their area moves. JSON body parsing has one implementation (`Http\Handlers\Input`). The WordPress plugin does not ship these handlers. No behaviour change.
+
 ## [1.0.80] — 2026-12-11
 
 > Released: `laravel-v1.1.9`.

@@ -1,6 +1,6 @@
 # Route manifest: one table for the API surface of core, Laravel and WordPress
 
-> Status: **stages 1–2 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; `AuditPolicy` and core's rate buckets read it. Stage 3 not started. Part of the 2.0 plan.
+> Status: **stages 1–2 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; `AuditPolicy` and core's rate buckets read it. Stage 3 in progress: core routes move to `api/Http/Handlers/` area by area (files + trash first). Part of the 2.0 plan.
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem
@@ -104,6 +104,7 @@ These replace the path-only parity tests in both adapters. Any difference found 
 ### Stage 3: routing from the table
 
 - **Core:** `routeRequest()` becomes a lookup from `op` to a handler. Handlers move into small classes per area (files, trash, metadata, audit, modules) that keep the current code. The 90 `$uri ===` branches go away.
+  *As built (core):* `Http\Handlers\Registry::HANDLERS` maps an op to a public static handler taking a `RouteContext` (the services index.php builds); `routeRequest()` asks the Registry first and keeps its branches only for areas not moved yet. Input parsing is `Http\Handlers\Input` (index.php's `jsonBody()` delegates to it). CI holds every Registry op to a core bearer route and forbids a leftover branch for a moved route; the paid-module gate check reads the handler's own body. The WordPress build drops `api/Http/Handlers/` (the handlers read superglobals) and `check-wp-dist.php` refuses it.
 - **Laravel:** `routes/fluxfiles.php` loops over the manifest rows served by Laravel and maps `op` to a controller method. A missing method fails the smoke test.
 - **WordPress:** WordPress.org reviewers asked for a literal `register_rest_route()` with a literal `permission_callback` on every route (review round 2), so the plugin must not loop at runtime. Instead:
   - `scripts/gen-wp-routes.php` **generates** `includes/FluxFilesRoutes.generated.php`, with one literal call per row;
