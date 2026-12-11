@@ -31,15 +31,15 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     private bool $s3Breadcrumb;
 
     /**
-     * @param SqlExecutor|Connection $db how SQL runs on this host (a Connection is wrapped
-     *        in a PdoExecutor: core's own tables)
+     * @param SqlExecutor|Connection $db how SQL runs on this host (a Connection runs through
+     *        its executor(): core's own tables)
      * @param ?bool $s3Breadcrumb stamp S3 objects with a uuid for S3MetadataRepairer; null
      *        reads FLUXFILES_DB_S3_BREADCRUMB (default on). The adapters pass false: they
      *        ship no repairer (docs/design/ONE-SQL-HANDLER-DESIGN.md).
      */
     public function __construct(SqlExecutor|Connection $db, DiskManager $diskManager, ?bool $s3Breadcrumb = null)
     {
-        $this->x = $db instanceof Connection ? new PdoExecutor($db) : $db;
+        $this->x = $db instanceof Connection ? $db->executor() : $db;
         $this->diskManager = $diskManager;
         $this->s3Breadcrumb = $s3Breadcrumb ?? (($_ENV['FLUXFILES_DB_S3_BREADCRUMB'] ?? 'true') !== 'false');
     }
