@@ -11,7 +11,8 @@ namespace FluxFiles;
  */
 class AuditLogStorage
 {
-    private const MAX_LIST = 500;
+    /** Most entries one list() returns. Public for ModuleHost::AUDIT_MAX_LIST. */
+    public const MAX_LIST = 500;
     private const MAX_EXPORT = 200000; // Hard ceiling to bound memory on export
 
     private MetadataRepositoryInterface $storage;

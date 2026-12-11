@@ -57,11 +57,13 @@ The [integration contract](../reference/INTEGRATION-CONTRACT.md) already says "a
 | Identity | `claims(): Claims`. `Claims` itself stays the module-facing view of the token; item 7, the claim registry, narrows it later. |
 | Paths | `validateUserPath`, `assertCanUse`, `assertCanModify`, `assertCanReadTree`, `scopedKey`, `relativeKey`, `isVisibleKey`, `isReserved` (→ `ReservedPaths`), `isHeld` |
 | Storage | `filesystem(disk)` (→ `filesystemFor`), `diskConfig(disk)`, `presignGetUrl(...)`, `visibleFiles(...)` |
-| Writes | `writeFile`, `writeStream`, `attachDerivedFile`, `attachCopiedFile`, `removeKeys`, `withIndexBatch` |
+| Writes | `upload` (an Intake drop on a `forPublic()` host), `writeFile`, `writeStream` (call `assertCanModify` first: they do not check `owner_only`), `attachDerivedFile`, `attachCopiedFile`, `removeKeys`, `withIndexBatch` |
 | Metadata | `metadata(): MetadataRepositoryInterface` (holds, audit purge, owner lookups) |
 | Policy | `retentionRules()`. This replaces the reflection read of `FileManager::$claims`. |
-| Services | `audit(action, context)`, `license(): LicenseCheckInterface`, `mailer()`, `streamSecret()` |
-| Public side | `forPublic(Claims $owner): ModuleHost`: a host for a recipient request (Intake upload) whose file manager is wired by `FileManagerFactory::wireForPublic()`, with quota, virus/DLP scanners and stream secret wired exactly like core's. This replaces a module building its own `FileManager` and calling `set*` hooks. |
+| Services | `audit(string $action, string $disk, string $key, string $detail = '')`: best-effort, never throws, recorded as the host's `claims()`; `license(): LicenseCheckInterface`; `mailer()`; `streamSecret()` (`FLUXFILES_SECRET`) |
+| Public side | `forPublic(Claims $owner): ModuleHost`: a host for a recipient request (Intake upload) whose file manager is wired by `FileManagerFactory::wireForPublic()`, with quota, virus/DLP scanners, version hooks and stream secret wired exactly like core's. Its `audit()` records `$owner` as the actor. This replaces a module building its own `FileManager` and calling `set*` hooks. |
+
+`ModuleHost::for()` throws a `LogicException` when given a `FileManager` that `FileManagerFactory` did not wire, or `Claims` other than the ones that `FileManager` enforces, so a host cannot hand a module an unscanned writer by mistake.
 
 The copied values become public constants on `ModuleHost`, and the copies are deleted from the modules:
 - `INTERNAL_WRITE`;
