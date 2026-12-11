@@ -4,13 +4,13 @@ All routes below are implemented in `packages/core/api/index.php` (verified agai
 core-v1.7.0). Confirm a route before relying on it:
 `rg "uri ===" packages/core/api/index.php`.
 
-**Proxy parity.** The Laravel (`packages/laravel/routes/fluxfiles.php` +
-`FluxFilesServiceProvider`) and WordPress (`FluxFilesApi::registerRoutes()`) adapters
+**Proxy parity.** The Laravel (`FluxFiles\Laravel\Http\RouteTable`, which registers
+the rows `FluxFiles\Http\RouteManifest` gives Laravel) and WordPress (`FluxFilesApi::registerRoutes()`) adapters
 proxy **every route on this page except**: `/api/fm/tus*` (resumable upload — the UI
 falls back to a plain upload there), `/api/fm/metadata/export` + `/api/fm/metadata/import`
 (DB-backend tooling that talks to core's own `Db\Connection`), and the SSO bridge
-(`/api/fm/sso/*`, a standalone-UI login screen). Both proxy smoke suites keep those in
-an explicit "intentionally unproxied" allowlist. The public share/intake recipient
+(`/api/fm/sso/*`, a standalone-UI login screen). The manifest records each exception
+with its reason, and both proxy smoke suites compare their routes against it. The public share/intake recipient
 routes and `/stream`/`/img` are proxied too (registered outside the auth group).
 
 **Route manifest.** `packages/core/api/Http/RouteManifest.php` is the table of every route (method, path, auth, dedicated bucket, audit action, paid module, and which host serves it or why not). CI compares it with `index.php`, `AuditPolicy` and both adapters, so a new route needs a row there too (design: `docs/design/ROUTE-MANIFEST-DESIGN.md`). Core handlers are moving out of `index.php` into `packages/core/api/Http/Handlers/` (registered in `Registry::HANDLERS` by op); put a new route in the handler class of its area when that area has moved.
