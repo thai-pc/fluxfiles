@@ -487,10 +487,10 @@ test('the 4 legal-hold routes exist and only place/release/list are module-gated
     assertTrue(strpos($apiSrc, 'function handleHold(') !== false, 'handleHold() exists');
     assertTrue(strpos($apiSrc, 'function handleHoldRelease(') !== false, 'handleHoldRelease() exists');
     assertTrue(strpos($apiSrc, 'function handleHoldList(') !== false, 'handleHoldList() exists');
-    assertTrue(strpos($apiSrc, "/hold/status'") !== false, 'GET hold/status route registered');
-    assertTrue(strpos($apiSrc, "/hold'") !== false, 'POST hold route registered');
-    assertTrue(strpos($apiSrc, "/hold/release'") !== false, 'POST hold/release route registered');
-    assertTrue(strpos($apiSrc, "/hold/list'") !== false, 'GET hold/list route registered');
+    assertTrue(strpos(wpRouteSource(), "/hold/status'") !== false, 'GET hold/status route registered');
+    assertTrue(strpos(wpRouteSource(), "/hold'") !== false, 'POST hold route registered');
+    assertTrue(strpos(wpRouteSource(), "/hold/release'") !== false, 'POST hold/release route registered');
+    assertTrue(strpos(wpRouteSource(), "/hold/list'") !== false, 'GET hold/list route registered');
 });
 
 test('compliance/scorecard route exists, maps to handleComplianceScorecard(), and is gated by audit perm only (free/core, no module/license gate)', function () {
@@ -506,7 +506,7 @@ test('compliance/scorecard route exists, maps to handleComplianceScorecard(), an
     assertTrue(strpos($body, "hasPerm('audit')") !== false, 'handleComplianceScorecard() gates on the audit perm');
     assertTrue(strpos($body, 'ComplianceScorecard::build(') !== false, 'handleComplianceScorecard() calls the shared ComplianceScorecard::build()');
     assertTrue(strpos($body, 'ModuleRegistry::require(') === false, 'handleComplianceScorecard() must NOT have a module/license gate — it is free/core');
-    assertTrue(strpos($apiSrc, "/compliance/scorecard'") !== false, 'GET compliance/scorecard route registered');
+    assertTrue(strpos(wpRouteSource(), "/compliance/scorecard'") !== false, 'GET compliance/scorecard route registered');
 });
 
 test('gated media stream/img is wired (setStreamSecret + local disk private key)', function () {
@@ -1043,7 +1043,7 @@ test('the seven PUBLIC share/intake routes are deliberately unauthenticated', fu
     // A recipient has no WordPress account and no JWT — the share token in the query
     // string is the whole gate. If someone "tightens" these to checkAuth, every share
     // link 401s for exactly the people it is for, so the intent is asserted here.
-    $api = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    $api = wpRouteSource();
     foreach (['/share/info', '/share/unlock', '/share/file', '/share/page', '/intake/info', '/intake/upload', '/intake/page'] as $r) {
         assertTrue(strpos($api, "\$p . '{$r}'") !== false, "public route registered: {$r}");
     }
@@ -1168,7 +1168,7 @@ test('debugLog is silent without WP_DEBUG and writes with it', function () {
 });
 
 test('REST share/page + intake/page are registered as public routes', function () {
-    $api = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    $api = wpRouteSource();
     foreach (['/share/page', '/intake/page'] as $r) {
         $pos = strpos($api, "\$p . '{$r}'");
         assertTrue($pos !== false, "route registered: {$r}");
@@ -1334,6 +1334,7 @@ require_once __DIR__ . '/../includes/FluxFilesHttpTransport.php';
 require_once __DIR__ . '/../includes/FluxFilesUrlFetcher.php';
 require_once __DIR__ . '/../includes/FluxFilesMediaEndpoint.php';
 require_once __DIR__ . '/../includes/FluxFilesApi.php';
+require_once __DIR__ . '/../includes/FluxFilesRoutes.generated.php';
 
 $GLOBALS['WP_OPTIONS']['fluxfiles_default_perms'] = ['read', 'write', 'delete'];
 $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . FluxFilesPlugin::generateToken(1);
@@ -1770,6 +1771,92 @@ test('WP-CLI: migrate_json_to_db is wired as `wp fluxfiles migrate-json-to-db`',
     assertTrue(strpos($cliSrc, 'JsonToDbMigrator(') !== false, 'command builds a JsonToDbMigrator');
 });
 
+// A recording register_rest_route() (the same stub the Site Health section defines later).
+if (!function_exists('register_rest_route')) { function register_rest_route($ns, $route, $args = []) { $GLOBALS['WP_REST_ROUTES'][] = [$ns, $route, $args]; return true; } }
+
+/** The source that registers the REST routes: FluxFilesApi (the plugin's own) + the generated core routes. */
+function wpRouteSource(): string
+{
+    return (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php') . "\n"
+        . (string) file_get_contents(__DIR__ . '/../includes/FluxFilesRoutes.generated.php');
+}
+
+test('the generated core route file is fresh (scripts/gen-wp-routes.php --check)', function () {
+    // Stage 3 of docs/design/ROUTE-MANIFEST-DESIGN.md: the core routes are generated from the
+    // manifest as literal register_rest_route() calls. Skipped against an older core (the
+    // adapter-core floor guard), which has no manifest; the generator always reads the sibling core.
+    if (!class_exists(\FluxFiles\Http\RouteManifest::class)) {
+        return;
+    }
+    $php = escapeshellarg(PHP_BINARY);
+    $script = escapeshellarg(__DIR__ . '/../../../scripts/gen-wp-routes.php');
+    exec("{$php} {$script} --check 2>&1", $out, $code);
+    assertEqual(0, $code, implode("\n", $out));
+});
+
+test('FluxFilesApi registers only the plugin\x27s own routes by hand; every core route comes from the generated file', function () {
+    $api = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    preg_match_all("#register_rest_route\\(\\s*\\\$ns,\\s*(?:\\\$p\\s*\\.\\s*)?'([^']+)'#", $api, $m);
+    sort($m[1]);
+    assertEqual(['/assets/(?P<file>fm\\.(?:min\\.)?(?:js|css)|codemirror-theme-material-darker\\.css|THIRD-PARTY-NOTICES\\.txt|vendor/[A-Za-z0-9._/-]+\\.(?:js|css))', '/attach', '/public/index.html', '/token'], $m[1], 'hand-written routes');
+    $start = strpos($api, 'public static function registerRoutes(): void');
+    $body = substr($api, $start, strpos($api, "\n    }\n", $start) - $start);
+    assertTrue(str_contains($body, 'FluxFilesRoutes::register($ns, $p, $api);'), 'registerRoutes() registers the generated core routes');
+    assertTrue(strpos($body, 'FluxFilesRoutes::register(') < strpos($body, "do_action('fluxfiles_rest_routes'"), 'before the extension hook');
+    $main = (string) file_get_contents(__DIR__ . '/../fluxfiles.php');
+    assertTrue(str_contains($main, "require_once FLUXFILES_PLUGIN_DIR . 'includes/FluxFilesRoutes.generated.php';"), 'the plugin loads the generated file');
+});
+
+test('the generated routes keep their posture: bearer → checkAuth, Share/Intake public routes only while installed', function () {
+    if (!class_exists(\FluxFiles\Http\RouteManifest::class)) {
+        return;
+    }
+    $record = static function (bool $modules): array {
+        $GLOBALS['WP_REST_ROUTES'] = [];
+        \FluxFiles\ModuleRegistry::reset();
+        foreach (['share', 'intake'] as $id) {
+            // installed() only asks whether the module's class exists.
+            \FluxFiles\ModuleRegistry::register($id, $modules ? \FluxFiles\Http\RouteManifest::class : 'FluxFiles\\NotInstalled\\Module');
+        }
+        FluxFilesRoutes::register('fluxfiles/v1', '/api/fm', (new ReflectionClass(FluxFilesApi::class))->newInstanceWithoutConstructor());
+        \FluxFiles\ModuleRegistry::reset();
+        $out = [];
+        foreach ($GLOBALS['WP_REST_ROUTES'] as [$ns, $route, $args]) {
+            assertEqual('fluxfiles/v1', $ns, 'namespace');
+            $path = (string) preg_replace('#/\(\?P<([a-z_]+)>[^)]*\)#', '/{$1}', $route);
+            foreach (isset($args['methods']) ? [$args] : $args as $e) {
+                $out[$e['methods'] . ' ' . $path] = $e;
+            }
+        }
+        return $out;
+    };
+    $all = $record(true);
+    $bare = $record(false);
+    $expected = [];
+    foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
+        if (!$route->servedBy('wordpress')) {
+            continue;
+        }
+        $k = $route->method . ' ' . $route->path;
+        $expected[] = $k;
+        assertTrue(isset($all[$k]), "{$k} registered");
+        $e = $all[$k];
+        assertTrue(is_callable([FluxFilesApi::class, $e['callback'][1]]) || method_exists(FluxFilesApi::class, $e['callback'][1]), "{$k}: FluxFilesApi::{$e['callback'][1]}() exists");
+        if ($route->auth === 'bearer') {
+            assertEqual([FluxFilesApi::class, 'checkAuth'], $e['permission_callback'], "{$k}: checkAuth");
+            assertTrue(isset($bare[$k]), "{$k}: registered whatever is installed");
+        } else {
+            assertEqual('__return_true', $e['permission_callback'], "{$k}: public ({$route->auth})");
+            $gated = $route->auth === 'public' && $route->module !== null;
+            assertEqual(!$gated, isset($bare[$k]), "{$k}: " . ($gated ? 'only while the module is installed' : 'always'));
+        }
+    }
+    sort($expected);
+    $got = array_keys($all);
+    sort($got);
+    assertEqual($expected, $got, 'the generated file registers exactly the manifest\x27s WordPress rows');
+});
+
 // ── Route parity vs core (Phase 0 item 5) ────────────────────────────────────
 // Mirrors packages/laravel/tests/test-laravel-smoke.php's "proxy route surface
 // covers every core /api/fm route" test. WordPress registers routes via
@@ -1779,7 +1866,7 @@ test('WP-CLI: migrate_json_to_db is wired as `wp fluxfiles migrate-json-to-db`',
 // identical.
 test('proxy route surface covers every core /api/fm route', function () {
     $coreSrc = (string) file_get_contents(__DIR__ . '/../../core/api/index.php');
-    $apiSrc  = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    $apiSrc  = wpRouteSource();
 
     preg_match_all("#\\\$uri === '/api/fm/([a-z0-9/_-]+)'#", $coreSrc, $cm);
     $coreRoutes = array_unique($cm[1]);
@@ -1852,7 +1939,7 @@ test('WordPress serves exactly the core routes the route manifest says it does (
     if (!class_exists(\FluxFiles\Http\RouteManifest::class)) {
         return;
     }
-    $apiSrc = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    $apiSrc = wpRouteSource();
     // Each register_rest_route($ns, $p . '/path', [...]): every 'methods' inside its own
     // bracketed arguments, whether one handler or a list of them (GET + PUT + DELETE /metadata).
     preg_match_all("#register_rest_route\\(\\s*\\\$ns,\\s*\\\$p\\s*\\.\\s*'([^']+)',#", $apiSrc, $calls, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
@@ -1928,7 +2015,7 @@ test('WordPress applies the dedicated rate bucket from the route manifest in exa
         $calls[$name] = array_values(array_unique($h[1]));
     }
     $handlers = (function (): array {
-        $api = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+        $api = wpRouteSource();
         preg_match_all('#register_rest_route\(\s*\$ns,\s*\$p\s*\.\s*\x27([^\x27]+)\x27,\s*\[\s*\x27methods\x27\s*=>\s*\x27([A-Z]+)\x27,\s*\x27permission_callback\x27\s*=>\s*[^\n]+\n\s*\x27callback\x27\s*=>\s*\[\$api,\s*\x27([A-Za-z0-9_]+)\x27\]#', $api, $m, PREG_SET_ORDER);
         $out = [];
         foreach ($m as $x) {
@@ -1967,7 +2054,8 @@ test('WordPress applies the dedicated rate bucket from the route manifest in exa
 
 test('every proxied route maps to an existing FluxFilesApi method', function () {
     $apiSrc = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
-    preg_match_all("#'callback'\\s*=>\\s*\\[\\\$api,\\s*'([a-zA-Z0-9_]+)'\\]#", $apiSrc, $m);
+    preg_match_all("#'callback'\\s*=>\\s*\\[\\\$api,\\s*'([a-zA-Z0-9_]+)'\\]#", wpRouteSource(), $m);
+    assertTrue(count(array_unique($m[1])) > 60, 'found the route callbacks');
     $missing = [];
     foreach (array_unique($m[1]) as $method) {
         if (!preg_match('#function\s+' . preg_quote($method, '#') . '\s*\(#', $apiSrc)) {
@@ -3853,7 +3941,7 @@ $ffAjax = function (callable $fn): AjaxDone { try { $fn(); } catch (AjaxDone $d)
 
 test('/ai/test is proxied and answers for a write token whose ai_auto_tag is off (gate parity with /ai-tag)', function () use ($ffAsUser, $ffAiWith, $ffAiOk) {
     $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
-    assertTrue(strpos($src, "'/ai/test'") !== false, 'route registered');
+    assertTrue(strpos(wpRouteSource(), "'/ai/test'") !== false, 'route registered');
     $GLOBALS['WP_REMOTE'] = $ffAiOk;
     $n = 9410;
     $call = function (array $claims, array $body = ['disk' => 'local']) use ($ffAsUser, &$n) { return $ffAsUser(++$n, $claims, fn () => (new FluxFilesApi())->handleAiTest(new WP_REST_Request($body))); };
@@ -5245,13 +5333,15 @@ test('the plugin hands core the WordPress temp dir, and boot checks run before v
 });
 
 test('public share/intake routes are registered only when their module is installed, each with the literal __return_true', function () {
-    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
-    $share = strpos($src, "ModuleRegistry::installed('share')");
-    $intake = strpos($src, "ModuleRegistry::installed('intake')");
-    $media = strpos($src, "'/stream'");
-    assertTrue($share !== false && $intake !== false && $share < $intake && $intake < $media, 'both gates exist, before the media routes');
-    $shareBlock = substr($src, $share, $intake - $share);
-    $intakeBlock = substr($src, $intake, $media - $intake);
+    $src = wpRouteSource();
+    $gate = static function (string $id) use ($src): string {
+        $at = strpos($src, "ModuleRegistry::installed('{$id}')");
+        assertTrue($at !== false, "{$id} gate exists");
+        return substr($src, $at, strpos($src, "\n        }\n", $at) - $at);
+    };
+    $shareBlock = $gate('share');
+    $intakeBlock = $gate('intake');
+    assertTrue(strpos($shareBlock . $intakeBlock, "'/stream'") === false && strpos($shareBlock . $intakeBlock, "'/img'") === false, 'the media routes are outside both gates');
     assertEqual(4, substr_count($shareBlock, "'permission_callback' => '__return_true'"), 'share: 4 public routes inside its gate');
     assertEqual(3, substr_count($intakeBlock, "'permission_callback' => '__return_true'"), 'intake: 3 public routes inside its gate');
     assertTrue(strpos($shareBlock, '/intake/') === false && strpos($intakeBlock, '/share/') === false, 'each gate holds only its own routes');

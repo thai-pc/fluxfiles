@@ -1,6 +1,6 @@
 # Route manifest: one table for the API surface of core, Laravel and WordPress
 
-> Status: **stages 1–2 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; `AuditPolicy` and core's rate buckets read it. Stage 3: core done (every bearer route is served by `api/Http/Handlers/`), Laravel done (routes registered from the manifest); WordPress next. Part of the 2.0 plan.
+> Status: **stages 1–2 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; `AuditPolicy` and core's rate buckets read it. Stage 3 done: core serves every bearer route from `api/Http/Handlers/`, Laravel registers its routes from the manifest, and WordPress registers a file generated from it. Part of the 2.0 plan.
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem
@@ -111,6 +111,7 @@ These replace the path-only parity tests in both adapters. Any difference found 
   - `scripts/gen-wp-routes.php` **generates** `includes/FluxFilesRoutes.generated.php`, with one literal call per row;
   - a CI job fails when the generated file is stale (the same pattern as `ui-min-fresh`);
   - the generated file is what ships, and Plugin Check sees literals as today.
+  *As built (WordPress):* `scripts/gen-wp-routes.php` writes `FluxFilesRoutes::register($ns, $p, $api)` with one literal call per path the manifest gives WordPress (multi-method paths keep one call with a list of endpoints). Bearer rows get `[FluxFilesApi::class, 'checkAuth']`, public and media rows `'__return_true'` with the reason beside it, and the Share/Intake recipient rows stay inside `if (ModuleRegistry::installed(...))`. The script's `HANDLERS` maps op to `FluxFilesApi` method and refuses a served op without one (and a listed op the manifest does not give WordPress). `FluxFilesApi::registerRoutes()` keeps only the plugin's own routes (`token`, `attach`, the UI page, its assets) and calls the generated class before the `fluxfiles_rest_routes` hook. The staleness check is a WordPress smoke test that runs `gen-wp-routes.php --check`, so it runs in CI and locally without a separate job. The smoke also registers the generated routes with and without Share/Intake installed and checks each row's method, handler and permission callback. Plugin Check 0/0 (also with experimental checks) on the built zip; the live REST route table of a real WordPress is identical to master (86 endpoints, callbacks and permission callbacks).
 - **JS clients:** `@fluxfiles/mcp` and the SDK may read a JSON export of the table (`RouteManifest::toJson()`) for typed paths. This is optional and additive.
 
 ### Later (decided after stage 3)

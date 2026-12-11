@@ -5,7 +5,9 @@ core-v1.7.0). Confirm a route before relying on it:
 `rg "uri ===" packages/core/api/index.php`.
 
 **Proxy parity.** The Laravel (`FluxFiles\Laravel\Http\RouteTable`, which registers
-the rows `FluxFiles\Http\RouteManifest` gives Laravel) and WordPress (`FluxFilesApi::registerRoutes()`) adapters
+the rows `FluxFiles\Http\RouteManifest` gives Laravel) and WordPress
+(`includes/FluxFilesRoutes.generated.php`, generated from the same manifest by
+`scripts/gen-wp-routes.php`) adapters
 proxy **every route on this page except**: `/api/fm/tus*` (resumable upload — the UI
 falls back to a plain upload there), `/api/fm/metadata/export` + `/api/fm/metadata/import`
 (DB-backend tooling that talks to core's own `Db\Connection`), and the SSO bridge
