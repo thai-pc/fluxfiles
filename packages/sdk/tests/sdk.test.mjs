@@ -82,6 +82,23 @@ describe('FluxFiles SDK postMessage protocol', () => {
     expect(cfg.payload.disk).toBe('s3');
   });
 
+  it('FM_CONFIG (it carries the token) is posted to the iframe origin, never "*"', () => {
+    FluxFiles.open({ endpoint: ORIGIN, token: 'JWT123' });
+    const iframe = document.getElementById('fluxfiles-iframe');
+    const targets = [];
+    iframe.contentWindow.postMessage = (msg, target) => targets.push([msg.type, target]);
+    fromIframe('FM_READY');
+    expect(targets.find(([t]) => t === 'FM_CONFIG')).toEqual(['FM_CONFIG', ORIGIN]);
+    expect(targets.some(([, target]) => target === '*')).toBe(false);
+  });
+
+  it('disks defaults to the chosen disk (as React/Vue), not ["local"]', () => {
+    FluxFiles.open({ endpoint: ORIGIN, token: 't', disk: 's3' });
+    const sent = captureOutgoing();
+    fromIframe('FM_READY');
+    expect(sent.find((m) => m.type === 'FM_CONFIG').payload.disks).toEqual(['s3']);
+  });
+
   it('FM_CONFIG carries maxUploadMb (MB) and maxFiles', () => {
     FluxFiles.open({ endpoint: ORIGIN, token: 't', maxUploadMb: 25, maxFiles: 3 });
     const sent = captureOutgoing();

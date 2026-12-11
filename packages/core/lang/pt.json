@@ -253,6 +253,7 @@
     "type_not_allowed": "{name} não é um tipo de arquivo permitido aqui",
     "type_not_allowed_many": "Arquivos ignorados por tipo não permitido aqui: {names}",
     "generic": "Algo deu errado. Por favor, tente novamente.",
+    "bad_response": "O servidor retornou uma resposta inesperada (HTTP {status}). Tente novamente.",
     "system_path": "Este arquivo não pode ser modificado",
     "git_internal_path": "Não é possível gravar em um caminho interno do git",
     "owner_only": "Você só pode modificar arquivos que enviou",

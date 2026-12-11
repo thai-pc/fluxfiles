@@ -253,6 +253,7 @@
     "type_not_allowed": "{name} non è un tipo di file consentito qui",
     "type_not_allowed_many": "File saltati perché di tipo non consentito qui: {names}",
     "generic": "Qualcosa è andato storto. Riprova.",
+    "bad_response": "Il server ha restituito una risposta inattesa (HTTP {status}). Riprova.",
     "system_path": "Questo file non può essere modificato",
     "git_internal_path": "Impossibile scrivere in un percorso interno di git",
     "owner_only": "Puoi modificare solo i file che hai caricato",

@@ -253,6 +253,7 @@
     "type_not_allowed": "{name} はここでは許可されていないファイル形式です",
     "type_not_allowed_many": "ここでは許可されていない形式のファイルをスキップしました: {names}",
     "generic": "問題が発生しました。もう一度お試しください。",
+    "bad_response": "サーバーから予期しない応答が返されました（HTTP {status}）。もう一度お試しください。",
     "system_path": "このファイルは操作できません",
     "git_internal_path": "git の内部パスには書き込めません",
     "owner_only": "自分がアップロードしたファイルのみ変更できます",

@@ -253,6 +253,7 @@
     "type_not_allowed": "{name} is not an allowed file type here",
     "type_not_allowed_many": "Skipped files that are not an allowed type here: {names}",
     "generic": "Something went wrong. Please try again.",
+    "bad_response": "The server returned an unexpected response (HTTP {status}). Please try again.",
     "system_path": "This file cannot be modified",
     "git_internal_path": "Cannot write to an internal git path",
     "owner_only": "You can only modify files you uploaded",

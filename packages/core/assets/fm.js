@@ -35,6 +35,11 @@ const FM_VENDOR_VER = { codemirror: 'c85a77bda6' }; // vendor-ver
 // Locale `undefined` = the browser default, exactly what localeCompare used.
 const FM_COLLATOR = new Intl.Collator(undefined, { numeric: true });
 
+// Decoded JWT payload, memoised per token string. Read by tokenAllows() and every
+// *Gate getter during renders (26 call sites); kept outside the Alpine component so
+// filling it never writes reactive state while a template is evaluating.
+const _tokenPayloadCache = { token: null, payload: {} };
+
 function fluxFilesApp() {
     // Memo slots for the sorted list getters (kept out of the reactive state on
     // purpose: writing them from a getter would re-trigger the effects reading it).
@@ -683,9 +688,9 @@ function fluxFilesApp() {
             return base + path;
         },
 
-        // API helper — with 401 detection, token refresh queue, and retry
-        async api(method, path, body, _isRetry = false, signal = undefined) {
-            const url = this.joinUrl(path);
+        // Authenticated fetch shared by api() and apiRaw(): the bearer header, then on a
+        // 401 one token refresh (the shared queue) and a single retry.
+        async _fetchAuthed(method, path, body, signal = undefined, _isRetry = false) {
             const opts = {
                 method: method,
                 signal: signal,
@@ -701,7 +706,7 @@ function fluxFilesApp() {
                 opts.body = JSON.stringify(body);
             }
 
-            const res = await fetch(url, opts);
+            const res = await fetch(this.joinUrl(path), opts);
 
             // 401 — token expired or invalid. Only run the shared
             // refresh/expiry machinery when a token was actually attached:
@@ -717,38 +722,65 @@ function fluxFilesApp() {
                 const refreshed = await this._handleTokenExpired();
                 if (refreshed) {
                     // Retry the original request with new token
-                    return this.api(method, path, body, true, signal);
+                    return this._fetchAuthed(method, path, body, signal, true);
                 }
                 // Refresh failed — throw so caller's catch handles it
                 throw new Error('Session expired');
             }
+            return res;
+        },
 
-            const json = await res.json();
-
-            if (json.error) {
-                // Try i18n error code first, fall back to raw message
-                var msg = null;
-                if (json.error_code) {
-                    msg = this.t('error.' + json.error_code, json.error_params || {});
-                    if (msg === 'error.' + json.error_code) {
-                        msg = null; // key not found, fall back
-                    }
-                    // ModuleRegistry builds the paid-module refusal code at runtime
-                    // (`$claim . '_forbidden'`), so there is no literal for the i18n
-                    // guard to find and a per-module key would have to be re-added for
-                    // every new module. One generic key + {module} covers all of them.
-                    if (msg === null && /^allow_[a-z0-9_]+_forbidden$/.test(json.error_code)) {
-                        var generic = this.t('error.module_forbidden', json.error_params || {});
-                        if (generic !== 'error.module_forbidden') {
-                            msg = generic;
-                        }
+        // The Error for an API error envelope: the localized message for its code when
+        // there is one, with code/params/Retry-After for callers that branch on them.
+        _apiError(json, res) {
+            // Try i18n error code first, fall back to raw message
+            var msg = null;
+            if (json.error_code) {
+                msg = this.t('error.' + json.error_code, json.error_params || {});
+                if (msg === 'error.' + json.error_code) {
+                    msg = null; // key not found, fall back
+                }
+                // ModuleRegistry builds the paid-module refusal code at runtime
+                // (`$claim . '_forbidden'`), so there is no literal for the i18n
+                // guard to find and a per-module key would have to be re-added for
+                // every new module. One generic key + {module} covers all of them.
+                if (msg === null && /^allow_[a-z0-9_]+_forbidden$/.test(json.error_code)) {
+                    var generic = this.t('error.module_forbidden', json.error_params || {});
+                    if (generic !== 'error.module_forbidden') {
+                        msg = generic;
                     }
                 }
-                const err = new Error(msg || json.error);
-                err.code = json.error_code || null;       // let callers branch on the code
-                err.params = json.error_params || null;
-                err.retryAfter = parseInt(res.headers.get('Retry-After') || '0', 10);
-                throw err;
+            }
+            const err = new Error(msg || json.error);
+            err.code = json.error_code || null;       // let callers branch on the code
+            err.params = json.error_params || null;
+            err.retryAfter = parseInt(res.headers.get('Retry-After') || '0', 10);
+            return err;
+        },
+
+        // A response that is not our JSON envelope (a proxy's HTML 413/502/504 page):
+        // a readable message with the HTTP status, never the parser's "Unexpected token".
+        _badResponseError(res) {
+            const msg = this.t('error.bad_response', { status: res.status });
+            const err = new Error(msg === 'error.bad_response' ? ('Unexpected server response (HTTP ' + res.status + ')') : msg);
+            err.code = 'bad_response';
+            err.status = res.status;
+            return err;
+        },
+
+        // API helper — with 401 detection, token refresh queue, and retry
+        async api(method, path, body, _isRetry = false, signal = undefined) {
+            const res = await this._fetchAuthed(method, path, body, signal, _isRetry);
+
+            let json;
+            try {
+                json = await res.json();
+            } catch (_) {
+                throw this._badResponseError(res);
+            }
+
+            if (json && json.error) {
+                throw this._apiError(json, res);
             }
 
             // Reset refresh attempts on any successful request
@@ -756,7 +788,21 @@ function fluxFilesApp() {
             // Any successful write may change usage: refresh the storage meter once the
             // burst settles (bulk actions fire many writes; one /quota call covers them).
             if (method !== 'GET' && path.indexOf('/api/fm/') === 0) this.scheduleQuotaRefresh();
-            return json.data;
+            return json ? json.data : null;
+        },
+
+        // Like api() for routes that answer with a body to download (zip, audit
+        // export): the same token refresh and error messages, but the Response is
+        // returned as is on success.
+        async apiRaw(method, path, body) {
+            const res = await this._fetchAuthed(method, path, body);
+            if (!res.ok) {
+                let json = null;
+                try { json = await res.json(); } catch (_) { /* not our envelope */ }
+                throw json && json.error ? this._apiError(json, res) : this._badResponseError(res);
+            }
+            this._refreshAttempts = 0;
+            return res;
         },
 
         scheduleQuotaRefresh() {
@@ -3142,6 +3188,14 @@ function fluxFilesApp() {
             return { disk, disks: list };
         },
         _tokenPayload() {
+            if (_tokenPayloadCache.token === this.token) return _tokenPayloadCache.payload;
+            const payload = Object.freeze(this._decodeTokenPayload());
+            _tokenPayloadCache.token = this.token;
+            _tokenPayloadCache.payload = payload;
+            return payload;
+        },
+
+        _decodeTokenPayload() {
             try {
                 const seg = (this.token || '').split('.')[1] || '';
                 const b64 = seg.replace(/-/g, '+').replace(/_/g, '/');
@@ -4410,7 +4464,9 @@ function fluxFilesApp() {
                     this.licenseInfo = await this.api('GET', '/api/fm/license');
                     this._licenseFetched = true;
                 } catch (_) {
-                    this.licenseInfo = { edition: 'free', status: 'free' };
+                    // Unknown, not "free": a licensed server whose licence call failed once
+                    // must not show locked "Pro" teasers for the rest of the session.
+                    this.licenseInfo = { edition: 'free', status: 'free', unknown: true };
                 } finally {
                     this._licenseInFlight = null;
                 }
@@ -4477,6 +4533,7 @@ function fluxFilesApp() {
                 this.loadLicense();
                 return 'hidden';
             }
+            if (this.licenseInfo.unknown) return 'hidden';           // the licence call failed: advertise nothing
             const mods = Array.isArray(this.licenseInfo.modules) ? this.licenseInfo.modules : [];
             return mods.includes(moduleId) ? 'hidden' : 'locked';
         },
@@ -4517,15 +4574,7 @@ function fluxFilesApp() {
                 if (f.path) q.set('path', f.path);
                 if (f.from) { const t = Date.parse(f.from); if (!isNaN(t)) q.set('from', String(Math.floor(t / 1000))); }
                 if (f.to) { const t = Date.parse(f.to); if (!isNaN(t)) q.set('to', String(Math.floor(t / 1000))); }
-                const res = await fetch(this.joinUrl('/api/fm/audit/export?' + q.toString()), {
-                    headers: { 'Authorization': 'Bearer ' + this.token },
-                });
-                if (!res.ok) {
-                    let msg = this.t('audit.export_failed') || 'Could not export the audit log';
-                    try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { /* non-JSON */ }
-                    this.showToast(msg, 'error');
-                    return;
-                }
+                const res = await this.apiRaw('GET', '/api/fm/audit/export?' + q.toString());
                 const blob = await res.blob();
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -5465,17 +5514,7 @@ function fluxFilesApp() {
             if (!paths.length || this.zipBusy) return;
             this.zipBusy = true;
             try {
-                const res = await fetch(this.joinUrl('/api/fm/zip'), {
-                    method: 'POST',
-                    headers: { 'Authorization': 'Bearer ' + this.token, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ disk: this.currentDisk, paths, name: name || null }),
-                });
-                if (!res.ok) {
-                    let msg = this.t('zip.failed') || 'Could not create the zip';
-                    try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { /* non-JSON */ }
-                    this.showToast(msg, 'error');
-                    return;
-                }
+                const res = await this.apiRaw('POST', '/api/fm/zip', { disk: this.currentDisk, paths, name: name || null });
                 const blob = await res.blob();
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
