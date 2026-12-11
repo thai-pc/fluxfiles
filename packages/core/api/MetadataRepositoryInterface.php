@@ -101,4 +101,30 @@ interface MetadataRepositoryInterface
      * FileManager's mutating-operation guard.
      */
     public function holdBlocking(string $disk, string $scopedPath): ?array;
+
+    // ---------------------------------------------------------------------
+    // Present on every backend (docs/design/METADATA-CAPABILITIES-DESIGN.md §1).
+    // Abilities only one backend has are the narrow FluxFiles\Metadata\* interfaces.
+    // ---------------------------------------------------------------------
+
+    /**
+     * Carry the index entry (hash, mime, size, dims) from src to dst after a
+     * rename/copy. $objectMoved: the bytes already moved server-side (same-disk S3);
+     * $fresh: dst is a new object.
+     */
+    public function copyIndexEntry(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $objectMoved = false, bool $fresh = false): void;
+
+    /**
+     * S3 `Metadata` headers for the write that creates $key, or null when the
+     * backend has nothing to add.
+     *
+     * @return array<string,string>|null
+     */
+    public function s3WriteMetadata(string $disk, string $key, array $data = []): ?array;
+
+    /**
+     * Audit entries with created_at >= $since (null: all), only the newest $limit
+     * of them (null: all), oldest first.
+     */
+    public function readAuditWindow(string $disk, ?int $since = null, ?int $limit = null, ?string $userId = null): array;
 }

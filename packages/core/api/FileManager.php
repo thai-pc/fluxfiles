@@ -1464,7 +1464,7 @@ class FileManager
         $this->assertNoActiveHold($disk, $scoped);
 
         // A corrupt trash manifest cannot take the new entry: refuse BEFORE anything moves.
-        if ($this->meta instanceof StorageMetadataHandler) {
+        if ($this->meta instanceof Metadata\TrashPreflight) {
             $this->meta->assertTrashWritable($disk);
         }
 
@@ -2537,8 +2537,7 @@ class FileManager
         }
         // save() only carries the sidecar fields; without this a rename left the
         // index entry without file_hash/mime/size/dims and turned null text into "".
-        // Duck-typed: adapter-supplied handlers without the method keep today's behaviour.
-        if ($sameBytes && method_exists($this->meta, 'copyIndexEntry')) {
+        if ($sameBytes) {
             $this->meta->copyIndexEntry($srcDisk, $srcKey, $dstDisk, $dstKey, $moved, $fresh);
         }
     }
@@ -2559,11 +2558,9 @@ class FileManager
         // served from a public bucket as text/html. Anything not safe inline (.svg,
         // .html, …) is stored with `Content-Disposition: attachment` too.
         $out = self::s3TypeHeaders($key);
-        if (method_exists($this->meta, 's3WriteMetadata')) {
-            $m = $this->meta->s3WriteMetadata($disk, $key, $data);
-            if ($m) {
-                $out['Metadata'] = $m;
-            }
+        $m = $this->meta->s3WriteMetadata($disk, $key, $data);
+        if ($m) {
+            $out['Metadata'] = $m;
         }
         return $out;
     }
@@ -2608,7 +2605,7 @@ class FileManager
      */
     public function chunkInitMetadata(string $disk, string $key): array
     {
-        if (!($this->meta instanceof StorageMetadataHandler)) {
+        if (!($this->meta instanceof Metadata\OwnerInObjectHeaders)) {
             return [];
         }
         return $this->s3WriteConfig($disk, $key, ['uploaded_by' => $this->claims->userId])['Metadata'] ?? [];
@@ -2620,7 +2617,7 @@ class FileManager
         // MetadataDirective=COPY, so the headers (owner, breadcrumb, …) already
         // travelled with the bytes. Rewriting them would copy the object a second
         // time — only the index entry follows.
-        if ($srcDisk === $dstDisk && method_exists($this->meta, 'copyIndexEntry')
+        if ($srcDisk === $dstDisk
             && ($this->disks->config($srcDisk)['driver'] ?? '') === 's3') {
             $this->meta->copyIndexEntry($srcDisk, $srcKey, $dstDisk, $dstKey, true);
             $this->meta->delete($srcDisk, $srcKey);
@@ -2648,14 +2645,14 @@ class FileManager
      */
     private function beginIndexBatch(string $disk): void
     {
-        if ($this->meta instanceof StorageMetadataHandler) {
+        if ($this->meta instanceof Metadata\IndexBatching) {
             $this->meta->beginIndexBatch($disk);
         }
     }
 
     private function endIndexBatch(string $disk): void
     {
-        if ($this->meta instanceof StorageMetadataHandler) {
+        if ($this->meta instanceof Metadata\IndexBatching) {
             $this->meta->endIndexBatch($disk);
         }
     }
@@ -2682,7 +2679,7 @@ class FileManager
         if (!$b['open'] || ++$b['n'] < self::BULK_BATCH_ENTRIES && microtime(true) - $b['t'] < self::BULK_BATCH_SECONDS) {
             return;
         }
-        if ($this->meta instanceof StorageMetadataHandler) {
+        if ($this->meta instanceof Metadata\IndexBatching) {
             $this->meta->checkpointIndexBatch($disk); // also when an outer batch holds the lock
         }
         $b['open'] = false;
@@ -5276,7 +5273,7 @@ class FileManager
             if ($keys === []) {
                 return;
             }
-            if ($this->meta instanceof StorageMetadataHandler) {
+            if ($this->meta instanceof Metadata\IndexOwnerLookup) {
                 $idxOwners = $this->meta->indexOwners($disk, $keys);
                 foreach ($keys as $key) {
                     $idx = $idxOwners[$key] ?? null;

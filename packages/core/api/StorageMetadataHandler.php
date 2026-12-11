@@ -15,7 +15,13 @@ namespace FluxFiles;
  * - Local: Sidecar at _fluxfiles/meta/{key}.json + index file _fluxfiles/index.json
  * - Audit: _fluxfiles/audit.jsonl
  */
-class StorageMetadataHandler implements MetadataRepositoryInterface
+class StorageMetadataHandler implements
+    MetadataRepositoryInterface,
+    Metadata\IndexBatching,
+    Metadata\TrashPreflight,
+    Metadata\IndexOwnerLookup,
+    Metadata\IndexSizeReport,
+    Metadata\OwnerInObjectHeaders
 {
     private const INDEX_KEY = '_fluxfiles/index.json';
     private const DIRS_KEY  = '_fluxfiles/dirs.json';
@@ -1227,7 +1233,7 @@ class StorageMetadataHandler implements MetadataRepositoryInterface
      *
      * @return array<string,string>|null
      */
-    public function s3WriteMetadata(string $disk, string $key, array $data): ?array
+    public function s3WriteMetadata(string $disk, string $key, array $data = []): ?array
     {
         if (!$this->isS3Compatible($disk)) {
             return null;

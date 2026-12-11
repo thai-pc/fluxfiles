@@ -843,7 +843,7 @@ function handleUsage(QuotaManager $quotaManager, DiskManager $diskManager, \Flux
  */
 function ff_usage_index_info($metaRepo, string $disk, \FluxFiles\Claims $claims): array
 {
-    if (trim($claims->pathPrefix, '/') !== '' || !is_object($metaRepo) || !method_exists($metaRepo, 'indexBytes')) {
+    if (trim($claims->pathPrefix, '/') !== '' || !($metaRepo instanceof \FluxFiles\Metadata\IndexSizeReport)) {
         return [];
     }
     $bytes = $metaRepo->indexBytes($disk);
