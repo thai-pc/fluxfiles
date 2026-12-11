@@ -141,7 +141,7 @@ final class ComplianceHandlers
         }
         $module = \FluxFiles\ModuleRegistry::requireCapability('audit-export', \FluxFiles\FixityProviderInterface::class, \FluxFiles\ModuleRegistry::license(), $claims);
         $auditRows = static fn (?int $since): array =>
-            $since !== null && method_exists($metaRepo, 'readAuditWindow')
+            $since !== null
                 ? $metaRepo->readAuditWindow($disk, $since)
                 : $metaRepo->readAudit($disk);
         // `rebaseline` is a 5th, optional argument (the interface keeps its 4-arg shape so an

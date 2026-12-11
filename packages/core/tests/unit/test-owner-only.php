@@ -104,6 +104,9 @@ class MockMetadataRepository implements MetadataRepositoryInterface
     public function deleteDirPrefix(string $disk, string $prefix): int { return 0; }
     public function searchFolders(string $disk, string $query, int $limit = 50, string $pathPrefix = '', bool $includeHidden = false): array { return []; }
     public function readAudit(string $disk, ?string $userId = null): array { return []; }
+    public function copyIndexEntry(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $objectMoved = false, bool $fresh = false): void {}
+    public function s3WriteMetadata(string $disk, string $key, array $data = []): ?array { return null; }
+    public function readAuditWindow(string $disk, ?int $since = null, ?int $limit = null, ?string $userId = null): array { return []; }
     public function audit(string $disk, string $action, array $context = []): void {}
     public function readAuditArchive(string $disk): array { return []; }
     public function purgeAuditBefore(string $disk, int $beforeTs): array { return []; }

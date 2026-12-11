@@ -63,7 +63,7 @@ class AuditLogStorage
         $all = [];
         foreach ($this->claimsDisks as $disk) {
             try {
-                $entries = $since !== null && method_exists($this->storage, 'readAuditWindow')
+                $entries = $since !== null
                     ? $this->storage->readAuditWindow($disk, $since, null, $actor)
                     : $this->storage->readAudit($disk, $actor);
                 $all = array_merge($all, $entries);
