@@ -8,11 +8,7 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
-### Added
-- **Core, module API level** (`docs/design/MODULE-CONTRACT-DESIGN.md` §1): core now states which module API levels it runs (`ModuleHost::API` = 2, still accepting level 1 until 2.0). A paid module can declare the level it was built for (`VersionedModuleInterface::coreApi()`). The module gate refuses a mismatch with a clear error instead of failing inside a request: `501 module_update_required` when the module is too old, and the new `501 core_update_required` when it needs a newer core. `fluxfiles about`, `fluxfiles license status` and the operator licence panel show each module's level and name the step to take.
-
 ### Fixed
-- **Core, reserved paths:** the DB backend's folder index used its own case-sensitive copy of the `_fluxfiles/` / `_variants/` rule, so it accepted spellings such as `_FLUXFILES/…`, `_fluxfiles./…` and `_FLUXF~1/…`, which a case-insensitive filesystem resolves to the internal directory. Writes to these paths were already refused. The index now uses the same case-insensitive rule as the JSON backend. The folder listing and the JSON `dirs.json` reader use that rule too, so a planted case-variant `_FLUXFILES` folder is hidden like the real one.
 - **WordPress, DB backend:** the plugin now runs core's own DB metadata handler, so its behaviour matches core and Laravel:
   - a failed database statement is reported instead of being silently lost, and a folder rename that fails halfway is rolled back instead of half-committed;
   - search and folder search leave out `FLUXFILES_HIDDEN_NAMES` entries;
@@ -21,10 +17,24 @@ entry's `> Released:` line names the exact tags it shipped.
   - audit entries imported without a content hash are all kept.
 
 ### Internal
-- **Core, metadata capabilities** (`docs/design/METADATA-CAPABILITIES-DESIGN.md`): `copyIndexEntry()`, `s3WriteMetadata()` and `readAuditWindow()` are now part of `MetadataRepositoryInterface`, which removes their `method_exists()` probes. The abilities only the JSON backend has are now the interfaces `FluxFiles\Metadata\{IndexBatching, TrashPreflight, IndexOwnerLookup, IndexSizeReport, OwnerInObjectHeaders}`, replacing six `instanceof StorageMetadataHandler` checks. Behaviour is unchanged. A grep guard in `test-metadata-capabilities.php` keeps both patterns out of `api/`.
-- **Core, `ReservedPaths`:** the reserved-path rule (`isReservedKey`, `isReserved`, `isGuardKey`) moved out of `FileManager` into `FluxFiles\ReservedPaths`, its single home. `FileManager::isReservedKey()`, `isReservedSystemPath()` and `isGuardKey()` stay as deprecated delegates for modules built against an older core. A guard in `test-reserved-path.php` requires every `isReserved*`/`isInternal*`/`isSystem*` helper under `api/` to go through it.
 - **One SQL handler, stage 3 (WordPress):** `FluxFilesDbMetadataHandler` is core's handler on `FluxFilesWpdbExecutor` (one small class, every value through `$wpdb->prepare()`), replacing 1054 lines of hand-kept SQL. `check-wp-dist.php` refuses any PDO name in the zip. The shared contract suite runs in the WordPress MySQL test (on the real `FluxFilesDbSchema`) and inside a real WordPress (`tests/real-wp/db-contract.sh`, CI on MySQL 8). The plugin requires core ^1.11.0.
 - **Route manifest, stage 3 (WordPress):** the plugin's core routes are generated from the manifest (`scripts/gen-wp-routes.php` → `includes/FluxFilesRoutes.generated.php`), still one literal `register_rest_route` call with a literal `permission_callback` per route, as WordPress.org review requires. The smoke test fails when the file is stale or a served route has no handler. The registered REST routes are unchanged (same 86 endpoints, callbacks and permission callbacks); Plugin Check 0 errors / 0 warnings.
+
+## [1.0.83] — 2026-12-11
+
+> Released: `core-v1.12.0`.
+
+Groundwork for 2.0. Paid modules get a module API level, so a version mismatch between a module and core is refused with a clear error. The metadata backends expose narrow capability interfaces, and the reserved-path rule has one home. The DB backend's folder index now treats `_fluxfiles/` spellings case-insensitively, like the JSON backend.
+
+### Added
+- **Core, module API level** (`docs/design/MODULE-CONTRACT-DESIGN.md` §1): core now states which module API levels it runs (`ModuleHost::API` = 2, still accepting level 1 until 2.0). A paid module can declare the level it was built for (`VersionedModuleInterface::coreApi()`). The module gate refuses a mismatch with a clear error instead of failing inside a request: `501 module_update_required` when the module is too old, and the new `501 core_update_required` when it needs a newer core. `fluxfiles about`, `fluxfiles license status` and the operator licence panel show each module's level and name the step to take.
+
+### Fixed
+- **Core, reserved paths:** the DB backend's folder index used its own case-sensitive copy of the `_fluxfiles/` / `_variants/` rule, so it accepted spellings such as `_FLUXFILES/…`, `_fluxfiles./…` and `_FLUXF~1/…`, which a case-insensitive filesystem resolves to the internal directory. Writes to these paths were already refused. The index now uses the same case-insensitive rule as the JSON backend. The folder listing and the JSON `dirs.json` reader use that rule too, so a planted case-variant `_FLUXFILES` folder is hidden like the real one.
+
+### Internal
+- **Core, metadata capabilities** (`docs/design/METADATA-CAPABILITIES-DESIGN.md`): `copyIndexEntry()`, `s3WriteMetadata()` and `readAuditWindow()` are now part of `MetadataRepositoryInterface`, which removes their `method_exists()` probes. The abilities only the JSON backend has are now the interfaces `FluxFiles\Metadata\{IndexBatching, TrashPreflight, IndexOwnerLookup, IndexSizeReport, OwnerInObjectHeaders}`, replacing six `instanceof StorageMetadataHandler` checks. Behaviour is unchanged. A grep guard in `test-metadata-capabilities.php` keeps both patterns out of `api/`.
+- **Core, `ReservedPaths`:** the reserved-path rule (`isReservedKey`, `isReserved`, `isGuardKey`) moved out of `FileManager` into `FluxFiles\ReservedPaths`, its single home. `FileManager::isReservedKey()`, `isReservedSystemPath()` and `isGuardKey()` stay as deprecated delegates for modules built against an older core. A guard in `test-reserved-path.php` requires every `isReserved*`/`isInternal*`/`isSystem*` helper under `api/` to go through it.
 
 ## [1.0.82] — 2026-12-11
 
