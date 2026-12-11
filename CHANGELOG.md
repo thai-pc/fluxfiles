@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.84] — 2026-12-11
+
+> Released: `wordpress-v1.3.13` (bundles core 1.12.0).
+
+### Changed
+- WordPress: the plugin bundles core 1.12.0 (composer floor `^1.12.0`).
+
 ### Fixed
 - **WordPress, DB backend:** the plugin now runs core's own DB metadata handler, so its behaviour matches core and Laravel:
   - a failed database statement is reported instead of being silently lost, and a folder rename that fails halfway is rolled back instead of half-committed;
