@@ -1432,10 +1432,13 @@ test('A-N6: /public/index.html sends Referrer-Policy no-referrer and frame-ances
 // ── B2: version purger/mover independent of the acting token's claim ──────
 test('B2: version purger + mover are wired whenever versioning is installed+licensed (shared factory); only the keeper is claim-gated', function () {
     $src = (string) file_get_contents(__DIR__ . '/../../core/api/FileManagerFactory.php');
-    $start = strpos($src, "if (ModuleRegistry::installed('versioning')");
-    assertTrue($start !== false, 'outer gate is installed+licensed only');
-    $block = substr($src, $start, strpos($src, '// Virus scan (paid module)', $start) - $start);
+    // The module class comes from the registry (ModuleRegistry::classFor()); the outer
+    // gate is "resolved (installed) + licensed" only. Behaviour: core test-module-host.php.
+    $start = strpos($src, "ModuleRegistry::classFor('versioning')");
+    assertTrue($start !== false, 'versioning resolved through the registry');
+    $block = substr($src, $start, strpos($src, 'self::wireScanners(', $start) - $start);
     $cond = substr($block, 0, strpos($block, '{'));
+    assertTrue(strpos($cond, "licensed('versioning')") !== false, 'outer gate is installed+licensed only');
     assertTrue(strpos($cond, 'allowVersioning') === false, 'outer condition does not test the claim');
     $keeperGate = strpos($block, 'if ($claims->allowVersioning) {');
     assertTrue($keeperGate !== false && strpos($block, 'setVersionKeeper(') > $keeperGate, 'keeper stays claim-gated');

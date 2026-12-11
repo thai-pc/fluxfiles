@@ -5507,8 +5507,11 @@ class FileManager
     /** Largest stored file scanForViruses() stages to a temp file for the scanner. */
     private const SCAN_MAX_BYTES = 512 * 1024 * 1024;
 
-    /** Extensions that are always blocked regardless of allowedExt. */
-    private const DANGEROUS_EXTENSIONS = [
+    /**
+     * Extensions that are always blocked regardless of allowedExt. Public so modules
+     * read it through ModuleHost::DANGEROUS_EXTENSIONS; this stays its single home.
+     */
+    public const DANGEROUS_EXTENSIONS = [
         'php', 'phtml', 'phar', 'php3', 'php4', 'php5', 'php7', 'phps',
         // Handler-mapped on common Apache/cPanel (EasyApache `.php8`, older
         // Debian/Ubuntu `ph(p[3457]?|t|tml)`), plus server-side includes.
