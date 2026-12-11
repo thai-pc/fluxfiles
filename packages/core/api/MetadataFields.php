@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FluxFiles;
 
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- JSON API exceptions: the field name travels in the JSON error envelope (error_params) and is never rendered as HTML
+
 /**
  * The user-editable text fields of a file's metadata record (title, alt_text,
  * caption, tags): type-checked on the way in, tolerated on the way out.
