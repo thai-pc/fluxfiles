@@ -191,7 +191,8 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 * Fix: with database storage, search and folder search leave out the names hidden by FLUXFILES_HIDDEN_NAMES, sizes and dimensions come back as numbers, and imported folders and audit entries are kept exactly as exported.
 * Fix: the folder index treats every spelling of the internal `_fluxfiles` folder as internal, also on database storage.
 * Improvement: the plugin now runs the same database code as the FluxFiles core, so its behaviour matches the standalone and Laravel versions.
-* Updates the bundled FluxFiles core to 1.12.0.
+* Fix: saving a title, caption or tags in a non-text form is now refused with a clear message instead of breaking search later.
+* Updates the bundled FluxFiles core to 1.13.0.
 
 = 1.3.12 =
 * Security: with the database storage option, two cloud buckets given the same disk name no longer share file details, search results, trash, legal holds or the activity log. Each bucket's records are kept apart by its location. Records written for such a bucket before this update are not shown again; re-index the bucket if you need them.
@@ -411,7 +412,7 @@ First public release. WordPress adapter for the FluxFiles file manager:
 == Upgrade Notice ==
 
 = 1.3.13 =
-Database storage reports failed statements and rolls back a half-finished folder rename, and its search hides the configured hidden names. Bundles FluxFiles core 1.12.0.
+Database storage reports failed statements and rolls back a half-finished folder rename, and its search hides the configured hidden names. Bundles FluxFiles core 1.13.0.
 
 = 1.3.12 =
 Security update: database storage keeps each cloud bucket's records apart, request limits are counted per tenant, and a token filter can no longer remove the deleted-user check. Bundles FluxFiles core 1.9.7.
