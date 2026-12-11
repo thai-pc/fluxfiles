@@ -90,14 +90,14 @@ class StorageMetadataHandler implements
 
     public function get(string $disk, string $key): ?array
     {
-        if ($this->isS3Compatible($disk)) {
-            return $this->getFromS3($disk, $key);
-        }
-        return $this->getFromLocal($disk, $key);
+        $meta = $this->isS3Compatible($disk) ? $this->getFromS3($disk, $key) : $this->getFromLocal($disk, $key);
+        // A sidecar written before PUT /metadata checked types may hold a tags array.
+        return $meta === null ? null : MetadataFields::coerce($meta);
     }
 
     public function save(string $disk, string $key, array $data): void
     {
+        $data = MetadataFields::coerce($data);
         // Locked so a read-merge-write against the same key from two concurrent
         // requests can't interleave and lose one side's fields (acquireIndexLock is
         // re-entrant-safe, so the nested updateIndex() call below sharing the lock
@@ -137,6 +137,7 @@ class StorageMetadataHandler implements
      */
     public function indexFile(string $disk, string $key, array $data, bool $overwrite = false): bool
     {
+        $data = MetadataFields::coerce($data);
         $this->acquireIndexLock($disk);
         try {
             $index = $this->loadIndex($disk);
@@ -304,9 +305,10 @@ class StorageMetadataHandler implements
         $index = $this->loadIndex($disk);
         foreach ($keys as $key) {
             $meta = $index[$key] ?? null;
-            if ($meta !== null) {
+            if (is_array($meta)) {
                 unset($meta['file_hash']);
-            } else {
+                $meta = MetadataFields::coerce($meta);
+            } elseif ($meta === null) {
                 $missing[] = $key;
             }
             $result[$key] = $meta;
@@ -582,6 +584,12 @@ class StorageMetadataHandler implements
             if ($prefix !== '' && $fileKey !== $prefix && strpos($fileKey, $prefix . '/') !== 0) {
                 continue;
             }
+            if (!is_array($meta)) {
+                continue;
+            }
+            // The text fields as text: an index written before PUT /metadata checked
+            // types can hold e.g. a tags array, which must not warn (or 500) here.
+            $meta = MetadataFields::coerce($meta);
             $searchable = implode(' ', array_filter([
                 $fileKey,
                 $meta['title'] ?? '',

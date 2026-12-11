@@ -126,7 +126,7 @@ supported; folders move the whole subtree incl. variants. All gated by the
 
 ## Metadata / Archives / Editor / Search / Quota
 
-- `GET /api/fm/metadata?disk=local&key=file.jpg` · `PUT /api/fm/metadata {disk, key, title?, alt_text?, caption?, tags?}` · `DELETE /api/fm/metadata {disk, key}`
+- `GET /api/fm/metadata?disk=local&key=file.jpg` · `PUT /api/fm/metadata {disk, key, title?, alt_text?, caption?, tags?}` (each text or null; `tags` may be a string list, stored `", "`-joined; anything else → `422 invalid_metadata`) · `DELETE /api/fm/metadata {disk, key}`
   - The key may be prefix-free (as `list()` returns it) or already scoped — it is scoped server-side; a sibling tenant's path is still refused. PUT/DELETE on a held file → `legal_hold_active`.
 
 - `GET /api/fm/metadata/export?disk=&prefix=&format=ndjson|csv` / `POST /api/fm/metadata/import {disk, entries[]}`

@@ -85,8 +85,10 @@ trait MetadataRowLogic
         return hash('sha256', $key);
     }
 
-    private function highlight(string $text, string $query): ?string
+    private function highlight(mixed $text, string $query): ?string
     {
+        // A row's text column can come back as an int (SQLite keeps a number's type).
+        $text = \FluxFiles\MetadataFields::text($text);
         if ($text === '' || $query === '') {
             return null;
         }

@@ -406,6 +406,7 @@
     "metadata_export_unavailable": "A exportação de metadados requer o backend de armazenamento em banco de dados.",
     "metadata_import_unavailable": "A importação de metadados requer o backend de armazenamento em banco de dados.",
     "metadata_import_rejected": "Importação rejeitada — uma ou mais linhas estão fora do escopo permitido.",
+    "invalid_metadata": "O campo de metadados “{field}” deve ser texto.",
     "legal_hold_active": "Este item está sob retenção legal e não pode ser modificado.",
     "legal_hold_not_found": "Essa retenção legal não foi encontrada.",
     "legal_hold_already_released": "Essa retenção legal já foi liberada.",

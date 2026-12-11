@@ -52,5 +52,17 @@ t('docker image drops tests/ and scripts/; core dist export-ignores tests/', fun
     truthy(preg_match('#^/tests export-ignore#m', (string) file_get_contents($core . '/.gitattributes')) === 1, 'core .gitattributes');
 });
 
+t('docker prod image never prints PHP errors into a response', function () use ($root) {
+    // The official image ships no php.ini (display_errors = STDOUT): a warning landed in
+    // the HTTP body ahead of the JSON, absolute server paths included.
+    $df = (string) file_get_contents($root . '/docker/Dockerfile.prod');
+    truthy(preg_match('#^COPY docker/php\.ini /usr/local/etc/php/conf\.d/\S+\.ini$#m', $df) === 1, 'Dockerfile.prod installs docker/php.ini in conf.d');
+    $ini = parse_ini_file($root . '/docker/php.ini', false, INI_SCANNER_RAW);
+    truthy(is_array($ini), 'docker/php.ini parses');
+    foreach (['display_errors' => 'Off', 'display_startup_errors' => 'Off', 'log_errors' => 'On', 'expose_php' => 'Off', 'error_log' => '/dev/stderr'] as $k => $want) {
+        truthy(isset($ini[$k]) && strcasecmp(trim((string) $ini[$k]), $want) === 0, "docker/php.ini: {$k} = {$want}");
+    }
+});
+
 echo "\n  Total: " . ($p + $f) . "  Passed: {$p}  Failed: {$f}\n";
 exit($f > 0 ? 1 : 0);

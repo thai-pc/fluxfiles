@@ -406,6 +406,7 @@
     "metadata_export_unavailable": "Der Metadaten-Export erfordert das Datenbank-Speicher-Backend.",
     "metadata_import_unavailable": "Der Metadaten-Import erfordert das Datenbank-Speicher-Backend.",
     "metadata_import_rejected": "Import abgelehnt — eine oder mehrere Zeilen liegen außerhalb des Geltungsbereichs.",
+    "invalid_metadata": "Das Metadatenfeld „{field}“ muss Text sein.",
     "legal_hold_active": "Dieses Element unterliegt einer Rechtssperre (Legal Hold) und kann nicht geändert werden.",
     "legal_hold_not_found": "Diese Rechtssperre wurde nicht gefunden.",
     "legal_hold_already_released": "Diese Rechtssperre wurde bereits aufgehoben.",

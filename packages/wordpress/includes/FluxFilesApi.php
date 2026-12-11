@@ -1509,12 +1509,16 @@ class FluxFilesApi
             // another user's alt/title/tags or forge bookkeeping under _fluxfiles/.
             $key = $this->fileManager($claims)->assertCanModifyScopedPath((string) $disk, $key);
 
-            $data = [
-                'title'    => $body['title'] ?? null,
-                'alt_text' => $body['alt_text'] ?? null,
-                'caption'  => $body['caption'] ?? null,
-                'tags'     => $body['tags'] ?? null,
-            ];
+            // Text or null only (422 invalid_metadata), as core does. Guarded: the
+            // check is newer than this plugin's core floor.
+            $data = class_exists(\FluxFiles\MetadataFields::class)
+                ? \FluxFiles\MetadataFields::fromInput($body)
+                : [
+                    'title'    => $body['title'] ?? null,
+                    'alt_text' => $body['alt_text'] ?? null,
+                    'caption'  => $body['caption'] ?? null,
+                    'tags'     => $body['tags'] ?? null,
+                ];
 
             $this->metaRepo->save($disk, $key, $data);
             $this->metaRepo->syncToS3Tags($disk, $key, $data, $this->diskManager);

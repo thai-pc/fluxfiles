@@ -943,6 +943,11 @@ class FluxFilesController
                 'caption'  => $request->input('caption'),
                 'tags'     => $request->input('tags'),
             ];
+            // Text or null only (422 invalid_metadata), as core does. Guarded: the
+            // check is newer than this package's core floor.
+            if (class_exists(\FluxFiles\MetadataFields::class)) {
+                $data = \FluxFiles\MetadataFields::fromInput($data);
+            }
 
             $this->metaRepo->save($disk, $key, $data);
             $this->metaRepo->syncToS3Tags($disk, $key, $data, $this->diskManager);
