@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: release   # no rules by default; the owner may add required reviewers
     permissions:
+      actions: read   # require-green-tests.sh reads the Tests runs
       contents: read
       packages: write   # required to push to GHCR with GITHUB_TOKEN
     steps:
@@ -27,6 +28,12 @@ jobs:
         run: |
           git fetch --no-tags origin master
           git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::tag ${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on master"; exit 1; }
+
+      # Publish only what CI passed: the Tests run on master for this exact commit.
+      - name: Tests must be green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/require-green-tests.sh "$GITHUB_SHA"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0      # arm64 emulation
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

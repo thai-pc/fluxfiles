@@ -7,6 +7,8 @@ on:
       - "laravel-v*"
 
 permissions:
+
+  actions: read   # require-green-tests.sh reads the Tests runs
   contents: read
 
 jobs:
@@ -27,6 +29,12 @@ jobs:
         run: |
           git fetch --no-tags origin master
           git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::tag ${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on master"; exit 1; }
+
+      # Publish only what CI passed: the Tests run on master for this exact commit.
+      - name: Tests must be green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/require-green-tests.sh "$GITHUB_SHA"
 
       - name: Resolve package from tag
         id: pkg

@@ -1,6 +1,9 @@
 name: Licence admin
 on:
   push:
+    # Branches only: on a tag push the paths filter does not apply, so without this
+    # every release tag ran these jobs and queued behind the concurrent-job limit.
+    branches: ['**']
     paths:
       - 'services/license-server/**'
       - 'docs/update-server.example.php'

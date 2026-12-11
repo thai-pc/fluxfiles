@@ -71,13 +71,24 @@ jobs:
 
       - name: Run unit/integration test suite
         working-directory: packages/core
+        # Runs every file even after a failure, then names each failing one
+        # (an ::error annotation per file and a summary), instead of stopping at
+        # the first failure and hiding the rest.
         run: |
-          set -e
+          failed=()
           for f in tests/unit/*.php tests/integration/*.php; do
             echo "::group::$(basename "$f")"
-            php "$f"
+            if ! php "$f"; then
+              failed+=("$f")
+              echo "::error file=packages/core/${f}::test file failed: ${f}"
+            fi
             echo "::endgroup::"
           done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "Failing test files (${#failed[@]}):"
+            printf '  %s\n' "${failed[@]}"
+            exit 1
+          fi
 
       - name: WordPress plugin smoke (stubbed WP, uses core autoload)
         run: php packages/wordpress/tests/test-wp-smoke.php
@@ -157,8 +168,9 @@ jobs:
 
       # Runs each PHP adapter's smoke against core built at its declared floor.
       # Fails if an adapter uses a core API newer than its composer.json allows
-      # (the failure mode behind the sanitizeVariants 500). Skips an adapter
-      # whose floor tag isn't released yet (warning, not failure).
+      # (the failure mode behind the sanitizeVariants 500), and fails when the floor
+      # names a core tag that does not exist yet: raise an adapter's floor only after
+      # the core tag is pushed (and split), never in the same change.
       - name: Check adapters against their declared core floor
         run: bash scripts/check-adapter-core-floor.sh
 

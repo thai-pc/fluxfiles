@@ -64,7 +64,11 @@ for adapter in "${ADAPTERS[@]}"; do
 
   tag="core-v${floor}"
   if ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
-    echo "::warning::skip ${adapter}: monorepo tag ${tag} not found (floor ${floor} not yet released?)"
+    # A floor naming an unreleased core cannot be installed by anyone (Packagist only
+    # has released tags), and the composer.lock behind it cannot resolve. Fail: push
+    # the core tag first, raise the floor after it is split.
+    echo "::error::${adapter}: its core floor ${floor} names ${tag}, which does not exist; release core first, then raise the floor"
+    fail=1
     continue
   fi
 
