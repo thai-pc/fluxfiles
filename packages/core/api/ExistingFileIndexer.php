@@ -66,7 +66,7 @@ class ExistingFileIndexer
             $key = $item->path();
             $name = basename($key);
 
-            if ($this->isInternalPath($key) || FileManager::isGuardKey($this->diskManager->config($disk), $key) || str_ends_with($name, '.meta.json')) {
+            if ($this->isInternalPath($key) || ReservedPaths::isGuardKey($this->diskManager->config($disk), $key) || str_ends_with($name, '.meta.json')) {
                 continue;
             }
 
@@ -144,7 +144,7 @@ class ExistingFileIndexer
 
     private function isInternalPath(string $key): bool
     {
-        return FileManager::isReservedKey($key);
+        return ReservedPaths::isReservedKey($key);
     }
 
     private function hashFile(string $disk, string $key): ?string

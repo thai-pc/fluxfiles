@@ -854,11 +854,11 @@ class FileManager
     private function hiddenFromListing(string $name, bool $isFile, string $path, $fs, string $disk = ''): bool
     {
         // Adapter-written guard files (disk config `hidden_files`), disk-root only.
-        if ($isFile && $disk !== '' && self::isGuardKey($this->disks->config($disk), $path)) {
+        if ($isFile && $disk !== '' && ReservedPaths::isGuardKey($this->disks->config($disk), $path)) {
             return true;
         }
-        // Hide internal system directories.
-        if ($name === '_fluxfiles' || $name === '_variants') {
+        // Hide internal system directories (any spelling the filesystem resolves to them).
+        if (ReservedPaths::isReservedKey($name)) {
             return true;
         }
         // The operator's FLUXFILES_HIDDEN_NAMES (not tied to show_hidden).
@@ -1155,7 +1155,7 @@ class FileManager
             $existing = $this->meta->findByHash($disk, $hash, $this->claims->pathPrefix, $ownerFilter);
             if ($existing) {
                 $existingKey = $existing['file_key'];
-                $isSystem = self::isReservedKey($existingKey);
+                $isSystem = ReservedPaths::isReservedKey($existingKey);
                 if (!$isSystem && $fs->fileExists($existingKey)) {
                     return $this->unscopeItems([[
                         'key'       => $existingKey,
@@ -1835,7 +1835,7 @@ class FileManager
                         continue;
                     }
                     $bytes += (int) ($item->fileSize() ?? 0);
-                    if (!self::isReservedKey(substr($item->path(), strlen($payload) + 1))) {
+                    if (!ReservedPaths::isReservedKey(substr($item->path(), strlen($payload) + 1))) {
                         $files++;
                     }
                 }
@@ -3827,7 +3827,7 @@ class FileManager
             }
             $key = $item->path();
             if (!$this->isPathVisibleToToken($key)
-                || self::isGuardKey($this->disks->config($disk), $key)) {
+                || ReservedPaths::isGuardKey($this->disks->config($disk), $key)) {
                 continue;
             }
             $size = (int) ($item->fileSize() ?? 0);
@@ -3961,7 +3961,7 @@ class FileManager
 
     private function walkVisibleFiles(\League\Flysystem\FilesystemOperator $fs, string $root, array $diskConfig = []): \Generator
     {
-        if ($this->isReservedSystemPath($root)) {
+        if (ReservedPaths::isReserved($root)) {
             return;
         }
         $now = time();
@@ -3971,7 +3971,7 @@ class FileManager
                     continue;
                 }
                 $key = $item->path();
-                if (!$this->isVisibleKey($key) || self::isGuardKey($diskConfig, $key)) {
+                if (!$this->isVisibleKey($key) || ReservedPaths::isGuardKey($diskConfig, $key)) {
                     continue;
                 }
                 $size = 0;
@@ -4137,7 +4137,7 @@ class FileManager
         // str_replace('\\', '/') BEFORE popping ".." segments, so anything that
         // only explodes on "/" sees "a\..\..\b" as one opaque segment, passes it
         // through, and lets Flysystem resolve it back out of the tenant prefix
-        // (and past isReservedSystemPath(), which matches a literal "_fluxfiles/").
+        // (and past ReservedPaths::isReserved(), which matches a literal "_fluxfiles/").
         // Keep this in sync with Claims::stripDotSegments().
         $path = str_replace('\\', '/', $path);
         $parts = explode('/', $path);
@@ -4490,8 +4490,7 @@ class FileManager
     /** True for FluxFiles-internal keys that must never be zipped/exposed. */
     private function isSystemKey(string $key): bool
     {
-        return self::isReservedKey($key)
-            || strcasecmp(substr($key, -10), '.meta.json') === 0;
+        return ReservedPaths::isReserved($key);
     }
 
     /**
@@ -5260,7 +5259,7 @@ class FileManager
                     continue;
                 }
                 $key = $item->path();
-                if ($this->isReservedSystemPath($key)) {
+                if (ReservedPaths::isReserved($key)) {
                     continue;
                 }
                 $keys[] = $key;
@@ -5381,7 +5380,7 @@ class FileManager
      */
     private function assertNotSystem(string $scopedPath, string $disk = ''): void
     {
-        if ($this->isReservedSystemPath($scopedPath)) {
+        if (ReservedPaths::isReserved($scopedPath)) {
             throw new ApiException('Access denied: system path', 403, 'system_path');
         }
         if ($disk !== '' && self::isGitInternalSegment($scopedPath)
@@ -5393,7 +5392,7 @@ class FileManager
         // one turns the guard off. Case-folded, as the disk may be case-insensitive.
         if ($disk !== '') {
             $cfg = $this->disks->config($disk);
-            if (self::isGuardKey($cfg, $scopedPath) || self::isGuardKey($cfg, strtolower($scopedPath))
+            if (ReservedPaths::isGuardKey($cfg, $scopedPath) || ReservedPaths::isGuardKey($cfg, strtolower($scopedPath))
                 || (is_array($cfg['hidden_files'] ?? null)
                     && in_array(strtolower(trim($scopedPath, '/')), array_map('strtolower', $cfg['hidden_files']), true))) {
                 throw new ApiException('Access denied: system path', 403, 'system_path');
@@ -5422,7 +5421,7 @@ class FileManager
      */
     public function isPathVisibleToToken(string $scopedPath): bool
     {
-        return !$this->isReservedSystemPath($scopedPath) && !$this->isHiddenForToken($scopedPath)
+        return !ReservedPaths::isReserved($scopedPath) && !$this->isHiddenForToken($scopedPath)
             && !HiddenNames::matches($this->claims->unscopePath($scopedPath));
     }
 
@@ -5441,7 +5440,7 @@ class FileManager
 
     /**
      * True when any path segment is `.git` (case-insensitively, same reasoning
-     * as isReservedKey()'s case-fold — an SFTP server may sit on a
+     * as ReservedPaths::isReservedKey()'s case-fold — an SFTP server may sit on a
      * case-insensitive filesystem too). `.gitignore`/`.gitattributes` are
      * SIBLING files at a repo's root, not a `.git` segment, so they are
      * unaffected and stay writable; only the internal directory itself (and
@@ -5459,80 +5458,30 @@ class FileManager
     }
 
     /**
-     * Non-throwing counterpart to assertNotSystem() for callers (e.g. Backup) that
-     * need to SKIP reserved paths while walking a tree, rather than reject a single
-     * write. Keep this in sync with assertNotSystem() — same reserved-path rules
-     * (it's the sole implementation; assertNotSystem() just wraps it in a throw).
+     * Non-throwing counterpart to assertNotSystem(), for callers (e.g. Backup) that
+     * SKIP reserved paths while walking a tree.
+     *
+     * @deprecated Use ReservedPaths::isReserved(). Kept for paid modules built
+     *             against an older core (backup calls it).
      */
     public function isReservedSystemPath(string $scopedPath): bool
     {
-        if (self::isReservedKey($scopedPath)) {
-            return true;
-        }
-        // Reserved legacy-sidecar filename shape — see doc-comment above.
-        if (strcasecmp(substr($scopedPath, -10), '.meta.json') === 0) {
-            return true;
-        }
-        return false;
+        return ReservedPaths::isReserved($scopedPath);
     }
 
-    /**
-     * THE single reserved-namespace rule: true when any path segment names a
-     * FluxFiles-internal directory (`_fluxfiles/` bookkeeping, `_variants/`
-     * derivatives), at any depth, with or without a trailing slash.
-     *
-     * The comparison is deliberately CASE-INSENSITIVE. The storage key is not
-     * the whole story: on a case-insensitive filesystem (APFS by default,
-     * Windows, most SMB/NFS mounts) a write to `_FLUXFILES/trash.json` passes a
-     * case-sensitive guard and then lands on the real `_fluxfiles/trash.json` —
-     * which is enough to poison the search index + hash dedup, forge audit
-     * lines, hijack a sidecar's `uploaded_by` (which assertOwner trusts), or
-     * plant a `trash.json` whose `original_key` becomes an attacker-chosen
-     * `move()` source. The `.meta.json` arm above was already case-folded; this
-     * closes the same hole for the directory arms.
-     *
-     * This is the sole implementation — StorageMetadataHandler::isReservedPath()
-     * and QuotaManager both call it, because having the rule written out four
-     * times is exactly how three of the copies ended up case-sensitive.
-     */
+    /** @deprecated Use ReservedPaths::isReservedKey(). */
     public static function isReservedKey(string $key): bool
     {
-        foreach (explode('/', trim($key, '/')) as $seg) {
-            // Windows resolves aliases of a name: trailing dots/spaces are dropped
-            // (`_fluxfiles.`), `name::$INDEX_ALLOCATION` / `name:stream` reach the same
-            // directory, and 8.3 short names (`_FLUXF~1`) do too. Compare the name the
-            // filesystem would actually open, so none of them reaches _fluxfiles/.
-            $name = rtrim(explode(':', $seg, 2)[0], '. ');
-            foreach (self::SYSTEM_PREFIXES as $prefix) {
-                $reserved = rtrim($prefix, '/');
-                if (strcasecmp($name, $reserved) === 0) {
-                    return true;
-                }
-                if (preg_match('/^([^~.]{1,6})~\d+$/', $name, $m) === 1
-                    && strncasecmp($reserved, $m[1], strlen($m[1])) === 0) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return ReservedPaths::isReservedKey($key);
     }
 
     /**
-     * True when $key is one of the files a host adapter wrote into the disk root
-     * to protect it (disk config `hidden_files`, e.g. the WordPress plugin's
-     * `.htaccess` / `index.php`). Exact, case-sensitive match on the DISK-relative
-     * key, so a same-named file in any subfolder (or under a tenant prefix) is a
-     * normal user file and stays visible.
-     *
+     * @deprecated Use ReservedPaths::isGuardKey().
      * @param array<string,mixed> $diskConfig
      */
     public static function isGuardKey(array $diskConfig, string $key): bool
     {
-        if (UploadRootGuard::isRootGuardKey($diskConfig, $key)) {
-            return true;
-        }
-        $names = $diskConfig['hidden_files'] ?? null;
-        return is_array($names) && $names !== [] && in_array(trim($key, '/'), $names, true);
+        return ReservedPaths::isGuardKey($diskConfig, $key);
     }
 
     private function assertDisk(string $disk): void
@@ -5557,9 +5506,6 @@ class FileManager
 
     /** Largest stored file scanForViruses() stages to a temp file for the scanner. */
     private const SCAN_MAX_BYTES = 512 * 1024 * 1024;
-
-    /** Internal directories that must never be exposed or modified by users. */
-    private const SYSTEM_PREFIXES = ['_fluxfiles/', '_variants/'];
 
     /** Extensions that are always blocked regardless of allowedExt. */
     private const DANGEROUS_EXTENSIONS = [

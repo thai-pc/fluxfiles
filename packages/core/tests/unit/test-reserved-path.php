@@ -1,11 +1,11 @@
 <?php
 
 /**
- * Reserved-namespace rule — FileManager::isReservedKey() is the ONE
+ * Reserved-namespace rule — ReservedPaths::isReservedKey() is the ONE
  * implementation of "is this path FluxFiles-internal", shared by
- * assertNotSystem()/isReservedSystemPath(), isSystemKey() (zip),
- * StorageMetadataHandler::isReservedPath() (folder index) and QuotaManager
- * (usage/file-count exclusion).
+ * FileManager (assertNotSystem(), listing, zip), both metadata backends' folder
+ * index (StorageMetadataHandler, Db\MetadataRowLogic), QuotaManager and
+ * ExistingFileIndexer. The FileManager statics are deprecated delegates.
  *
  * The regression this locks in: the rule used to be written out four separate
  * times, and three of those copies compared case-SENSITIVELY. On a
@@ -29,6 +29,10 @@ use FluxFiles\Claims;
 use FluxFiles\DiskManager;
 use FluxFiles\FileManager;
 use FluxFiles\QuotaManager;
+use FluxFiles\ReservedPaths;
+use FluxFiles\Db\Connection;
+use FluxFiles\Db\DbMetadataHandler;
+use FluxFiles\Db\MigrationRunner;
 use FluxFiles\StorageMetadataHandler;
 
 $green = "\033[32m"; $red = "\033[31m"; $cyan = "\033[36m"; $reset = "\033[0m";
@@ -75,13 +79,13 @@ $benign = [
 
 test('isReservedKey: every case variant of _fluxfiles/_variants is reserved', function () use ($hostile) {
     foreach ($hostile as $key) {
-        assertTrue(FileManager::isReservedKey($key), "must be reserved: {$key}");
+        assertTrue(ReservedPaths::isReservedKey($key), "must be reserved: {$key}");
     }
 });
 
 test('isReservedKey: look-alike segments are NOT reserved (no over-blocking)', function () use ($benign) {
     foreach ($benign as $key) {
-        assertTrue(!FileManager::isReservedKey($key), "must be allowed: {$key}");
+        assertTrue(!ReservedPaths::isReservedKey($key), "must be allowed: {$key}");
     }
 });
 
@@ -237,10 +241,69 @@ test('WarnThrottle: fires once per window per key', function () {
 
 test('audit 2026-12-06: Windows aliases of _fluxfiles/_variants are reserved too', function () {
     foreach (['_fluxfiles.', '_fluxfiles ', '_fluxfiles. .', '_fluxfiles::$INDEX_ALLOCATION', '_fluxfiles:x', '_FLUXF~1', 't/_variants./a.webp', '_VARIA~2/a'] as $k) {
-        assertTrue(\FluxFiles\FileManager::isReservedKey($k), "{$k} must be reserved");
+        assertTrue(ReservedPaths::isReservedKey($k), "{$k} must be reserved");
     }
     foreach (['_fluxfilesx', 'photo~1', 'docs/notes. txt', 'fluxfiles'] as $k) {
-        assertTrue(!\FluxFiles\FileManager::isReservedKey($k), "{$k} is an ordinary name");
+        assertTrue(!ReservedPaths::isReservedKey($k), "{$k} is an ordinary name");
+    }
+});
+
+$aliases = ['_FLUXFILES/x', '_fluxfiles./x', '_FLUXF~1/x', 'a/_Variants/b', '_fluxfiles:s/x'];
+
+test('the deprecated FileManager statics agree with ReservedPaths (modules built on an older core call them)', function () use ($hostile, $benign, $aliases) {
+    [$fm] = rpEnv();
+    foreach (array_merge($hostile, $benign, $aliases, ['a.txt.meta.json', 'a.txt']) as $k) {
+        assertTrue(FileManager::isReservedKey($k) === ReservedPaths::isReservedKey($k), "isReservedKey parity: {$k}");
+        assertTrue($fm->isReservedSystemPath($k) === ReservedPaths::isReserved($k), "isReservedSystemPath parity: {$k}");
+    }
+    $cfg = ['hidden_files' => ['.htaccess']];
+    assertTrue(FileManager::isGuardKey($cfg, '.htaccess') && ReservedPaths::isGuardKey($cfg, '.htaccess'), 'isGuardKey parity');
+});
+
+test('DB backend: the folder index refuses case and alias spellings of _fluxfiles/_variants (was a case-sensitive copy)', function () use ($aliases) {
+    $root = sys_get_temp_dir() . '/fluxfiles-rp-db-' . uniqid();
+    @mkdir($root, 0777, true);
+    $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root, 'url' => '/storage']]);
+    $conn = new Connection('sqlite::memory:');
+    (new MigrationRunner($conn))->migrate(__DIR__ . '/../../db/migrations');
+    $db = new DbMetadataHandler($conn, $dm);
+    foreach ($aliases as $k) {
+        $db->trackDir('local', $k);
+        $db->trackParents('local', $k . '/deeper/file.txt');
+    }
+    $db->trackParents('local', 'ok/_FLUXFILES/x.txt'); // a key under a reserved segment indexes nothing
+    $db->trackParents('local', 'ok/sub/x.txt');        // control: ordinary folders still are
+    $dirs = array_keys($db->dirsCreated('local'));
+    sort($dirs);
+    assertTrue($dirs === ['ok', 'ok/sub'], 'only ordinary folders are indexed, got ' . json_encode($dirs));
+    exec('rm -rf ' . escapeshellarg($root));
+});
+
+test('JSON backend: listing hides a case-variant _FLUXFILES folder like the real one', function () {
+    [$fm, , , $root] = rpEnv();
+    @mkdir($root . '/_FLUXFILES', 0777, true);
+    @mkdir($root . '/docs', 0777, true);
+    $names = array_map(static fn (array $e): string => (string) ($e['name'] ?? $e['basename'] ?? ''), $fm->list('local', '')['items'] ?? $fm->list('local', ''));
+    assertTrue(in_array('docs', $names, true), 'docs listed: ' . json_encode($names));
+    assertTrue(!in_array('_FLUXFILES', $names, true), '_FLUXFILES hidden');
+});
+
+test('every isReserved*/isInternal*/isSystem* helper under api/ goes through ReservedPaths', function () {
+    $api = realpath(__DIR__ . '/../../api');
+    $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($api, \FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $file) {
+        if ($file->getExtension() !== 'php' || $file->getFilename() === 'ReservedPaths.php') {
+            continue;
+        }
+        $src = (string) file_get_contents($file->getPathname());
+        if (!preg_match_all('/function\s+(is(?:Reserved|Internal|System)\w*)\s*\([^)]*\)[^{]*\{/', $src, $m, PREG_OFFSET_CAPTURE)) {
+            continue;
+        }
+        foreach ($m[0] as $i => [$head, $off]) {
+            $body = substr($src, $off + strlen($head), 600);
+            $body = substr($body, 0, (int) (strpos($body, "\n    }") ?: strlen($body)));
+            assertTrue(str_contains($body, 'ReservedPaths::'), basename($file->getPathname()) . '::' . $m[1][$i][0] . '() must delegate to ReservedPaths');
+        }
     }
 });
 

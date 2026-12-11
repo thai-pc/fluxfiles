@@ -60,14 +60,14 @@ trait MetadataRowLogic
         return $this->rowDiskNames[$key] ?? $key;
     }
 
+    /**
+     * Never index _fluxfiles/ or _variants/ at any depth. This is the one
+     * case-insensitive rule, Windows aliases included; it used to be a
+     * case-sensitive copy here.
+     */
     private function isReservedPath(string $key): bool
     {
-        foreach (explode('/', trim($key, '/')) as $seg) {
-            if ($seg === '_fluxfiles' || $seg === '_variants') {
-                return true;
-            }
-        }
-        return false;
+        return \FluxFiles\ReservedPaths::isReservedKey($key);
     }
 
     private function isHiddenPath(string $key): bool

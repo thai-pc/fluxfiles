@@ -569,7 +569,7 @@ class StorageMetadataHandler implements
                 continue;
             }
             // Adapter-written guard files (disk config `hidden_files`) are never hits.
-            if (FileManager::isGuardKey($diskConfig, $fileKey)) {
+            if (ReservedPaths::isGuardKey($diskConfig, $fileKey)) {
                 continue;
             }
             // Dotfiles (.env, .gitignore, …) are hidden from search unless opted in.
@@ -621,12 +621,12 @@ class StorageMetadataHandler implements
      * _fluxfiles/ or image variants in _variants/). These must never enter the
      * folder index or surface in folder search at any depth.
      *
-     * Delegates to FileManager::isReservedKey() — the one case-insensitive
+     * Delegates to ReservedPaths::isReservedKey() — the one case-insensitive
      * implementation of the rule (see its docblock for why the fold matters).
      */
     private function isReservedPath(string $key): bool
     {
-        return FileManager::isReservedKey($key);
+        return ReservedPaths::isReservedKey($key);
     }
 
     /**
@@ -2322,7 +2322,7 @@ class StorageMetadataHandler implements
             if (is_int($k)) $k = (string) $k;
             if (!is_string($k)) continue;
             $k = trim($k, '/');
-            if ($k === '' || $k === '_fluxfiles' || str_contains($k, '/_fluxfiles')) continue;
+            if ($k === '' || ReservedPaths::isReservedKey($k)) continue;
             $set[$k] = $isList ? null : (is_numeric($vv) ? (int) $vv : null);
         }
         return $set;
