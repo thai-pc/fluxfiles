@@ -1,0 +1,150 @@
+# Versioned module contract: `ModuleHost`, a core module API level, one capability interface per module
+
+> Status: **proposed** (2026-12-11). Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
+> Free/core record: this covers the core side of the boundary, meaning what core offers modules and how it calls them. It names each paid module's interface but not its design. Those designs live in `fluxfiles-private-docs`.
+
+## Problem
+
+Core gates paid modules with the three-layer check in `ModuleRegistry` (installed, licensed, claim). After the gate, the two sides know each other only by convention.
+
+**Core → module.** About 30 call sites call a module method by name on whatever `require()` returned:
+- `Http/Handlers/{ModuleHandlers,SharingHandlers,ComplianceHandlers}.php`, `FileManagerFactory`, and the `sso` routes in `index.php`;
+- the same calls again in `laravel/src/Http/Controllers/FluxFilesController.php` (about 20) and `wordpress/includes/FluxFilesApi.php` (about 20).
+
+Five call sites go through a typed capability interface (`requireCapability()` with `NotifyProviderInterface`, `RetentionProviderInterface`, `FixityProviderInterface` or `AuditVerifierInterface`). `PublicRoutes` checks `PublicModuleInterface` itself. Everything else is duck-typed. `FileManagerFactory` hard-codes `\FluxFiles\Versioning\VersioningModule` and `\FluxFiles\Webhooks\WebhooksModule`, which ignores `ModuleRegistry::register()`, and it probes `method_exists($versioning, 'move')`. Two interface signatures have already drifted from the modules:
+- the fixity check takes a 5th argument, `$rebaseline`, that is not in the interface, so core checks the arity with reflection;
+- `runRetention` has a `$dryRun` default that the interface lacks.
+
+**Module → core.** A survey of the 13 modules (2026-12-11) found:
+
+| What modules use | Examples | Problem |
+|---|---|---|
+| About 18 `FileManager` methods | `validateUserPath` (7 modules), `assertCanModifyScopedPath` (6), `assertCanUseScopedPath` (4), `writeScopedFile` (3), `attachDerivedFile`, `attachCopiedFile`, `writeScopedStream`, `withIndexBatch`, `assertCanReadTree`, `isReservedSystemPath`, `filesystemFor`, `scopedKey`, `relativeKey`, `isVisibleKey`, `visibleFiles`, `isHeld`, `removeKeys`, `retentionRules`; one module builds its own `FileManager` and calls `upload` and the `set*` hooks | Item 6 splits `FileManager` into services. Every one of these calls would break, in private repos that core's CI cannot see. |
+| Copied core values | `StorageMetadataHandler::INTERNAL_WRITE` (3 modules), the private `FileManager::DANGEROUS_EXTENSIONS`, `AuditLogStorage::MAX_LIST`, `OidcDiscovery`'s cache-key rule | A change in core silently diverges from the copies. |
+| Compatibility probes | `method_exists($fm, 'assertCanUseScopedPath')` (4 modules), `method_exists($fm, 'retentionRules')`, plus a `ReflectionProperty` read of the **private** `FileManager::$claims`; `method_exists($discovery, 'forgetJwks')` | Every new core API costs a probe in each module. The reflection read breaks on any rename. |
+| Runtime version check | none (only the WordPress Pro add-on compares versions) | `requires_core` is enforced when a module is installed (`UpdateClient`, `pack-modules.php`), but not at runtime. A module copied in by hand, or left behind by a core downgrade, runs against an API it was not built for and fails deep inside a request. |
+
+The [integration contract](../reference/INTEGRATION-CONTRACT.md) already says "a versioned module API is planned for 2.0". This record is that plan.
+
+## Decision
+
+### 1. A core module API level
+
+- `ModuleHost::API = 2` is the major level of the module-facing API: everything in §2–§4. Level 1 is the current, unversioned convention. The level increases only when something a module uses breaks. Additions do not change it; a module that needs an addition raises its `requires_core` floor, as today.
+- A module opts in with a new interface:
+
+  ```php
+  interface VersionedModuleInterface extends ModuleInterface
+  {
+      /** The ModuleHost::API level this build targets. */
+      public static function coreApi(): int;
+  }
+  ```
+
+  It is a new interface, not a new method on `ModuleInterface`. Adding an abstract method there would fatal on load for every module already installed.
+- `ModuleRegistry::require()` / `requireServer()` gain a fourth check, after the three layers:
+  - `coreApi() < API` → **501 `module_update_required`** (an existing code);
+  - `coreApi() > API` → **501 `core_update_required`** (a new code; needs `error.core_update_required` in all 16 locales);
+  - a module without `VersionedModuleInterface` is treated as level 1. It is accepted until core 2.0 and refused with `module_update_required` from 2.0 on.
+- `fluxfiles license status`, `about` and the licence panel (`LicenseStatus`) report each module's level next to `requires_core`, so a mismatch shows up before the first failing request.
+
+### 2. `ModuleHost`: the one object a module gets from core
+
+`FluxFiles\ModuleHost` is a `final` class created per request by core. Modules receive it instead of `FileManager`, `DiskManager`, `Claims` and the metadata repository. It exposes exactly the surface the survey found, under stable names, and delegates to whichever core service owns each part today. After item 6, those services are the split pieces of `FileManager`.
+
+| Group | Methods (delegate today) |
+|---|---|
+| Identity | `claims(): Claims`. `Claims` itself stays the module-facing view of the token; item 7, the claim registry, narrows it later. |
+| Paths | `validateUserPath`, `assertCanUse`, `assertCanModify`, `assertCanReadTree`, `scopedKey`, `relativeKey`, `isVisibleKey`, `isReserved` (→ `ReservedPaths`), `isHeld` |
+| Storage | `filesystem(disk)` (→ `filesystemFor`), `diskConfig(disk)`, `presignGetUrl(...)`, `visibleFiles(...)` |
+| Writes | `writeFile`, `writeStream`, `attachDerivedFile`, `attachCopiedFile`, `removeKeys`, `withIndexBatch` |
+| Metadata | `metadata(): MetadataRepositoryInterface` (holds, audit purge, owner lookups) |
+| Policy | `retentionRules()`. This replaces the reflection read of `FileManager::$claims`. |
+| Services | `audit(action, context)`, `license(): LicenseCheckInterface`, `mailer()`, `streamSecret()` |
+| Public side | `forPublic(Claims $owner): ModuleHost`: a host for a recipient request (Intake upload) whose file manager is wired by `FileManagerFactory::wireForPublic()`, with quota, virus/DLP scanners and stream secret wired exactly like core's. This replaces a module building its own `FileManager` and calling `set*` hooks. |
+
+The copied values become public constants on `ModuleHost`, and the copies are deleted from the modules:
+- `INTERNAL_WRITE`;
+- `DANGEROUS_EXTENSIONS`, read from `FileManager`'s list, which stays its single home;
+- `AUDIT_MAX_LIST`.
+
+**Module-facing statics.** Some core helpers that modules call statically stay as they are. They are now covered by `ModuleHost::API`, so changing one of them breaks the level:
+- `ApiException`, `JwtCompat`, `Log`, `I18n`;
+- `Mail\*` (`MailMessage`, `MailTransportInterface`, `MailException`), `NotifySupport`;
+- `RangeStreamer`, `ShareGrant`, `ImageToken`, `MediaEndpoint::xaccelUri`;
+- `SsrfGuard`, `OidcDiscovery`, `SsoBootToken`, `SsoStateToken`, `HttpTransportInterface`;
+- `AuditChain`, `AuditLogStorage::exportAll`, `PublicContext`, `fluxfiles_token()`.
+
+A test lists them, and any core class outside the list that a module references counts as internal. `ModuleHost` itself carries the instance surface.
+
+### 3. One capability interface per module
+
+Each module implements one interface that names every method core calls on it. Core resolves it with `requireCapability()`, so a module that lacks it answers `501 module_update_required` instead of a fatal "call to undefined method". The interfaces live in `api/Module/` (namespace `FluxFiles\Module\`). Their methods take `ModuleHost` plus the request values:
+
+| Module | Interface | Methods (core's call sites) |
+|---|---|---|
+| share | `ShareProvider` | `createShare`, `listShares`, `revokeShare`, `analytics`; public side `PublicModuleInterface`, notices `NotifyProviderInterface` |
+| intake | `IntakeProvider` | `createPortal`, `listPortals`, `revokePortal`, `analytics`; public and notices as share |
+| versioning | `VersioningProvider` | `listVersions`, `restore`, plus the hooks `keep`, `purge`, `move` (`move` becomes required: no more `method_exists`) |
+| webhooks | `WebhookDispatcher` | `dispatch`, `test` |
+| ai | `AiVisionProvider` | `configured`, `run` |
+| ocr | `OcrProvider` | `available`, `run` |
+| virus | `VirusScanner` | `available`, `scanPath` |
+| dlp | `DlpScanner` | `available`, `scanPath` |
+| backup | `BackupProvider` | `run` |
+| c2pa | `C2paProvider` | `available`, `verify`, `sign` |
+| audit-export | `AuditExportProvider` | `export`, `purge`; plus `FixityProviderInterface` (gains `$rebaseline`) and `AuditVerifierInterface` |
+| legal-hold | `LegalHoldProvider` | `place`, `release`, `list`; plus `RetentionProviderInterface` (gains the `$dryRun = true` default) |
+| sso | `SsoProvider` | `login`, `callback`, `exchange` |
+
+The existing four interfaces stay. Their two drifted signatures are corrected at level 2, which is allowed because it is a major level.
+
+### 4. `FileManagerFactory` resolves modules through `ModuleRegistry`
+
+- `wire()` gets the versioning hooks and the webhook dispatcher from `ModuleRegistry::classFor()` and the `VersioningProvider` / `WebhookDispatcher` interfaces. It stops naming module classes. The gating rules do not change: passive hooks are wired whenever the module is installed and licensed, and the fail-closed scanners resolve their gate lazily inside the callback (see the class docblock; this is load-bearing).
+- New `wireForPublic(Claims $owner, DiskManager, MetadataRepositoryInterface, string $streamSecret)` builds the file manager behind `ModuleHost::forPublic()`.
+
+### 5. Adapters
+
+The Laravel and WordPress module routes go through `requireCapability()` and the same interfaces, and build a `ModuleHost` with the core factory `ModuleHost::for($fm, $claims, $disks, $meta, …)` in the same way core does. They do not build it by hand. Making the adapters call core's handlers directly, instead of mirroring them, belongs to the route-manifest shared helpers (item 1) and is not part of this work.
+
+## Transition
+
+Modules are released on their own, against core floors (see the paid-module release rules in `.claude/CLAUDE.md`). A core release and 13 module releases cannot land in one step, so level 2 arrives in three stages:
+
+1. **Core minor (1.x): both levels work.**
+   - Add `ModuleHost`, `VersionedModuleInterface`, the `api/Module/*` interfaces, the API check, `wireForPublic()` and `core_update_required`.
+   - Each call site in core, Laravel and WordPress takes the interface path when the module implements it, and the current by-name path otherwise. This is one `instanceof` per call site, and every such branch carries a `// level-1, remove in 2.0` marker that a test counts.
+   - The adapters get a floor bump to this core.
+2. **Module releases.** Each module implements `VersionedModuleInterface` (`coreApi() = 2`) and its provider interface, uses `ModuleHost` and its constants, and drops its probes, its reflection read and its copied values. Its `requires_core` becomes the stage-1 core. That floor is the first core that calls the module through the new interface, which follows the floor rule. Until core 2.0, a module keeps its level-1 public method names as thin wrappers, so an adapter still on an older floor keeps working.
+3. **Core 2.0: level 1 goes.** The by-name branches and the marker test are deleted, and a module without level 2 gets `501 module_update_required`. The WordPress Pro add-on bundles share and intake, so it ships the level-2 builds before the WordPress plugin moves to core 2.0.
+
+## Plan (one PR each, CI green before the next)
+
+1. **This design** and its allowlist entry in `test-no-paid-specs-public.php`.
+2. **Core: the API level.**
+   - Add `VersionedModuleInterface` and `ModuleHost::API`.
+   - Add the API check in `require()`, `requireServer()` and `requireCapability()`.
+   - Add `core_update_required` in all 16 locales.
+   - Report the level in `about`, `license status` and the licence panel.
+   - Tests: a fake module registered through `ModuleRegistry::register()` at levels 1, 2 and 3.
+3. **Core: `ModuleHost`, its constants, `wireForPublic()`; `FileManagerFactory` through the registry.**
+   - `test-module-host.php` checks that every method delegates and that the constants equal their core sources.
+   - A test pins the list of module-facing statics.
+4. **Core: the 13 capability interfaces, with dual-path call sites** in `Http/Handlers/*`, `index.php` (sso) and `FileManagerFactory`.
+   - Fake level-2 modules cover each route group.
+   - The marker test counts the level-1 branches.
+5. **Laravel and WordPress: the same dual path.** Floors move to the stage-1 core.
+6. **Release** the core minor, then Laravel and WordPress.
+7. **Modules, in their private repos,** one at a time:
+   - virus and dlp first, because they only scan;
+   - then ocr, ai, c2pa, backup, webhooks, versioning, legal-hold, audit-export, sso;
+   - share and intake last, together with WordPress Pro.
+   - Each module goes through the modules-live rig with a throwaway key, `pack-modules.php`, and a check of its floor by hand.
+8. **Core 2.0:** remove level 1 (see Transition, stage 3). Update the integration contract: `ModuleHost`, the interfaces and the static list are covered by the module API level.
+
+## Not in scope
+
+- A third-party plugin API. Level 2 is for first-party modules. The UI fragment API (`FluxFilesUI.register`, item 5) is the planned extension point for others.
+- `Claims` narrowing (item 7) and the `FileManager` split (item 6). `ModuleHost` is what lets item 6 happen without breaking modules.
+- Releasing modules by edition, which is an open owner decision (phase 5).
