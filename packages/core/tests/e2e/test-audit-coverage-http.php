@@ -34,10 +34,16 @@ $coreDir = realpath(__DIR__ . '/../..');
 // ── 1. Static guard: no mutating route resolves to `unknown` ────────────────
 echo "\n{$cyan}══ Audit coverage ══{$reset}\n\n";
 
-$indexSrc = (string) file_get_contents($coreDir . '/api/index.php');
-test('every POST/PUT/DELETE route maps to a named audit action', function () use ($indexSrc) {
-    preg_match_all("#\\\$method === '(?:POST|PUT|DELETE)' && \\\$uri === '(/api/fm/[a-z0-9/_-]+)'#", $indexSrc, $mm);
-    $routes = array_unique($mm[1]);
+test('every POST/PUT/DELETE route maps to a named audit action', function () {
+    // The route manifest is the route table (CI holds it equal to what index.php serves,
+    // whether a route still has a branch there or is served by Http\Handlers).
+    $routes = [];
+    foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
+        if (in_array($route->method, ['POST', 'PUT', 'DELETE'], true) && $route->auth !== 'public' && !str_starts_with($route->path, '/api/fm/tus')) {
+            $routes[] = $route->path;
+        }
+    }
+    $routes = array_values(array_unique($routes));
     assertTrue(count($routes) > 30, 'found the route table (' . count($routes) . ')');
     // Pre-auth: no Claims, nothing to audit against.
     $preAuth = ['/api/fm/sso/exchange'];
