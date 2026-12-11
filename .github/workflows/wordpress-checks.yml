@@ -1,0 +1,128 @@
+name: WordPress plugin checks
+
+# What WordPress.org review and real sites do to the plugin zip, in a real WordPress
+# (official wordpress + wordpress:cli + database images): Plugin Check, and activation
+# with WP_DEBUG on the oldest databases WordPress supports. Separate from Tests because
+# it is slow (Docker, Plugin Check over the whole zip) and only the plugin's inputs can
+# change its result. wordpress-release.yml runs Plugin Check again on the exact release
+# zip before publishing it.
+on:
+  pull_request:
+    paths:
+      - "packages/wordpress/**"
+      - "packages/core/api/**"
+      - "packages/core/composer.json"
+      - "packages/core/composer.lock"
+      - "scripts/build-wordpress.sh"
+      - ".github/workflows/wordpress-checks.yml"
+  push:
+    branches: [master]
+    paths:
+      - "packages/wordpress/**"
+      - "packages/core/api/**"
+      - "packages/core/composer.json"
+      - "packages/core/composer.lock"
+      - "scripts/build-wordpress.sh"
+      - ".github/workflows/wordpress-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wordpress-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  wp-zip:
+    name: Build the plugin zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # the build stamps the bundled core version from the latest core-v* tag
+          fetch-depth: 0
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.2'
+          extensions: gd, curl, json, openssl, mbstring, fileinfo, zip
+          tools: composer
+          coverage: none
+
+      - name: Build the free plugin zip
+        run: bash scripts/build-wordpress.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fluxfiles-zip
+          path: build/fluxfiles.zip
+          retention-days: 3
+
+  wp-plugin-check:
+    name: WordPress.org Plugin Check
+    needs: wp-zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: fluxfiles-zip
+          path: build
+
+      # Plugin Check (default + experimental checks) and the PrefixAllGlobals sniff;
+      # fails on any ERROR, prints the warnings. A deliberately broken sentinel plugin
+      # must fail first, so a checker that does nothing cannot pass.
+      - name: Plugin Check on the zip
+        run: bash packages/wordpress/tests/real-wp/plugin-check.sh build/fluxfiles.zip
+
+  wp-old-db-activation:
+    name: Activation with WP_DEBUG (${{ matrix.db }})
+    needs: wp-zip
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # WordPress supports MySQL >= 5.5.5 / MariaDB >= 5.5 ($required_mysql_version).
+        # mysql:5.6 and mariadb:10.1 are the oldest official images that still start on
+        # the runners; mysql:8 is what most hosts run now.
+        db: ['mysql:5.6', 'mariadb:10.1', 'mysql:8']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: fluxfiles-zip
+          path: build
+
+      # The plugin as sites run it today: the newest wordpress-v* release's zip, checked
+      # against the sha256 its catalogue entry publishes (releases before the catalogue
+      # existed have none).
+      - name: Download the latest released plugin zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName \
+            --jq '.[].tagName | select(startswith("wordpress-v"))' | sort -V | tail -1)
+          [ -n "$TAG" ] || { echo "::error::no wordpress-v* release found"; exit 1; }
+          mkdir -p build/previous
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir build/previous \
+            --pattern 'fluxfiles-*.zip' --pattern 'wordpress-catalogue.json'
+          ZIP=$(ls build/previous/fluxfiles-*.zip)
+          if [ -f build/previous/wordpress-catalogue.json ]; then
+            WANT=$(jq -r '.wordpress.sha256' build/previous/wordpress-catalogue.json)
+            GOT=$(sha256sum "$ZIP" | cut -d' ' -f1)
+            [ "$WANT" = "$GOT" ] || { echo "::error::$ZIP sha256 $GOT, catalogue says $WANT"; exit 1; }
+          fi
+          echo "Previous release: $TAG ($ZIP)"
+          echo "PREV_ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Fresh activation + upgrade from the latest release (${{ matrix.db }})
+        run: bash packages/wordpress/tests/real-wp/activation.sh build/fluxfiles.zip "${{ matrix.db }}" "$PREV_ZIP"
