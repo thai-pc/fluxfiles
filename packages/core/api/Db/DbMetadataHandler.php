@@ -382,7 +382,7 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $diskConfig = $this->diskManager->config($this->publicDisk($disk));
         foreach ($this->x->select($sql, $params) as $row) {
             $fileKey = $row['path'];
-            if ($this->isReservedPath($fileKey) || \FluxFiles\FileManager::isGuardKey($diskConfig, $fileKey)) {
+            if ($this->isReservedPath($fileKey) || \FluxFiles\ReservedPaths::isGuardKey($diskConfig, $fileKey)) {
                 continue;
             }
             if (\FluxFiles\HiddenNames::matches($fileKey, $prefix)) {

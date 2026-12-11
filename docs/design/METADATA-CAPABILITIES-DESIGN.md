@@ -1,6 +1,6 @@
 # Metadata capabilities: narrow interfaces instead of `instanceof` and `method_exists`
 
-> Status: **proposed** (2026-12-11). Part of the 2.0 plan (phase 3, item 3). Follows [ONE-SQL-HANDLER-DESIGN.md](ONE-SQL-HANDLER-DESIGN.md).
+> Status: **built** (2026-12-11): §1–§2 in PR 428, §3 in the `ReservedPaths` PR; ships with the next core release. Part of the 2.0 plan (phase 3, item 3). Follows [ONE-SQL-HANDLER-DESIGN.md](ONE-SQL-HANDLER-DESIGN.md).
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem
@@ -105,8 +105,9 @@ The dev router `router.php` keeps its own inline `_fluxfiles` segment check. It 
 3. **`ReservedPaths`:**
    - move the rule, delegate the old `FileManager` statics, and switch every caller;
    - make `MetadataRowLogic` use it;
-   - add `test-reserved-paths.php`, moving the reserved-key cases from the existing tests and adding DB-index cases for `_FLUXFILES/x`, `_fluxfiles./x` and `_FLUXF~1/x` on SQLite;
-   - extend the grep guard so that no `isReservedKey`/`isGuardKey` body outside `ReservedPaths` splits on `/` and compares to `_fluxfiles`.
+   - extend `test-reserved-path.php`: the rule cases run against `ReservedPaths`, plus parity with the deprecated delegates and DB-index cases for `_FLUXFILES/x`, `_fluxfiles./x` and `_FLUXF~1/x` on SQLite;
+   - the folder listing (`hiddenFromListing`) and the JSON `dirs.json` reader, which compared to a literal `_fluxfiles`, use the rule too;
+   - a guard requires every `isReserved*`/`isInternal*`/`isSystem*` helper under `api/` to go through `ReservedPaths`.
    - Verify the WordPress build (whole `api/` is copied; `check-wp-dist.php`) and the adapter floor guard. The Laravel and WordPress handlers inherit everything from `DbMetadataHandler`.
 4. **CHANGELOG** under the next core release. Internal refactor; the only behaviour change is the DB-index reserved-path hardening in step 3.
 

@@ -133,12 +133,12 @@ class QuotaManager
             if (!UploadRootGuard::isRootGuardKey($this->diskManager->config($disk), $item->path())) {
                 $bytes += $item->fileSize() ?? 0;
             }
-            // FileManager::isReservedKey() is the single, case-insensitive rule —
+            // ReservedPaths::isReservedKey() is the single, case-insensitive rule —
             // a case-sensitive substring test here let `_FLUXFILES/` files count
             // against the user's quota (and, worse, diverge from what every other
             // caller considers reserved).
-            if (!FileManager::isReservedKey($item->path())
-                && !FileManager::isGuardKey($this->diskManager->config($disk), $item->path())) {
+            if (!ReservedPaths::isReservedKey($item->path())
+                && !ReservedPaths::isGuardKey($this->diskManager->config($disk), $item->path())) {
                 $files++;
             }
         }
@@ -356,12 +356,12 @@ class QuotaManager
             $path = $item->path();
             $size = $item->fileSize() ?? 0;
             $rawTotal += $size; // includes internal — matches getUsage / the quota meter
-            // FileManager::isReservedKey() is the single, case-insensitive rule —
+            // ReservedPaths::isReservedKey() is the single, case-insensitive rule —
             // a case-sensitive substring test here let `_FLUXFILES/` files count
             // against the user's quota (and, worse, diverge from what every other
             // caller considers reserved).
-            if (FileManager::isReservedKey($path)
-                || FileManager::isGuardKey($this->diskManager->config($disk), $path)) {
+            if (ReservedPaths::isReservedKey($path)
+                || ReservedPaths::isGuardKey($this->diskManager->config($disk), $path)) {
                 continue;
             }
             $total += $size;
