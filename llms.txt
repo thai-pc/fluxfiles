@@ -70,6 +70,7 @@ Security rules for an integration:
 - [Guide](https://raw.githubusercontent.com/thai-pc/fluxfiles/master/docs/guides/GUIDE.md): `docs/guides/GUIDE.md`; install, configure, embed (SDK options, events, token refresh), storage disks and BYOB, multi-tenant, security, troubleshooting
 - [Configuration reference](https://raw.githubusercontent.com/thai-pc/fluxfiles/master/docs/reference/CONFIG.md): `docs/reference/CONFIG.md`; every JWT claim and env var, the single source of truth
 - [API reference](https://raw.githubusercontent.com/thai-pc/fluxfiles/master/docs/guides/API.md): `docs/guides/API.md`; every HTTP route
+- [Integration contract](https://raw.githubusercontent.com/thai-pc/fluxfiles/master/docs/reference/INTEGRATION-CONTRACT.md): `docs/reference/INTEGRATION-CONTRACT.md`; what is stable across releases (claims, routes, error codes, iframe messages, SDK, hooks, CLI, MCP tools) and what is internal
 - [Deployment](https://raw.githubusercontent.com/thai-pc/fluxfiles/master/docs/guides/DEPLOYMENT.md): `docs/guides/DEPLOYMENT.md`; nginx and Apache, permissions, upload limits, the DB backend
 - [Migrating](https://raw.githubusercontent.com/thai-pc/fluxfiles/master/docs/guides/MIGRATING.md): `docs/guides/MIGRATING.md`; from Responsive FileManager, RichFilemanager, KCFinder and others
 - [Feature deep dives](https://raw.githubusercontent.com/thai-pc/fluxfiles/master/docs/guides/FEATURES.md): `docs/guides/FEATURES.md`; WebP/AVIF and srcset, watermark, usage dashboard, BYO embeds, white-label
