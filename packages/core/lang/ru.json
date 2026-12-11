@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "Подписка истекла. Продлите для повторной активации.",
       "perpetual": "Бессрочная лицензия — работает; продлите для новых обновлений.",
       "renew_soon": "Продление через {days} дн."
-    }
+    },
+      "panel": {
+          "title": "Платные модули",
+          "state": {
+              "ready": "Готово",
+              "install": "Не установлен",
+              "token": "Выключен в этом токене",
+              "plan": "Нет в вашем тарифе",
+              "key": "Нет лицензионного ключа"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "Разрешите в токене: {claim}"
+          },
+          "sodium_missing": "Нет расширения PHP sodium, поэтому лицензионный ключ невозможно проверить.",
+          "vendor_warning": "Модули устанавливаются в vendor/, и следующий composer install их удалит. Задайте FLUXFILES_STORAGE_PATH."
+      }
   },
   "watermark": {
     "logo": "Логотип",

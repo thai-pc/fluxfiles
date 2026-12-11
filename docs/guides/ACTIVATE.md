@@ -18,7 +18,9 @@ Paste the key from your licence e-mail when asked, then press Enter (or pipe it 
 4. prints the last step: allowing the features in the token your app mints (see
    [§3](#3-allow-the-feature-in-the-token)).
 
-Check the result any time with `fluxfiles license status`. Pass `--no-install` to store the
+Check the result any time with `fluxfiles license status`, or in the UI: an operator token
+(the `audit` permission, no `prefix`) shows a **Paid modules** panel in the usage dashboard
+that names the step each module still needs. Pass `--no-install` to store the
 key only. Never pass the key as an argument: it would land in your shell history.
 
 WordPress is different: the free plugin has no licence field; install the **FluxFiles Pro**

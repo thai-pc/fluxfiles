@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "การสมัครหมดอายุ ต่ออายุเพื่อเปิดใช้อีกครั้ง",
       "perpetual": "ใบอนุญาตถาวร — ยังทำงาน; ต่ออายุเพื่อรับอัปเดตใหม่",
       "renew_soon": "ต่ออายุใน {days} วัน"
-    }
+    },
+      "panel": {
+          "title": "โมดูลแบบชำระเงิน",
+          "state": {
+              "ready": "พร้อมใช้งาน",
+              "install": "ยังไม่ได้ติดตั้ง",
+              "token": "ปิดอยู่ในโทเค็นนี้",
+              "plan": "ไม่อยู่ในแผนของคุณ",
+              "key": "ไม่มีคีย์ไลเซนส์"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "อนุญาตในโทเค็น: {claim}"
+          },
+          "sodium_missing": "ไม่มีส่วนขยาย sodium ของ PHP จึงตรวจสอบคีย์ไลเซนส์ไม่ได้",
+          "vendor_warning": "โมดูลถูกติดตั้งใน vendor/ และ composer install ครั้งถัดไปจะลบออก โปรดตั้งค่า FLUXFILES_STORAGE_PATH"
+      }
   },
   "watermark": {
     "logo": "โลโก้",

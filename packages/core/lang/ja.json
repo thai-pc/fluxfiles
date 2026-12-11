@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "サブスクリプションが失効しました。更新で再有効化。",
       "perpetual": "永続ライセンス — 稼働中。新しい更新には更新が必要です。",
       "renew_soon": "{days} 日後に更新。"
-    }
+    },
+      "panel": {
+          "title": "有料モジュール",
+          "state": {
+              "ready": "準備完了",
+              "install": "未インストール",
+              "token": "このトークンでは無効",
+              "plan": "プランに含まれていません",
+              "key": "ライセンスキーがありません"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "トークンで許可: {claim}"
+          },
+          "sodium_missing": "PHP の sodium 拡張機能がないため、ライセンスキーを検証できません。",
+          "vendor_warning": "モジュールは vendor/ にインストールされ、次回の composer install で削除されます。FLUXFILES_STORAGE_PATH を設定してください。"
+      }
   },
   "watermark": {
     "logo": "ロゴ",

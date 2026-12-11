@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "Gói thuê bao đã hết hạn. Gia hạn để kích hoạt lại.",
       "perpetual": "Giấy phép trọn đời — vẫn chạy; gia hạn để nhận bản cập nhật mới.",
       "renew_soon": "Gia hạn sau {days} ngày."
-    }
+    },
+      "panel": {
+          "title": "Module trả phí",
+          "state": {
+              "ready": "Sẵn sàng",
+              "install": "Chưa cài",
+              "token": "Token chưa bật",
+              "plan": "Không có trong gói",
+              "key": "Chưa có licence key"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "Bật trong token: {claim}"
+          },
+          "sodium_missing": "Thiếu extension sodium của PHP nên không xác minh được licence key nào.",
+          "vendor_warning": "Module đang được cài vào vendor/ và sẽ mất sau lần composer install tiếp theo. Hãy đặt FLUXFILES_STORAGE_PATH."
+      }
   },
   "watermark": {
     "logo": "Logo",

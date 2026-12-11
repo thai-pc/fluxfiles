@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "सदस्यता समाप्त। पुनः सक्रिय करने हेतु नवीनीकरण करें।",
       "perpetual": "स्थायी लाइसेंस — अब भी चालू; नए अपडेट हेतु नवीनीकरण करें।",
       "renew_soon": "{days} दिन में नवीनीकरण।"
-    }
+    },
+      "panel": {
+          "title": "सशुल्क मॉड्यूल",
+          "state": {
+              "ready": "तैयार",
+              "install": "इंस्टॉल नहीं",
+              "token": "इस टोकन में बंद",
+              "plan": "आपके प्लान में नहीं",
+              "key": "कोई लाइसेंस कुंजी नहीं"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "टोकन में अनुमति दें: {claim}"
+          },
+          "sodium_missing": "PHP का sodium एक्सटेंशन नहीं है, इसलिए कोई लाइसेंस कुंजी सत्यापित नहीं हो सकती।",
+          "vendor_warning": "मॉड्यूल vendor/ में इंस्टॉल होते हैं और अगला composer install उन्हें हटा देता है। FLUXFILES_STORAGE_PATH सेट करें।"
+      }
   },
   "watermark": {
     "logo": "लोगो",

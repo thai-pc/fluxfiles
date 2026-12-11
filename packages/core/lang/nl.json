@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "Abonnement verlopen. Verleng om te heractiveren.",
       "perpetual": "Eeuwigdurende licentie — draait nog; verleng voor nieuwe updates.",
       "renew_soon": "Verlengt over {days} dagen."
-    }
+    },
+      "panel": {
+          "title": "Betaalde modules",
+          "state": {
+              "ready": "Klaar",
+              "install": "Niet geïnstalleerd",
+              "token": "Uit in dit token",
+              "plan": "Niet in je abonnement",
+              "key": "Geen licentiesleutel"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "Toestaan in het token: {claim}"
+          },
+          "sodium_missing": "De PHP-extensie sodium ontbreekt, dus geen enkele licentiesleutel kan worden gecontroleerd.",
+          "vendor_warning": "Modules worden in vendor/ geïnstalleerd en de volgende composer install verwijdert ze. Stel FLUXFILES_STORAGE_PATH in."
+      }
   },
   "watermark": {
     "logo": "Logo",

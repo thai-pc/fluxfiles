@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "Suscripción caducada. Renueva para reactivar.",
       "perpetual": "Licencia perpetua — sigue activa; renueva para nuevas actualizaciones.",
       "renew_soon": "Se renueva en {days} días."
-    }
+    },
+      "panel": {
+          "title": "Módulos de pago",
+          "state": {
+              "ready": "Listo",
+              "install": "No instalado",
+              "token": "Desactivado en este token",
+              "plan": "No incluido en tu plan",
+              "key": "Sin clave de licencia"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "Permitir en el token: {claim}"
+          },
+          "sodium_missing": "Falta la extensión sodium de PHP, así que no se puede verificar ninguna clave de licencia.",
+          "vendor_warning": "Los módulos se instalan en vendor/ y el próximo composer install los elimina. Define FLUXFILES_STORAGE_PATH."
+      }
   },
   "watermark": {
     "logo": "Logo",

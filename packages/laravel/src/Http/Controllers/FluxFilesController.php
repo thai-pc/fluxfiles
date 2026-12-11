@@ -1178,6 +1178,22 @@ class FluxFilesController
         }
     }
 
+    /** The operator licence panel (core's LicenseStatus): the same gate as core, audit perm + unscoped token. */
+    public function licenseStatus(Request $request): JsonResponse
+    {
+        try {
+            $claims = $this->claims($request);
+            $this->rateLimit($claims, false);
+            if (!$claims->hasPerm('audit') || trim($claims->pathPrefix, '/') !== '') {
+                throw new ApiException('Permission denied', 403, 'forbidden');
+            }
+
+            return $this->ok(\FluxFiles\LicenseStatus::build(\FluxFiles\ModuleRegistry::license(), $claims));
+        } catch (\Throwable $e) {
+            return $this->failure($e);
+        }
+    }
+
     /**
      * Mint a FRESH JWT for the session-authenticated user.
      *

@@ -190,6 +190,9 @@ if ($command === 'license' && ($argv[2] ?? '') === 'status') {
         'status' => $info['status'],
         'source' => $src,
         'sodium' => $sodium,
+        // Per paid module: in_plan, installed and the missing step (no token here: the token
+        // step is judged by the UI panel, GET /api/fm/license/status).
+        'module_status' => \FluxFiles\LicenseStatus::build($lm, null, $_ENV)['modules'],
         'warnings' => [],
     ];
     if (!$sodium) {
@@ -227,6 +230,15 @@ if ($command === 'license' && ($argv[2] ?? '') === 'status') {
         'Source' => $srcLabel,
         'ext-sodium' => $sodium ? 'loaded' : 'MISSING',
     ];
+    $todo = [];
+    foreach ($out['module_status'] as $ms) {
+        if ($ms['next'] === 'install') {
+            $todo[] = $ms['id'] . ' (fluxfiles update ' . $ms['id'] . ')';
+        }
+    }
+    if ($todo !== []) {
+        $rows['Not installed'] = implode(', ', $todo);
+    }
     $w = max(array_map('strlen', array_keys($rows)));
     foreach ($rows as $label => $value) {
         fwrite(STDOUT, '  ' . str_pad($label, $w) . '  ' . $value . "\n");

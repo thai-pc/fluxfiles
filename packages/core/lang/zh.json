@@ -708,6 +708,7 @@
     "edition": {
       "free": "Free",
       "pro": "Pro",
+      "studio": "Studio",
       "agency": "Agency",
       "enterprise": "Enterprise"
     },
@@ -723,7 +724,23 @@
       "expired": "订阅已过期。续订以重新启用。",
       "perpetual": "永久许可 — 仍在运行；续订以获取新更新。",
       "renew_soon": "{days} 天后续订。"
-    }
+    },
+      "panel": {
+          "title": "付费模块",
+          "state": {
+              "ready": "就绪",
+              "install": "未安装",
+              "token": "此令牌未启用",
+              "plan": "不在您的套餐中",
+              "key": "没有许可证密钥"
+          },
+          "hint": {
+              "install": "fluxfiles update {module}",
+              "token": "在令牌中启用：{claim}"
+          },
+          "sodium_missing": "缺少 PHP sodium 扩展，无法验证任何许可证密钥。",
+          "vendor_warning": "模块安装在 vendor/ 中，下次 composer install 会将其删除。请设置 FLUXFILES_STORAGE_PATH。"
+      }
   },
   "watermark": {
     "logo": "徽标",
