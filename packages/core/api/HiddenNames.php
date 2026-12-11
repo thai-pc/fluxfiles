@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FluxFiles;
 
+// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- operator configuration read from the environment (not user input); core is a WordPress-independent library
+
 /**
  * FLUXFILES_HIDDEN_NAMES: file and folder names the operator keeps out of sight
  * (`_thumbs`, `Thumbs.db`, `__MACOSX`). Comma-separated, exact name at any depth,

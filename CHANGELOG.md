@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.78] — 2026-12-11
+
+> Released: `core-v1.9.7`. WordPress 1.3.12 bundles it.
+
+### Fixed
+- Core: `HiddenNames.php` (new in 1.9.6) read `FLUXFILES_HIDDEN_NAMES` from `$_ENV` without the note every other core file carries, so WordPress Plugin Check reported an `InputNotSanitized` warning on the plugin zip. The value is operator configuration, not user input. `scripts/check-wp-dist.php` now fails a zip whose PHP reads `$_ENV` without that note.
+
 ## [1.0.77] — 2026-12-11
 
 > Released: `laravel-v1.1.8` and `wordpress-v1.3.12` (bundles core 1.9.6). Both require core `^1.9.6`.
