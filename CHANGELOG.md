@@ -38,6 +38,9 @@ entry's `> Released:` line names the exact tags it shipped.
 ### Security
 - Docker build context: `.dockerignore` now excludes `storage/license/` (a refreshed licence key) and `storage/modules/` (paid module code). Before, a dev checkout that had run `fluxfiles license refresh` would copy its key into an image built with `docker/Dockerfile` (`COPY . .`). `.gitignore` excludes `packages/core/storage/modules/` too, and `test-dockerignore-private.php` requires both entries.
 
+### Internal
+- **Route manifest, stage 1** (`FluxFiles\Http\RouteManifest`, design `docs/design/ROUTE-MANIFEST-DESIGN.md`): one table of all 96 `/api/fm` routes with their auth, dedicated rate bucket, audit action, paid module and the hosts that serve them. Nothing reads it at runtime yet; CI checks it against core's router, `AuditPolicy`, the rate-limit buckets and both adapters (method + path), so a route can no longer drift between hosts unnoticed.
+
 ## [1.0.78] — 2026-12-11
 
 > Released: `core-v1.9.7`. WordPress 1.3.12 bundles it.

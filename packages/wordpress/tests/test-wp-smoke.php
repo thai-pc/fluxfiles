@@ -1846,6 +1846,55 @@ test('proxy route surface covers every core /api/fm route', function () {
     assertTrue($missing === [], 'core routes not proxied by WordPress: ' . implode(', ', $missing));
 });
 
+test('WordPress serves exactly the core routes the route manifest says it does (method + path)', function () {
+    // Stage 1 of docs/design/ROUTE-MANIFEST-DESIGN.md. Skipped against a core that predates the
+    // manifest (the adapter-core floor guard runs this smoke against the declared floor).
+    if (!class_exists(\FluxFiles\Http\RouteManifest::class)) {
+        return;
+    }
+    $apiSrc = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    // Each register_rest_route($ns, $p . '/path', [...]): every 'methods' inside its own
+    // bracketed arguments, whether one handler or a list of them (GET + PUT + DELETE /metadata).
+    preg_match_all("#register_rest_route\\(\\s*\\\$ns,\\s*\\\$p\\s*\\.\\s*'([^']+)',#", $apiSrc, $calls, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+    $wp = [];
+    foreach ($calls as $call) {
+        $start = $call[0][1] + strlen($call[0][0]);
+        $depth = 0;
+        $end = $start;
+        for ($i = $start, $n = strlen($apiSrc); $i < $n; $i++) {
+            if ($apiSrc[$i] === '[') {
+                $depth++;
+            } elseif ($apiSrc[$i] === ']' && --$depth === 0) {
+                $end = $i;
+                break;
+            }
+        }
+        preg_match_all("#'methods'\\s*=>\\s*'([A-Z]+)'#", substr($apiSrc, $start, $end - $start + 1), $ms);
+        $path = '/api/fm' . preg_replace('#/\(\?P<([a-z_]+)>[^)]*\)#', '/{$1}', $call[1][0]);
+        foreach ($ms[1] as $method) {
+            $wp[$method . ' ' . $path] = true;
+        }
+    }
+    // The plugin's own routes, not core API routes: `token` re-mints the JWT from the WP login
+    // session; `attach` registers a picked file as a WP attachment; the UI page and its assets.
+    foreach (array_keys($wp) as $k) {
+        if (in_array($k, ['GET /api/fm/token', 'POST /api/fm/attach', 'GET /api/fm/public/index.html'], true)
+            || str_starts_with($k, 'GET /api/fm/assets/')) {
+            unset($wp[$k]);
+        }
+    }
+    $expected = [];
+    foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
+        if ($route->servedBy('wordpress')) {
+            $expected[$route->method . ' ' . $route->path] = true;
+        }
+    }
+    $missing = array_keys(array_diff_key($expected, $wp));
+    $extra = array_keys(array_diff_key($wp, $expected));
+    assertTrue($missing === [], 'manifest says WordPress serves these, FluxFilesApi does not: ' . implode(', ', $missing));
+    assertTrue($extra === [], 'FluxFilesApi registers these, the manifest does not list them for WordPress: ' . implode(', ', $extra));
+});
+
 test('every proxied route maps to an existing FluxFilesApi method', function () {
     $apiSrc = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
     preg_match_all("#'callback'\\s*=>\\s*\\[\\\$api,\\s*'([a-zA-Z0-9_]+)'\\]#", $apiSrc, $m);

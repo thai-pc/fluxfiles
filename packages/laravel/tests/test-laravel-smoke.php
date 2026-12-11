@@ -488,6 +488,38 @@ test('proxy route surface covers every core /api/fm route', function () {
     assertTrue($missing === [], 'core routes not proxied by Laravel: ' . implode(', ', $missing));
 });
 
+test('Laravel serves exactly the core routes the route manifest says it does (method + path)', function () {
+    // Stage 1 of docs/design/ROUTE-MANIFEST-DESIGN.md. Skipped against a core that predates the
+    // manifest (the adapter-core floor guard runs this smoke against the declared floor).
+    if (!class_exists(\FluxFiles\Http\RouteManifest::class)) {
+        return;
+    }
+    $src = (string) file_get_contents(__DIR__ . '/../routes/fluxfiles.php') . "\n"
+        . (string) file_get_contents(__DIR__ . '/../src/FluxFilesServiceProvider.php');
+    preg_match_all("#(?:Route::|->)(get|post|put|patch|delete)\\(\\s*'([a-z0-9/_{}.-]+)'#", $src, $m, PREG_SET_ORDER);
+    // The host's own routes under the same prefix, not core API routes: its pages and assets,
+    // and `token` (re-mints the JWT from the Laravel session when the embedded one expires).
+    $hostOnly = ['GET /api/fm/token', 'GET /api/fm/fluxfiles.js', 'GET /api/fm/public/index.html', 'GET /api/fm/assets/{file}',
+        'GET /api/fm/public/share.html', 'GET /api/fm/public/intake.html'];
+    $laravel = [];
+    foreach ($m as $x) {
+        $k = strtoupper($x[1]) . ' /api/fm/' . ltrim($x[2], '/');
+        if (!in_array($k, $hostOnly, true)) {
+            $laravel[$k] = true;
+        }
+    }
+    $expected = [];
+    foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
+        if ($route->servedBy('laravel')) {
+            $expected[$route->method . ' ' . $route->path] = true;
+        }
+    }
+    $missing = array_keys(array_diff_key($expected, $laravel));
+    $extra = array_keys(array_diff_key($laravel, $expected));
+    assertTrue($missing === [], 'manifest says Laravel serves these, routes do not: ' . implode(', ', $missing));
+    assertTrue($extra === [], 'Laravel registers these, the manifest does not list them for Laravel: ' . implode(', ', $extra));
+});
+
 test('public share/intake routes dispatch through PublicRoutes (no legacy PublicLinks.php)', function () {
     $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
     assertTrue(!str_contains($src, 'PublicLinks.php'), 'no PublicLinks.php include');
