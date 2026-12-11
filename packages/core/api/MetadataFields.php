@@ -32,7 +32,7 @@ final class MetadataFields
         foreach (self::TEXT as $field) {
             $value = self::normalize($field, $body[$field] ?? null);
             if ($value === false) {
-                throw new ApiException('Invalid metadata field: ' . $field, 422, 'invalid_metadata', ['field' => $field]);
+                throw new ApiException('Invalid metadata field', 422, 'invalid_metadata', ['field' => $field]);
             }
             $out[$field] = $value;
         }

@@ -405,7 +405,7 @@
     "sso_state_token_invalid": "Votre session de connexion a expiré. Veuillez vous reconnecter.",
     "metadata_export_unavailable": "L'exportation des métadonnées nécessite le backend de stockage en base de données.",
     "metadata_import_unavailable": "L'importation des métadonnées nécessite le backend de stockage en base de données.",
-    "metadata_import_rejected": "Importation refusée — une ou plusieurs lignes sont hors de portée.",
+    "metadata_import_rejected": "Importation refusée — une ou plusieurs lignes sont hors de portée ou invalides.",
     "invalid_metadata": "Le champ de métadonnées « {field} » doit être du texte.",
     "legal_hold_active": "Cet élément fait l'objet d'une conservation légale et ne peut pas être modifié.",
     "legal_hold_not_found": "Cette conservation légale est introuvable.",

@@ -145,7 +145,12 @@ final class MetadataHandlers
             }
         }, $claims->ownerOnly ? $claims->userId : null);
         if ($result['errors'] !== []) {
-            throw new ApiException('Import rejected — one or more rows are out of scope', 422, 'metadata_import_rejected', ['errors' => $result['errors']]);
+            // Only type errors: say so, not "out of scope".
+            $types = array_column($result['errors'], 'error');
+            if (array_unique($types) === ['invalid_metadata']) {
+                throw new ApiException('Invalid metadata field', 422, 'invalid_metadata', ['field' => (string) ($result['errors'][0]['field'] ?? ''), 'errors' => $result['errors']]);
+            }
+            throw new ApiException('Import rejected — one or more rows are out of scope or invalid', 422, 'metadata_import_rejected', ['errors' => $result['errors']]);
         }
         return $result;
     }

@@ -405,7 +405,7 @@
     "sso_state_token_invalid": "La sessione di accesso è scaduta. Effettua nuovamente l'accesso.",
     "metadata_export_unavailable": "L'esportazione dei metadati richiede il backend di archiviazione su database.",
     "metadata_import_unavailable": "L'importazione dei metadati richiede il backend di archiviazione su database.",
-    "metadata_import_rejected": "Importazione rifiutata — una o più righe sono fuori dall'ambito consentito.",
+    "metadata_import_rejected": "Importazione rifiutata — una o più righe sono fuori dall'ambito consentito o non valide.",
     "invalid_metadata": "Il campo dei metadati «{field}» deve essere testo.",
     "legal_hold_active": "Questo elemento è soggetto a blocco legale e non può essere modificato.",
     "legal_hold_not_found": "Blocco legale non trovato.",

@@ -405,7 +405,7 @@
     "sso_state_token_invalid": "您的登录会话已过期，请重新登录。",
     "metadata_export_unavailable": "元数据导出需要数据库存储后端。",
     "metadata_import_unavailable": "元数据导入需要数据库存储后端。",
-    "metadata_import_rejected": "导入被拒绝——一行或多行超出了允许的范围。",
+    "metadata_import_rejected": "导入被拒绝——一行或多行超出了允许的范围或无效。",
     "invalid_metadata": "元数据字段“{field}”必须是文本。",
     "legal_hold_active": "该项目处于法律保留状态，无法修改。",
     "legal_hold_not_found": "未找到该法律保留。",

@@ -1784,6 +1784,23 @@ test('L11: 403s carry the codes core uses (disk_denied / permission_denied) and 
     assertTrue(preg_match_all('/new ApiException\((?:[^;]*?),\s*403\s*\)/s', $src, $m) === 0, 'codeless 403 left: ' . json_encode($m[0] ?? []));
 });
 
+test('L11b: PUT /metadata refuses non-text fields (422 invalid_metadata) and joins a tags list', function () {
+    // The check ships with core >= the release that added MetadataFields; the floor core lacks it.
+    if (!class_exists(\FluxFiles\MetadataFields::class)) {
+        return;
+    }
+    $ctrl = freshController();
+    $auth = bearer(['perms' => ['read', 'write']]);
+    $r = $ctrl->saveMetadata(new Request('PUT', ['disk' => 'local', 'key' => 'docs/meta-types.txt', 'title' => 5], $auth));
+    assertEqual(422, $r->getStatusCode(), 'a number title is refused');
+    assertEqual('invalid_metadata', $r->getData()['error_code'] ?? null, 'invalid_metadata');
+    assertEqual('title', $r->getData()['error_params']['field'] ?? null, 'names the field');
+    $r = $ctrl->saveMetadata(new Request('PUT', ['disk' => 'local', 'key' => 'docs/meta-types.txt', 'title' => 't', 'tags' => ['a', 'b']], $auth));
+    assertEqual(200, $r->getStatusCode(), 'a tags list is accepted');
+    $r = $ctrl->getMetadata(new Request('GET', ['disk' => 'local', 'key' => 'docs/meta-types.txt'], $auth));
+    assertEqual('a, b', $r->getData()['data']['tags'] ?? null, 'tags stored joined with ", "');
+});
+
 test('L12: assets are immutable when versioned (?v=), else ETag + a real 304', function () use ($ffTmp) {
     @mkdir($ffTmp . '/core-assets/assets', 0775, true);
     file_put_contents($ffTmp . '/core-assets/assets/fm.js', 'console.log(1);');

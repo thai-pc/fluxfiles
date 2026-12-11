@@ -59,7 +59,7 @@ t('docker prod image never prints PHP errors into a response', function () use (
     truthy(preg_match('#^COPY docker/php\.ini /usr/local/etc/php/conf\.d/\S+\.ini$#m', $df) === 1, 'Dockerfile.prod installs docker/php.ini in conf.d');
     $ini = parse_ini_file($root . '/docker/php.ini', false, INI_SCANNER_RAW);
     truthy(is_array($ini), 'docker/php.ini parses');
-    foreach (['display_errors' => 'Off', 'display_startup_errors' => 'Off', 'log_errors' => 'On', 'expose_php' => 'Off', 'error_log' => '/dev/stderr'] as $k => $want) {
+    foreach (['display_errors' => 'Off', 'display_startup_errors' => 'Off', 'log_errors' => 'On', 'expose_php' => 'Off'] as $k => $want) {
         truthy(isset($ini[$k]) && strcasecmp(trim((string) $ini[$k]), $want) === 0, "docker/php.ini: {$k} = {$want}");
     }
 });

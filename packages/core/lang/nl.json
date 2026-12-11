@@ -405,7 +405,7 @@
     "sso_state_token_invalid": "Uw aanmeldsessie is verlopen. Meld u opnieuw aan.",
     "metadata_export_unavailable": "Metadata-export vereist de database-opslag-backend.",
     "metadata_import_unavailable": "Metadata-import vereist de database-opslag-backend.",
-    "metadata_import_rejected": "Import geweigerd — een of meer rijen vallen buiten het toegestane bereik.",
+    "metadata_import_rejected": "Import geweigerd — een of meer rijen vallen buiten het toegestane bereik of zijn ongeldig.",
     "invalid_metadata": "Het metadataveld “{field}” moet tekst zijn.",
     "legal_hold_active": "Dit item staat onder legal hold en kan niet worden gewijzigd.",
     "legal_hold_not_found": "Die legal hold is niet gevonden.",

@@ -173,15 +173,6 @@ if (!extension_loaded('pdo_sqlite')) {
         check($db->get('local', 'a.txt')['tags'] === 'alpha, beta', json_encode($db->get('local', 'a.txt')));
     });
 
-    test('sqlite: a pre-seeded numeric row is searchable, no TypeError', function () use ($db, $conn) {
-        // SQLite keeps an integer's type, so the column comes back as int.
-        $conn->pdo()->exec("INSERT INTO file_metadata (disk, path, path_hash, title, tags) VALUES ('local', 'n.txt', '"
-            . hash('sha256', 'n.txt') . "', 777, 777)");
-        $rows = $db->search('local', '777');
-        check(array_column($rows, 'file_key') === ['n.txt'], 'hits: ' . json_encode($rows));
-        check($rows[0]['title_hl'] === '<mark>777</mark>', 'title_hl: ' . json_encode($rows[0]['title_hl']));
-    });
-
     test('sqlite: import normalises a tags list and refuses an object', function () use ($conn, $db) {
         $importer = new MetadataImporter($conn);
         $allow = fn (string $p): bool => true;

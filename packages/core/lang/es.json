@@ -405,7 +405,7 @@
     "sso_state_token_invalid": "Su sesión de inicio de sesión ha caducado. Vuelva a iniciar sesión.",
     "metadata_export_unavailable": "La exportación de metadatos requiere el backend de almacenamiento en base de datos.",
     "metadata_import_unavailable": "La importación de metadatos requiere el backend de almacenamiento en base de datos.",
-    "metadata_import_rejected": "Importación rechazada: una o más filas están fuera del ámbito permitido.",
+    "metadata_import_rejected": "Importación rechazada: una o más filas están fuera del ámbito permitido o no son válidas.",
     "invalid_metadata": "El campo de metadatos «{field}» debe ser texto.",
     "legal_hold_active": "Este elemento está bajo retención legal y no se puede modificar.",
     "legal_hold_not_found": "No se encontró esa retención legal.",
