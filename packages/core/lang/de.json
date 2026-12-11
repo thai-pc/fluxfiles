@@ -253,6 +253,7 @@
     "type_not_allowed": "{name} ist hier kein zulässiger Dateityp",
     "type_not_allowed_many": "Übersprungen, weil der Dateityp hier nicht zulässig ist: {names}",
     "generic": "Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
+    "bad_response": "Der Server hat eine unerwartete Antwort zurückgegeben (HTTP {status}). Bitte versuchen Sie es erneut.",
     "system_path": "Diese Datei kann nicht bearbeitet werden",
     "git_internal_path": "In einen internen git-Pfad kann nicht geschrieben werden",
     "owner_only": "Sie können nur Dateien ändern, die Sie hochgeladen haben",

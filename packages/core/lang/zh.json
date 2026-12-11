@@ -253,6 +253,7 @@
     "type_not_allowed": "此处不允许使用 {name} 的文件类型",
     "type_not_allowed_many": "已跳过此处不允许类型的文件：{names}",
     "generic": "出了点问题，请重试。",
+    "bad_response": "服务器返回了意外的响应（HTTP {status}）。请重试。",
     "system_path": "无法操作此文件",
     "git_internal_path": "无法写入 git 内部路径",
     "owner_only": "您只能修改自己上传的文件",

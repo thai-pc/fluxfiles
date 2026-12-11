@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Fixed
+- UI: downloading a zip or an audit export after the session token expired failed with an error, while every other action refreshed the token quietly. Both now go through the same refresh as the rest of the UI (`apiRaw()`).
+- UI: a proxy's HTML error page (a 502, 504 or 413 from nginx or a load balancer) showed the browser's parser message, "Unexpected token '<'". It now shows a readable message with the HTTP status (`error.bad_response`, 16 locales).
+- UI: on a licensed server that serves the standalone UI unframed with `pro_hints` on, one failed licence request showed locked "Pro" teasers for the rest of the session. A failed request now advertises nothing.
+- UI: the toast is a polite live region, so screen readers announce it. The decoded token is computed once per token instead of on every render.
+- JS SDK: `FM_CONFIG`, which carries the token, is never posted without a known target origin (the `'*'` fallback is removed). `disks` defaults to the chosen `disk`, as in the React and Vue wrappers; it was `['local']`.
+
 ### Security
 - Core: `/search`, `/search/folders` and `/duplicates` clamp `?limit=` to 1–200 (default 50). Before, the search routes passed it through unclamped, and the DB backend's query row cap is the limit × 20, so one request could make the database read an unbounded number of rows.
 

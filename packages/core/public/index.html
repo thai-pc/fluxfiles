@@ -2864,6 +2864,7 @@
 
     <!-- ═══ Toast notification ═══ -->
     <div class="ff-toast"
+         role="status" aria-live="polite" aria-atomic="true"
          :class="{ show: toastVisible, ['ff-toast-' + toastType]: true }"
          x-show="toastVisible"
          x-transition:enter="ff-toast-enter"
