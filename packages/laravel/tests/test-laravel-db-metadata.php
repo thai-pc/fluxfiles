@@ -836,6 +836,36 @@ test('the controller names the limiter table with the connection prefix', functi
 exec('rm -rf ' . escapeshellarg($storageRoot));
 
 // ═══════════════════════════════════════════════════════════════
+// BYOB rows keyed by storage location (shared scenario, core/tests/support)
+// ═══════════════════════════════════════════════════════════════
+
+require_once __DIR__ . '/../../core/tests/support/byob-isolation.php';
+foreach (['fluxfiles_file_metadata', 'fluxfiles_directories', 'fluxfiles_trash', 'fluxfiles_audit_log', 'fluxfiles_audit_chain_head', 'fluxfiles_legal_holds'] as $t) {
+    $capsule->getConnection()->table($t)->delete(); // a clean slate for the bare-name check
+}
+$byobTests = fx_byob_isolation_tests(
+    function (array $byob) {
+        $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => sys_get_temp_dir()]]);
+        foreach ($byob as $name => $cfg) {
+            $dm->registerByobDisk($name, $cfg);
+        }
+        return new LaravelDbMetadataHandler($dm, null);
+    },
+    function () use ($capsule): array {
+        $out = [];
+        foreach (['fluxfiles_file_metadata', 'fluxfiles_directories', 'fluxfiles_trash', 'fluxfiles_audit_log', 'fluxfiles_audit_chain_head', 'fluxfiles_legal_holds'] as $t) {
+            foreach ($capsule->getConnection()->table($t)->distinct()->pluck('disk') as $d) {
+                $out[(string) $d] = true;
+            }
+        }
+        return array_keys($out);
+    }
+);
+foreach ($byobTests as $name => $fn) {
+    test($name, $fn);
+}
+
+// ═══════════════════════════════════════════════════════════════
 // Summary
 // ═══════════════════════════════════════════════════════════════
 

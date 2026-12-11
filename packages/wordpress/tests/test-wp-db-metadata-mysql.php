@@ -836,6 +836,36 @@ test('FluxFilesRateLimiterStorage: concurrent FIRST hits on distinct cold keys a
 });
 
 // ═══════════════════════════════════════════════════════════════
+// BYOB rows keyed by storage location (shared scenario, core/tests/support)
+// ═══════════════════════════════════════════════════════════════
+
+require_once __DIR__ . '/../../core/tests/support/byob-isolation.php';
+foreach ([$tFileMeta, $tDirs, $tTrash, $tAudit, $tHolds] as $t) {
+    $pdo->exec("DELETE FROM {$t}"); // a clean slate for the bare-name check
+}
+$byobTests = fx_byob_isolation_tests(
+    function (array $byob) {
+        $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => sys_get_temp_dir()]]);
+        foreach ($byob as $name => $cfg) {
+            $dm->registerByobDisk($name, $cfg);
+        }
+        return new FluxFilesDbMetadataHandler($dm);
+    },
+    function () use ($pdo, $tFileMeta, $tDirs, $tTrash, $tAudit, $tHolds): array {
+        $out = [];
+        foreach ([$tFileMeta, $tDirs, $tTrash, $tAudit, $tHolds] as $t) {
+            foreach ($pdo->query("SELECT DISTINCT disk FROM {$t}")->fetchAll(\PDO::FETCH_COLUMN) as $d) {
+                $out[(string) $d] = true;
+            }
+        }
+        return array_keys($out);
+    }
+);
+foreach ($byobTests as $name => $fn) {
+    test($name, $fn);
+}
+
+// ═══════════════════════════════════════════════════════════════
 // Cleanup
 // ═══════════════════════════════════════════════════════════════
 

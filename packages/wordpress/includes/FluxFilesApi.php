@@ -1166,10 +1166,22 @@ class FluxFilesApi
 
     private function rateLimit(\FluxFiles\Claims $claims, bool $isWrite): void
     {
-        // Per-tenant `rate_read`/`rate_write` claims override the server defaults.
-        $readLimit  = $claims->rateRead > 0 ? $claims->rateRead : 60;
-        $writeLimit = $claims->rateWrite > 0 ? $claims->rateWrite : 10;
-        $this->limiter($readLimit, $writeLimit)->check($claims->userId, $isWrite ? 'write' : 'read');
+        // Per-tenant `rate_read`/`rate_write` claims override the server defaults, which
+        // follow core: FLUXFILES_RATE_LIMIT_READ / _WRITE (60 / 10), then the
+        // `fluxfiles_rate_limit_read` / `_write` filters. The bucket key is core's
+        // per-tenant one (sub + prefix hash): two tenants that both have user "1" no
+        // longer share a budget.
+        $readLimit  = $claims->rateRead > 0 ? $claims->rateRead : self::defaultRateLimit('read', 60);
+        $writeLimit = $claims->rateWrite > 0 ? $claims->rateWrite : self::defaultRateLimit('write', 10);
+        $this->limiter($readLimit, $writeLimit)->check(\FluxFiles\RateLimiterFactory::keyFor($claims), $isWrite ? 'write' : 'read');
+    }
+
+    /** A per-minute default: FLUXFILES_RATE_LIMIT_<KIND> from the environment, then its filter; at least 1. */
+    private static function defaultRateLimit(string $kind, int $default): int
+    {
+        $env = getenv('FLUXFILES_RATE_LIMIT_' . strtoupper($kind));
+        $base = $env !== false && $env !== '' ? (int) $env : $default;
+        return max(1, (int) apply_filters('fluxfiles_rate_limit_' . $kind, $base));
     }
 
     /**
@@ -1180,7 +1192,7 @@ class FluxFilesApi
      */
     private function bucketLimit(\FluxFiles\Claims $claims, string $bucket, int $limit): void
     {
-        self::userBucketLimit((string) $claims->userId, $bucket, $limit);
+        self::userBucketLimit(\FluxFiles\RateLimiterFactory::keyFor($claims), $bucket, $limit);
     }
 
     /**
@@ -1373,6 +1385,22 @@ class FluxFilesApi
         return new \WP_REST_Response(['data' => $data, 'error' => null], 200);
     }
 
+    /**
+     * Any error a handler throws, as the standard JSON envelope: ApiException as is;
+     * a Flysystem path error, a TypeError or anything else mapped like core's router
+     * (ApiErrorMapper: 400 name_invalid / invalid_param, else a logged 500
+     * server_error with no detail). Before, only ApiException was caught, so the rest
+     * escaped the REST callback as a fatal error.
+     */
+    private function failure(\Throwable $e): \WP_REST_Response
+    {
+        if ($e instanceof ApiException) {
+            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        }
+        [$status, $body] = \FluxFiles\ApiErrorMapper::fromThrowable($e);
+        return $this->error((string) $body['error'], $status, $body['error_code'] ?? null, $body['error_params'] ?? []);
+    }
+
     private function error(string $message, int $status = 400, ?string $code = null, array $params = []): \WP_REST_Response
     {
         if ($this->lastClaims !== null
@@ -1441,8 +1469,8 @@ class FluxFilesApi
                 $q('dirs_only') === '1',
                 $q('compact_srcset') === '1'
             ));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1455,7 +1483,7 @@ class FluxFilesApi
 
             $files = $request->get_file_params();
             if (empty($files['file'])) {
-                throw new ApiException('No file uploaded', 400);
+                throw new ApiException('No file uploaded', 400, 'no_file');
             }
 
             $result = $fm->upload(
@@ -1478,8 +1506,8 @@ class FluxFilesApi
             ]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1503,8 +1531,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'delete', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1529,8 +1557,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'rename', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1555,8 +1583,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'move', ['disk' => $disk, 'path' => $from, 'name' => basename($from)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1581,8 +1609,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'copy', ['disk' => $disk, 'path' => $from, 'name' => basename($from)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1606,8 +1634,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'mkdir', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1647,8 +1675,8 @@ class FluxFilesApi
             ]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1674,8 +1702,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'cross_copy', ['disk' => $srcDisk, 'path' => $srcPath, 'name' => basename($srcPath)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1701,8 +1729,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'cross_move', ['disk' => $srcDisk, 'path' => $srcPath, 'name' => basename($srcPath)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1738,8 +1766,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'crop', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1779,8 +1807,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'watermark', ['disk' => (string) ($body['disk'] ?? 'local'), 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1802,8 +1830,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'watermark_remove', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1833,8 +1861,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'ai_tag', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1858,8 +1886,8 @@ class FluxFilesApi
             $this->auditOk($claims, 'ai/test', $body, $result);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1915,8 +1943,8 @@ class FluxFilesApi
             $this->logAuditQuiet($claims, (['PUT' => 'presign_put', 'POST' => 'presign_post'][$method] ?? 'presign_get'), (string) $disk, $claims->scopePath((string) $path), 'ttl=' . (int) $ttl);
             $this->dispatchWebhook($claims, (['PUT' => 'presign_put', 'POST' => 'presign_post'][$method] ?? 'presign_get'), ['disk' => (string) $disk, 'path' => $claims->scopePath((string) $path), 'name' => basename((string) $path)]);
             return $this->ok($presignResult);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1935,8 +1963,8 @@ class FluxFilesApi
             }
 
             return $this->ok($fm->fileMeta($disk, $path));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -1965,8 +1993,8 @@ class FluxFilesApi
             $key = $this->fileManager($claims)->assertCanReadScopedPath($key, (string) $disk);
 
             return $this->ok($this->metaRepo->get($disk, $key));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2008,8 +2036,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'metadata_update', ['disk' => $disk, 'path' => $key, 'name' => basename($key)]);
 
             return $this->ok(['saved' => true]);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2041,8 +2069,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'metadata_update', ['disk' => $disk, 'path' => $key, 'name' => basename($key)]);
 
             return $this->ok(['deleted' => true]);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2073,8 +2101,8 @@ class FluxFilesApi
             // Strip the tenant prefix like core does, so search keys are relative to
             // the client root — matching list()/navigation (the prefix is internal).
             return $this->ok($this->unscopeRows($claims, $rows, 'file_key'));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2101,8 +2129,8 @@ class FluxFilesApi
                 $claims->showHidden
             );
             return $this->ok($this->unscopeRows($claims, $rows, 'dir_key'));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2127,8 +2155,8 @@ class FluxFilesApi
                 $this->logAuditQuiet($claims, 'content_read', (string) ($request->get_param('disk') ?? 'local'), $claims->scopePath((string) ($request->get_param('path') ?? '')));
             }
             return $this->ok($content);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2166,8 +2194,8 @@ class FluxFilesApi
             ]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2237,8 +2265,8 @@ class FluxFilesApi
                 $this->strParam($request, 'disk'),
                 $this->strParam($request, 'path')
             ));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2273,8 +2301,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'trash', ['disk' => (string) $disk, 'path' => (string) $path, 'name' => basename((string) $path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2297,8 +2325,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'restore', ['disk' => (string) $disk, 'path' => (string) $trashId, 'name' => basename((string) $trashId)], false);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2310,8 +2338,8 @@ class FluxFilesApi
             $fm = $this->fileManager($claims);
 
             return $this->ok($fm->listTrash((string) ($request->get_param('disk') ?? 'local')));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2334,8 +2362,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'purge', ['disk' => (string) $disk, 'path' => (string) $trashId, 'name' => basename((string) $trashId)], false);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2357,8 +2385,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'empty_trash', ['disk' => (string) $disk, 'path' => '', 'name' => '']);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2390,8 +2418,8 @@ class FluxFilesApi
             }
 
             return $this->ok($report);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2414,8 +2442,8 @@ class FluxFilesApi
                 (string) ($request->get_param('disk') ?: 'local'),
                 max(1, min(200, (int) ($request->get_param('limit') ?: 50)))
             ));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2487,8 +2515,8 @@ class FluxFilesApi
             $resp['cache_age_seconds'] = $age;
 
             return $this->ok($resp);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2500,8 +2528,8 @@ class FluxFilesApi
             $this->rateLimit($claims, false);
             // The plugin bundles its core, so unavailableFor() is always there.
             return $this->ok(['unavailable' => \FluxFiles\ModuleRegistry::unavailableFor(FluxFilesPlugin::license(), $claims)]);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2511,8 +2539,8 @@ class FluxFilesApi
             $this->rateLimit($this->claims($request), false);
 
             return $this->ok(FluxFilesPlugin::license()->info());
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2583,8 +2611,8 @@ class FluxFilesApi
                 );
             }
             return $this->ok($res);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2720,8 +2748,8 @@ class FluxFilesApi
             ]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2741,8 +2769,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'webhook_test', ['disk' => $claims->allowedDisks[0] ?? 'local', 'path' => '', 'name' => '']);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2830,9 +2858,6 @@ class FluxFilesApi
                 // Same dedicated 5/min bucket as core: a test send is one real e-mail.
                 $this->bucketLimit($claims, 'notify_test', 5);
             }
-            if (!class_exists(\FluxFiles\NotifyEndpoint::class)) {
-                throw new ApiException('E-mail notices need a newer FluxFiles core', 501, 'module_update_required', ['module' => 'notify']);
-            }
             $body = $request->get_json_params() ?: [];
             $license = FluxFilesPlugin::license();
             if ($op === 'test') {
@@ -2851,8 +2876,8 @@ class FluxFilesApi
             $this->auditOk($claims, 'notify/' . $op, $body, $result);
             $this->dispatchWebhook($claims, 'notify_' . $op, ['disk' => is_string($body['disk'] ?? null) ? $body['disk'] : ($claims->allowedDisks[0] ?? 'local'), 'path' => '', 'name' => '']);
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2880,8 +2905,8 @@ class FluxFilesApi
             );
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2902,8 +2927,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'version_restore', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2929,8 +2954,8 @@ class FluxFilesApi
             ]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2953,8 +2978,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'virus_scan', ['disk' => $disk, 'path' => $claims->scopePath($path), 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -2976,8 +3001,8 @@ class FluxFilesApi
             ]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3002,8 +3027,8 @@ class FluxFilesApi
             ]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3026,8 +3051,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'c2pa_verify', ['disk' => (string) ($c2paBody['disk'] ?? 'local'), 'path' => $claims->scopePath((string) ($c2paBody['path'] ?? '')), 'name' => basename((string) ($c2paBody['path'] ?? ''))]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3052,8 +3077,8 @@ class FluxFilesApi
             ]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3128,8 +3153,8 @@ class FluxFilesApi
                 $claims->pathPrefix,
                 $claims->maxStorageMb
             ));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3165,8 +3190,8 @@ class FluxFilesApi
                     'path'   => $request->get_param('path'),
                 ]
             ));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3187,8 +3212,8 @@ class FluxFilesApi
             }
 
             return $this->ok(\FluxFiles\ComplianceScorecard::build($claims, FluxFilesPlugin::license()));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3227,8 +3252,8 @@ class FluxFilesApi
             }
             $this->auditRetention($claims, $disk, $report);
             return $this->ok($report);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3289,8 +3314,8 @@ class FluxFilesApi
                 preg_match('/^[0-9a-f]{64}$/', (string) ($report['baseline_mac'] ?? '')) ? ' mac=' . $report['baseline_mac'] : ''));
             $this->dispatchWebhook($claims, 'fixity_check', ['disk' => $disk, 'path' => '', 'name' => '']);
             return $this->ok($report);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3318,8 +3343,8 @@ class FluxFilesApi
                 return $this->ok($module->verifyChain($entries));
             }
             throw new ApiException('The audit-export module needs an update', 501, 'module_update_required', ['module' => 'audit-export']);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3389,8 +3414,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'audit_purge', ['disk' => $disk, 'path' => '', 'name' => '']);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3427,8 +3452,8 @@ class FluxFilesApi
                 $out['placed_at'] = $hold['placed_at'] ?? null;
             }
             return $this->ok($out);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3466,8 +3491,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'legal_hold_place', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3499,8 +3524,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'legal_hold_release', ['disk' => $disk, 'path' => $holdId, 'name' => $holdId], false);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3523,8 +3548,8 @@ class FluxFilesApi
             $module = \FluxFiles\ModuleRegistry::require('legal-hold', FluxFilesPlugin::license(), $claims);
 
             return $this->ok($module->list($this->metaRepo, $claims, $disk, $includeReleased));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3582,8 +3607,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'chunk_upload', ['disk' => $disk, 'path' => $scopedPath, 'name' => basename($scopedPath)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3640,8 +3665,8 @@ class FluxFilesApi
 
             $key = $this->fileManager($claims)->validateScopedPath($key);
             return $this->ok($chunker->presignPart($disk, $key, $uploadId, (int) $partNumber, 3600, $size));
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3707,8 +3732,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'chunk_upload', ['disk' => $disk, 'path' => $key, 'name' => basename($key)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 
@@ -3757,8 +3782,8 @@ class FluxFilesApi
             $this->dispatchWebhook($claims, 'chunk_upload', ['disk' => $disk, 'path' => $key, 'name' => basename($key)]);
 
             return $this->ok($result);
-        } catch (ApiException $e) {
-            return $this->error($e->getMessage(), $e->getHttpCode(), $e->getErrorCode(), $e->getErrorParams());
+        } catch (\Throwable $e) {
+            return $this->failure($e);
         }
     }
 

@@ -360,6 +360,11 @@ FluxFiles JWT server-side; the signing secret never reaches the browser.
   or the `fluxfiles_rate_limit_{stream,img}` filters; `0` disables). Since 1.3.4 `img` counts only
   images that must be resized; cached images and stored thumbnails use their own bucket (1200/min,
   `FLUXFILES_THUMB_RATE_LIMIT` or the `fluxfiles_rate_limit_thumb` filter).
+- **API request limits** default to core's 60 reads / 10 writes per minute
+  (`FLUXFILES_RATE_LIMIT_READ` / `FLUXFILES_RATE_LIMIT_WRITE`, or the
+  `fluxfiles_rate_limit_read` / `fluxfiles_rate_limit_write` filters, at least 1; a token's
+  `rate_read`/`rate_write` claims win). Since 1.3.12 a scoped token's budget is per tenant
+  (user plus folder scope), as in core.
 - **The UI page** (`/public/index.html`) sends `Referrer-Policy: no-referrer` and
   `Content-Security-Policy: frame-ancestors 'self' <site origins>`. A headless
   front-end on another origin widens it with

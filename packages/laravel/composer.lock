@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "169d817002accb76514f0f7e697d73db",
+    "content-hash": "def0de7ce2d40288985949b7b1a73a8c",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -452,16 +452,16 @@
         },
         {
             "name": "fluxfiles/fluxfiles",
-            "version": "v1.6.1",
+            "version": "v1.9.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thai-pc/fluxfiles-core.git",
-                "reference": "9f26c8865d20380ea620eb8927d2475762c0789d"
+                "reference": "1853f4f6f5edb5ac338af1e672b18a6caf2f34c6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/9f26c8865d20380ea620eb8927d2475762c0789d",
-                "reference": "9f26c8865d20380ea620eb8927d2475762c0789d",
+                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/1853f4f6f5edb5ac338af1e672b18a6caf2f34c6",
+                "reference": "1853f4f6f5edb5ac338af1e672b18a6caf2f34c6",
                 "shasum": ""
             },
             "require": {
@@ -491,7 +491,8 @@
                 "ext-pdo": "Required when FLUXFILES_STORAGE_BACKEND=db (any driver)",
                 "ext-pdo_mysql": "Required when FLUXFILES_STORAGE_BACKEND=db with a mysql: DSN",
                 "ext-pdo_pgsql": "Required when FLUXFILES_STORAGE_BACKEND=db with a pgsql: DSN",
-                "ext-pdo_sqlite": "Required when FLUXFILES_STORAGE_BACKEND=db with a sqlite: DSN"
+                "ext-pdo_sqlite": "Required when FLUXFILES_STORAGE_BACKEND=db with a sqlite: DSN",
+                "ext-sodium": "Required to verify paid-module licence keys; without it every key reads as the free edition (bundled with PHP >= 7.2 on most builds, a separate package on some distros)"
             },
             "bin": [
                 "bin/fluxfiles"
@@ -522,7 +523,7 @@
                 }
             ],
             "description": "Standalone PHP file manager with multi-storage support (Local/S3/R2/SFTP)",
-            "homepage": "https://github.com/thai-pc/fluxfiles",
+            "homepage": "https://fluxfiles.thai-pc.com/",
             "keywords": [
                 "Flysystem",
                 "file-manager",
@@ -537,7 +538,7 @@
                 "issues": "https://github.com/thai-pc/fluxfiles/issues",
                 "source": "https://github.com/thai-pc/fluxfiles"
             },
-            "time": "2026-11-15T05:14:24+00:00"
+            "time": "2026-12-11T02:47:41+00:00"
         },
         {
             "name": "fruitcake/php-cors",

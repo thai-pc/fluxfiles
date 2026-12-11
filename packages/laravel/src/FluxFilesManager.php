@@ -141,14 +141,7 @@ class FluxFilesManager
      */
     private static function sealWebhook(array $payload, string $secret): array
     {
-        if (\method_exists(\FluxFiles\CredentialEncryptor::class, 'sealWebhookSecret')) {
-            return \FluxFiles\CredentialEncryptor::sealWebhookSecret($payload, $secret);
-        }
-        if (isset($payload['webhook_secret']) && (string) $payload['webhook_secret'] !== '') {
-            throw new \RuntimeException('webhook_secret requires fluxfiles/fluxfiles >= 1.1.3 (it is sealed into the token, never sent in plaintext). Upgrade core or drop webhook_secret.');
-        }
-        unset($payload['webhook_secret']);
-        return $payload;
+        return \FluxFiles\CredentialEncryptor::sealWebhookSecret($payload, $secret);
     }
 
     /**

@@ -2339,7 +2339,7 @@ test('round 4: the usage cache key names the storage, not only the disk name', f
 
 test('round 4: lock files live under the storage folder in uploads, never the plugin folder or temp dir', function () {
     $plug = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesPlugin.php');
-    assertTrue(strpos($plug, "FluxFilesStorage::onFallback() || !is_dir(FluxFilesStorage::base())\n                ? null : FluxFilesStorage::base() . '/locks');") !== false,
+    assertTrue(strpos($plug, "FluxFilesStorage::onFallback() || !is_dir(FluxFilesStorage::base())\n            ? null : FluxFilesStorage::base() . '/locks');") !== false,
         'the plugin registers base()/locks as the lock host (none on a fallback or missing base)');
     // The registered shape, exercised: <storagePath>/locks/<purpose>, outside the plugin folder.
     if (!method_exists(\FluxFiles\TempDir::class, 'useLockHost')) {
@@ -5499,6 +5499,73 @@ test('Bearer JWT: a deleted or demoted WordPress user no longer authenticates (w
     assertEqual('upload_files', $payload['wp_cap'] ?? null, 'the implicit (shortcode/editor) token carries wp_cap');
     $GLOBALS['WP_CAPS'] = $prevCaps;
     unset($_SERVER['HTTP_AUTHORIZATION']);
+});
+
+test('review 2026-12-11 A4: a token_overrides filter that replaces `claims` cannot drop wp_cap', function () {
+    $prevCaps = $GLOBALS['WP_CAPS'] ?? [];
+    $GLOBALS['WP_CAPS']['upload_files'] = true;
+    $GLOBALS['WP_OPTIONS']['_test_user_id'] = 99;
+    $GLOBALS['WP_FILTERS'] = [];
+    add_filter('fluxfiles_token_overrides', function (array $o, int $userId) {
+        $o['claims'] = ['brand_name' => 'Agency'];          // assigns instead of merging
+        return $o;
+    }, 10, 2);
+    $payload = json_decode(base64_decode(strtr(explode('.', FluxFilesPlugin::tokenForCurrentUser())[1], '-_', '+/')), true);
+    assertEqual('upload_files', $payload['wp_cap'] ?? null, 'wp_cap is put back after the filter');
+    assertEqual('Agency', $payload['brand_name'] ?? null, 'the filter\'s own claims are kept');
+    $GLOBALS['WP_FILTERS'] = [];
+    add_filter('fluxfiles_token_overrides', function (array $o, int $userId) {
+        $o['claims']['wp_cap'] = 'read';                    // a weaker capability
+        return $o;
+    }, 10, 2);
+    $payload = json_decode(base64_decode(strtr(explode('.', FluxFilesPlugin::tokenForCurrentUser())[1], '-_', '+/')), true);
+    assertEqual('upload_files', $payload['wp_cap'] ?? null, 'a filter cannot lower the capability either');
+    $GLOBALS['WP_FILTERS'] = [];
+    $GLOBALS['WP_CAPS'] = $prevCaps;
+});
+
+test('review 2026-12-11 A5: every handler error is the JSON envelope core sends (no fatal on a non-API error)', function () {
+    $api = new FluxFilesApi();
+    $fail = (new \ReflectionClass($api))->getMethod('failure');
+    $fail->setAccessible(true);
+    $r = $fail->invoke($api, new \TypeError('array given'));
+    assertEqual(400, $r->get_status());
+    assertEqual('invalid_param', $r->get_data()['error_code'] ?? null);
+    $r = $fail->invoke($api, \League\Flysystem\PathTraversalDetected::forPath('../x'));
+    assertEqual([400, 'name_invalid'], [$r->get_status(), $r->get_data()['error_code'] ?? null]);
+    $r = $fail->invoke($api, new \RuntimeException('SQLSTATE[HY000] secret at /srv/x.php'));
+    assertEqual(500, $r->get_status());
+    assertEqual(['data' => null, 'error' => 'Internal server error', 'error_code' => 'server_error'], $r->get_data(), 'no internal detail leaks');
+    $r = $fail->invoke($api, new \FluxFiles\ApiException('Nope', 409, 'name_conflict', ['name' => 'a']));
+    assertEqual([409, 'name_conflict', ['name' => 'a']], [$r->get_status(), $r->get_data()['error_code'] ?? null, $r->get_data()['error_params'] ?? null]);
+    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    assertEqual(0, preg_match('/catch \(ApiException \$e\) \{\s*return \$this->error\(\$e->getMessage\(\), \$e->getHttpCode\(\), \$e->getErrorCode\(\), \$e->getErrorParams\(\)\);\s*\}(?!\s*catch)/', $src),
+        'a handler that only catches ApiException (anything else would escape as a fatal)');
+});
+
+test('review 2026-12-11 A2: rate limits use core\'s per-tenant key and honour the env defaults', function () {
+    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    assertTrue(str_contains($src, '->check(\FluxFiles\RateLimiterFactory::keyFor($claims)'), 'generic buckets keyed per tenant');
+    assertTrue(str_contains($src, 'self::userBucketLimit(\FluxFiles\RateLimiterFactory::keyFor($claims)'), 'dedicated buckets keyed per tenant');
+    assertEqual(0, preg_match('/->check\(\$claims->userId|userBucketLimit\(\(string\) \$claims->userId/', $src), 'no userId-only key left');
+    $def = (new \ReflectionClass(FluxFilesApi::class))->getMethod('defaultRateLimit');
+    $def->setAccessible(true);
+    putenv('FLUXFILES_RATE_LIMIT_READ=123');
+    assertEqual(123, $def->invoke(null, 'read', 60), 'FLUXFILES_RATE_LIMIT_READ');
+    putenv('FLUXFILES_RATE_LIMIT_READ');
+    assertEqual(60, $def->invoke(null, 'read', 60), 'default when unset');
+    $GLOBALS['WP_FILTERS'] = [];
+    add_filter('fluxfiles_rate_limit_write', fn ($v) => 0);
+    assertEqual(1, $def->invoke(null, 'write', 10), 'a filter cannot disable the budget below 1');
+    $GLOBALS['WP_FILTERS'] = [];
+    $a = \FluxFiles\RateLimiterFactory::keyFor(new \FluxFiles\Claims('1', ['read'], ['local'], 'tenant-a', 10, null, 0));
+    $b = \FluxFiles\RateLimiterFactory::keyFor(new \FluxFiles\Claims('1', ['read'], ['local'], 'tenant-b', 10, null, 0));
+    assertTrue($a !== $b, 'two tenants with user "1" get two buckets');
+});
+
+test('review 2026-12-11: an upload without a file answers no_file (localised in the UI)', function () {
+    $src = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    assertTrue(str_contains($src, "throw new ApiException('No file uploaded', 400, 'no_file');"), 'no_file code');
 });
 
 echo "\n{$cyan}──────────────────────────────────────────────────{$reset}\n";

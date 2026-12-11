@@ -35,6 +35,12 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
         $this->connection = $connection;
     }
 
+    /** Every method converts its disk with rowDisk(): BYOB rows are keyed by storage location. */
+    protected function storageKeyedRows(): bool
+    {
+        return true;
+    }
+
     private function db()
     {
         return DB::connection($this->connection);
@@ -100,6 +106,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function save(string $disk, string $key, array $data): void
     {
+        $disk = $this->rowDisk($disk);
         $existing = $this->fetchRow($disk, $key);
         $ex = $existing ?? [];
 
@@ -130,6 +137,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function indexFile(string $disk, string $key, array $data, bool $overwrite = false): bool
     {
+        $disk = $this->rowDisk($disk);
         $existing = $this->fetchRow($disk, $key);
         if (!$overwrite && $existing !== null) {
             return false;
@@ -174,6 +182,8 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
      */
     public function copyIndexEntry(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $objectMoved = false, bool $fresh = false): void
     {
+        $srcDisk = $this->rowDisk($srcDisk);
+        $dstDisk = $this->rowDisk($dstDisk);
         $src = $this->fetchRow($srcDisk, $srcKey);
         if ($src === null) {
             return;
@@ -195,6 +205,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function delete(string $disk, string $key): void
     {
+        $disk = $this->rowDisk($disk);
         $this->table('fluxfiles_file_metadata')
             ->where('disk', $disk)
             ->where('path_hash', $this->pathHash($key))
@@ -203,6 +214,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function deleteChildren(string $disk, string $prefix): int
     {
+        $disk = $this->rowDisk($disk);
         $q = $this->table('fluxfiles_file_metadata')->where('disk', $disk);
         $this->whereUnder($q, $prefix);
         return $q->delete();
@@ -210,6 +222,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function renameChildren(string $disk, string $oldPrefix, string $newPrefix): int
     {
+        $disk = $this->rowDisk($disk);
         $like = $this->escapeLike($oldPrefix) . '/%';
         $candidates = $this->table('fluxfiles_file_metadata')
             ->where('disk', $disk)
@@ -247,6 +260,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function getBulk(string $disk, array $keys): array
     {
+        $disk = $this->rowDisk($disk);
         $result = [];
         foreach ($keys as $key) {
             $result[$key] = null;
@@ -285,6 +299,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function search(string $disk, string $query, int $limit = 50, string $pathPrefix = '', bool $includeHidden = false): array
     {
+        $disk = $this->rowDisk($disk);
         $prefix = trim($pathPrefix, '/');
         $cap = max($limit * 20, 500);
         $likeQ = '%' . $this->escapeLike($query) . '%';
@@ -340,6 +355,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function saveHash(string $disk, string $key, string $hash): void
     {
+        $disk = $this->rowDisk($disk);
         $pathHash = $this->pathHash($key);
         $existing = $this->table('fluxfiles_file_metadata')
             ->where('disk', $disk)->where('path_hash', $pathHash)->exists();
@@ -361,6 +377,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function findByHash(string $disk, string $hash, string $pathPrefix = '', ?string $ownerUserId = null): ?array
     {
+        $disk = $this->rowDisk($disk);
         $prefix = trim($pathPrefix, '/');
         $rows = $this->table('fluxfiles_file_metadata')
             ->where('disk', $disk)->where('file_hash', $hash)
@@ -401,6 +418,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function trackDir(string $disk, string $dirKey): void
     {
+        $disk = $this->rowDisk($disk);
         $dirKey = trim($dirKey, '/');
         if ($dirKey === '' || $dirKey === '.' || $this->isReservedPath($dirKey)) {
             return;
@@ -418,6 +436,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function dirsCreated(string $disk): array
     {
+        $disk = $this->rowDisk($disk);
         $rows = $this->table('fluxfiles_directories')
             ->where('disk', $disk)->get(['path', 'created_at']);
         $out = [];
@@ -429,6 +448,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function insertDirectoriesPreservingTimestamp(string $disk, array $dirs): int
     {
+        $disk = $this->rowDisk($disk);
         $rows = [];
         foreach ($dirs as $path => $createdAt) {
             $path = trim((string) $path, '/');
@@ -445,6 +465,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function renameDirPrefix(string $disk, string $oldPrefix, string $newPrefix): int
     {
+        $disk = $this->rowDisk($disk);
         $oldPrefix = trim($oldPrefix, '/');
         $newPrefix = trim($newPrefix, '/');
         if ($oldPrefix === '' || $oldPrefix === '_fluxfiles') {
@@ -493,6 +514,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function deleteDirPrefix(string $disk, string $prefix): int
     {
+        $disk = $this->rowDisk($disk);
         $prefix = trim($prefix, '/');
         if ($prefix === '' || $prefix === '_fluxfiles') {
             return 0;
@@ -504,6 +526,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function searchFolders(string $disk, string $query, int $limit = 50, string $pathPrefix = '', bool $includeHidden = false): array
     {
+        $disk = $this->rowDisk($disk);
         $prefix = trim($pathPrefix, '/');
         $cap = max($limit * 20, 500);
         $likeQ = '%' . $this->escapeLike($query) . '%';
@@ -542,6 +565,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function readAudit(string $disk, ?string $userId = null): array
     {
+        $disk = $this->rowDisk($disk);
         return $this->readAuditWindow($disk, null, null, $userId);
     }
 
@@ -555,6 +579,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
      */
     public function readAuditWindow(string $disk, ?int $since = null, ?int $limit = null, ?string $userId = null): array
     {
+        $disk = $this->rowDisk($disk);
         // Raw SQL bypasses the query builder, so add the connection's table prefix (and quoting) by hand.
         $auditTable = $this->db()->getQueryGrammar()->wrapTable('fluxfiles_audit_log');
         [$sql, $params] = $this->auditWindowSql($auditTable, $disk, $since, $limit, $userId);
@@ -564,6 +589,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function audit(string $disk, string $action, array $context = []): void
     {
+        $disk = $this->rowDisk($disk);
         $row = [
             'disk'       => $disk,
             'owner'      => $context['user_id'] ?? null,
@@ -618,6 +644,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function purgeAuditBefore(string $disk, int $beforeTs): array
     {
+        $disk = $this->rowDisk($disk);
         $removed = $this->table('fluxfiles_audit_log')
             ->where('disk', $disk)->where('created_at', '<', $beforeTs)->delete();
         return ['archives_deleted' => 0, 'live_lines_removed' => $removed];
@@ -625,6 +652,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function insertAuditEntries(string $disk, array $entries): int
     {
+        $disk = $this->rowDisk($disk);
         $rows = [];
         foreach ($entries as $entry) {
             $detail = $entry['detail'] ?? null;
@@ -653,6 +681,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function existingAuditContentHashes(string $disk, array $contentHashes): array
     {
+        $disk = $this->rowDisk($disk);
         if ($contentHashes === []) {
             return [];
         }
@@ -669,6 +698,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function allTrash(string $disk): array
     {
+        $disk = $this->rowDisk($disk);
         $rows = $this->table('fluxfiles_trash')->where('disk', $disk)->get();
         $out = [];
         foreach ($rows as $row) {
@@ -680,12 +710,14 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function getTrash(string $disk, string $id): ?array
     {
+        $disk = $this->rowDisk($disk);
         $row = $this->table('fluxfiles_trash')->where('disk', $disk)->where('id', $id)->first();
         return $row === null ? null : $this->rowToTrashEntry((array) $row);
     }
 
     public function addTrash(string $disk, string $id, array $entry): void
     {
+        $disk = $this->rowDisk($disk);
         $row = [
             'disk' => $disk,
             'id' => $id,
@@ -709,6 +741,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function removeTrash(string $disk, string $id): void
     {
+        $disk = $this->rowDisk($disk);
         $this->table('fluxfiles_trash')->where('disk', $disk)->where('id', $id)->delete();
     }
 
@@ -720,6 +753,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function allHolds(string $disk): array
     {
+        $disk = $this->rowDisk($disk);
         $rows = $this->table('fluxfiles_legal_holds')->where('disk', $disk)->get();
         $out = [];
         foreach ($rows as $row) {
@@ -731,12 +765,14 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function getHold(string $disk, string $id): ?array
     {
+        $disk = $this->rowDisk($disk);
         $row = $this->table('fluxfiles_legal_holds')->where('disk', $disk)->where('id', $id)->first();
         return $row === null ? null : $this->rowToHoldEntry((array) $row);
     }
 
     public function addHold(string $disk, string $id, array $entry): void
     {
+        $disk = $this->rowDisk($disk);
         $row = [
             'disk'           => $disk,
             'id'             => $id,
@@ -769,6 +805,7 @@ class LaravelDbMetadataHandler implements MetadataRepositoryInterface, Migration
 
     public function countActiveHolds(string $disk): int
     {
+        $disk = $this->rowDisk($disk);
         return $this->table('fluxfiles_legal_holds')
             ->where('disk', $disk)->whereNull('released_at')->count();
     }

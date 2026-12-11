@@ -2283,6 +2283,30 @@ if (interface_exists(\FluxFiles\Mail\MailTransportInterface::class)) {
 }
 
 
+test('review 2026-12-11 A5: every handler error is the JSON envelope (non-API errors no longer escape)', function () {
+    $c = freshController();
+    $fail = (new \ReflectionClass($c))->getMethod('failure');
+    $fail->setAccessible(true);
+    $r = $fail->invoke($c, new \TypeError('array given'));
+    assertEqual([400, 'invalid_param'], [$r->getStatusCode(), $r->getData()['error_code'] ?? null]);
+    $r = $fail->invoke($c, \League\Flysystem\PathTraversalDetected::forPath('../x'));
+    assertEqual([400, 'name_invalid'], [$r->getStatusCode(), $r->getData()['error_code'] ?? null]);
+    $r = $fail->invoke($c, new \RuntimeException('SQLSTATE secret'));
+    assertEqual([500, 'server_error'], [$r->getStatusCode(), $r->getData()['error_code'] ?? null], 'through serverError()');
+    $r = $fail->invoke($c, new \FluxFiles\ApiException('Nope', 409, 'name_conflict', ['name' => 'a']));
+    assertEqual([409, 'name_conflict'], [$r->getStatusCode(), $r->getData()['error_code'] ?? null]);
+    $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
+    assertEqual(0, preg_match('/catch \(ApiException \$e\) \{\s*return \$this->error\(\$e->getMessage\(\), \$e->getHttpCode\(\), \$e->getErrorCode\(\), \$e->getErrorParams\(\)\);\s*\}(?!\s*catch)/', $src),
+        'a handler that only catches ApiException');
+});
+
+test('review 2026-12-11 A2: rate buckets use core\'s per-tenant key; no_file code', function () {
+    $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
+    assertEqual(2, substr_count($src, '$this->checkRate(\FluxFiles\RateLimiterFactory::keyFor($claims),'), 'generic + dedicated buckets');
+    assertEqual(0, substr_count($src, '$this->checkRate($claims->userId,'), 'no userId-only key left');
+    assertTrue(str_contains($src, "throw new ApiException('No file uploaded', 400, 'no_file');"), 'no_file code');
+});
+
 echo "\n{$cyan}──────────────────────────────────────────────────{$reset}\n";
 echo "  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
 echo "{$cyan}──────────────────────────────────────────────────{$reset}\n\n";

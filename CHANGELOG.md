@@ -8,6 +8,22 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.77] — 2026-12-11
+
+> Released: `laravel-v1.1.8` and `wordpress-v1.3.12` (bundles core 1.9.6). Both require core `^1.9.6`.
+
+### Security
+- Laravel and WordPress, `db` storage backend: BYOB rows are keyed by storage location, as in core 1.9.6 (`storageKeyedRows()`); two tokens that give one disk name to different buckets no longer share metadata, the index, trash, holds or audit. The shared scenario `core/tests/support/byob-isolation.php` runs against core (SQLite), Laravel (SQLite) and WordPress (MySQL).
+- Laravel and WordPress: rate-limit buckets use core's per-tenant key (`RateLimiterFactory::keyFor()`), so two tenants that both have user "1" no longer share a budget. WordPress reads `FLUXFILES_RATE_LIMIT_READ` / `_WRITE` and the `fluxfiles_rate_limit_read` / `_write` filters (it had 60 / 10 hard-coded).
+- WordPress: `wp_cap` (which lets a deleted or demoted user's token be refused at once) is put back after the `fluxfiles_token_overrides` filter, so a filter that assigns `claims` cannot drop or lower it.
+
+### Fixed
+- Laravel and WordPress: a non-API error in a handler (a Flysystem path error, a `TypeError`, anything else) is answered with core's envelope through `ApiErrorMapper` (400 `name_invalid` / `invalid_param`, else 500 `server_error`; Laravel keeps `serverError()` reporting). Before, only `ApiException` was caught: the rest became a framework error page (Laravel) or a fatal error (WordPress).
+- Laravel and WordPress: an upload without a file answers `no_file`, so the UI shows a translated message.
+
+### Changed
+- Laravel's core floor is `^1.9.6` (was `^1.6.1`); the fallbacks for older cores are removed (`assertCanReadScopedPath`, `setMetadata`, `unavailableFor`, the retention/fixity/verify fallbacks, `NotifyEndpoint`, `AboutInfo`, `sealWebhookSecret`). WordPress bundles core 1.9.6 and drops the same guards.
+
 ## [1.0.76] — 2026-12-11
 
 > Released: `core-v1.9.6`. The WordPress plugin and the Laravel adapter adopt the database fix and the shared helpers in their next releases.
