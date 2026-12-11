@@ -43,6 +43,7 @@ modules stay public (`guides/FEATURES.md`, `reference/CONFIG.md`).
 - [Licence key refresh](design/LICENSE-KEY-REFRESH-DESIGN.md) — implemented (server + core client in core-v1.2.0).
 - [Multi-prefix tokens](design/MULTI-PREFIX-TOKEN-DESIGN.md) — **draft, not implemented**, awaiting decisions.
 - [Python token SDK](design/PYTHON-TOKEN-SDK-DESIGN.md) — implemented in python-v0.1.0.
+- [Route manifest](design/ROUTE-MANIFEST-DESIGN.md) — **design, stage 1 in progress** (2.0 plan): one table for the API surface of core, Laravel and WordPress.
 - [Teammate folder sharing](design/TEAMMATE-FOLDER-SHARING-DESIGN.md) — pattern documentation, nothing to implement.
 
 Older design records predate core-v1.1.0, which removed `packages/core/api/PublicLinks.php` and
