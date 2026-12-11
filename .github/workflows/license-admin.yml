@@ -1,6 +1,10 @@
 name: Licence admin
 on:
   push:
+    # master only, like test.yml: a branch push is covered by its pull_request run
+    # (running both made one cancel the other, which shows as a failed check), and
+    # on a tag push the paths filter does not apply, so release tags ran these jobs.
+    branches: [master]
     paths:
       - 'services/license-server/**'
       - 'docs/update-server.example.php'

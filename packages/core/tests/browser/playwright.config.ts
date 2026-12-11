@@ -9,6 +9,9 @@ export default defineConfig({
   // another's, causing action/expect timeouts. One worker = no cross-file
   // contention (the flake source for preview-zoom et al. under full-suite load).
   workers: 1,
+  // In CI, stop after 5 failures: one broken shared path used to burn 17 minutes
+  // failing every remaining spec. Locally the whole suite still runs.
+  maxFailures: process.env.CI ? 5 : 0,
   globalSetup: './global-setup.ts',
   globalTeardown: './global-teardown.ts',
   use: { baseURL: `http://127.0.0.1:${PORT}` },

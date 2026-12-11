@@ -11,6 +11,8 @@ on:
       - "wordpress-v*"
 
 permissions:
+
+  actions: read   # require-green-tests.sh reads the Tests runs
   contents: write        # needed to create the release
 
 jobs:
@@ -33,6 +35,12 @@ jobs:
         run: |
           git fetch --no-tags origin master
           git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::tag ${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on master"; exit 1; }
+
+      # Publish only what CI passed: the Tests run on master for this exact commit.
+      - name: Tests must be green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/require-green-tests.sh "$GITHUB_SHA"
 
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
