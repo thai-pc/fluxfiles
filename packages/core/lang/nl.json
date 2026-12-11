@@ -426,6 +426,7 @@
     "ocr_failed": "De OCR-scan kon niet worden voltooid.",
     "ocr_timeout": "De OCR-scan is verlopen.",
     "byob_disk_collision": "Deze opslagschijfnaam komt in conflict met een schijf die al op de server is geconfigureerd.",
+    "byob_disk_name_reserved": "Deze opslagschijfnaam is gereserveerd. Kies een naam die niet met \"byob:\" begint.",
     "presign_put_disabled": "Directe PUT-uploads zijn uitgeschakeld voor dit account — gebruik een formulierupload (POST)",
     "chunk_upload_disabled": "Uploads in delen zijn uitgeschakeld voor dit account — gebruik de gewone upload",
     "path_case_mismatch": "Deze naam verschilt van de opgeslagen naam in hoofdletters of accenten — gebruik de exacte naam",

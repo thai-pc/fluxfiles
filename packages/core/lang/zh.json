@@ -426,6 +426,7 @@
     "ocr_failed": "OCR 识别未能完成。",
     "ocr_timeout": "OCR 识别超时。",
     "byob_disk_collision": "此存储磁盘名称与服务器上已配置的磁盘冲突。",
+    "byob_disk_name_reserved": "该存储磁盘名称为保留名称。请选择不以 \"byob:\" 开头的名称。",
     "presign_put_disabled": "此账户已禁用 PUT 直传 — 请使用表单 (POST) 上传",
     "chunk_upload_disabled": "此账户已禁用分块上传 — 请使用普通上传",
     "path_case_mismatch": "此名称与已存储的文件名在大小写或重音上不同 — 请使用完全一致的名称",

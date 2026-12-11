@@ -426,6 +426,7 @@
     "ocr_failed": "OCR 스캔을 완료하지 못했습니다.",
     "ocr_timeout": "OCR 스캔 시간이 초과되었습니다.",
     "byob_disk_collision": "이 저장소 디스크 이름이 서버에 이미 구성된 디스크와 충돌합니다.",
+    "byob_disk_name_reserved": "이 스토리지 디스크 이름은 예약되어 있습니다. \"byob:\"로 시작하지 않는 이름을 선택하세요.",
     "presign_put_disabled": "이 계정에서는 PUT 직접 업로드가 비활성화되어 있습니다 — 폼(POST) 업로드를 사용하세요",
     "chunk_upload_disabled": "이 계정에서는 분할 업로드가 비활성화되어 있습니다 — 일반 업로드를 사용하세요",
     "path_case_mismatch": "이 이름은 저장된 파일 이름과 대소문자 또는 악센트가 다릅니다 — 정확한 이름을 사용하세요",

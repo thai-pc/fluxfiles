@@ -22,6 +22,44 @@ use FluxFiles\DiskManager;
  */
 trait MetadataRowLogic
 {
+    /** @var array<string,string> DB row key => the disk name the caller used (see rowDisk()) */
+    private array $rowDiskNames = [];
+
+    /**
+     * The `disk` value of this disk's rows: DiskManager::storageKey(). Every public
+     * method that takes a disk calls this first, and every DiskManager call and every
+     * `disk` handed back to a caller goes through publicDisk(). Idempotent, so a public
+     * method may call another one with the converted value.
+     */
+    protected function rowDisk(string $disk): string
+    {
+        if (!$this->storageKeyedRows()) {
+            return $disk;
+        }
+        $key = $this->diskManager->storageKey($disk);
+        if ($key !== $disk) {
+            $this->rowDiskNames[$key] = $disk;
+        }
+        return $key;
+    }
+
+    /**
+     * Whether this handler stores BYOB rows under storage keys. Off here, so a handler
+     * that predates rowDisk() keeps one consistent keying (the trait's methods and its
+     * own) when it runs against a newer core; a handler whose every method calls
+     * rowDisk() overrides this to return true.
+     */
+    protected function storageKeyedRows(): bool
+    {
+        return false;
+    }
+
+    /** The disk name behind a row key (an operator disk's key is its name). */
+    protected function publicDisk(string $key): string
+    {
+        return $this->rowDiskNames[$key] ?? $key;
+    }
+
     private function isReservedPath(string $key): bool
     {
         foreach (explode('/', trim($key, '/')) as $seg) {
@@ -61,7 +99,7 @@ trait MetadataRowLogic
     {
         return [
             'original_key' => $row['original_key'],
-            'disk'         => $row['disk'],
+            'disk'         => $this->publicDisk((string) $row['disk']),
             'basename'     => $row['basename'],
             'is_dir'       => (bool) $row['is_dir'],
             'size'         => $row['size'] !== null ? (int) $row['size'] : 0,
@@ -79,7 +117,7 @@ trait MetadataRowLogic
         return [
             'path'           => $row['path'],
             'is_dir'         => (bool) $row['is_dir'],
-            'disk'           => $row['disk'],
+            'disk'           => $this->publicDisk((string) $row['disk']),
             'reason'         => $row['reason'],
             'placed_by'      => $row['placed_by'],
             'placed_at'      => $row['placed_at'] !== null ? (int) $row['placed_at'] : null,
@@ -127,11 +165,13 @@ trait MetadataRowLogic
 
     public function holdCovering(string $disk, string $scopedPath): ?array
     {
+        $disk = $this->rowDisk($disk);
         return $this->findOverlappingHold($disk, $scopedPath, false);
     }
 
     public function holdBlocking(string $disk, string $scopedPath): ?array
     {
+        $disk = $this->rowDisk($disk);
         return $this->findOverlappingHold($disk, $scopedPath, true);
     }
 
@@ -145,6 +185,7 @@ trait MetadataRowLogic
      */
     public function holdsCoveringMany(string $disk, array $scopedPaths): array
     {
+        $disk = $this->rowDisk($disk);
         $holds = $this->allHolds($disk);
         $out = [];
         foreach ($scopedPaths as $scopedPath) {
@@ -155,6 +196,7 @@ trait MetadataRowLogic
 
     public function releaseHold(string $disk, string $id, array $releaseInfo): void
     {
+        $disk = $this->rowDisk($disk);
         $existing = $this->getHold($disk, $id);
         if ($existing === null) {
             return; // caller already validated existence before calling
@@ -164,6 +206,7 @@ trait MetadataRowLogic
 
     public function get(string $disk, string $key): ?array
     {
+        $disk = $this->rowDisk($disk);
         $row = $this->fetchRow($disk, $key);
         if ($row === null || ($row['title'] === null && $row['owner'] === null)) {
             return null;
@@ -179,6 +222,7 @@ trait MetadataRowLogic
 
     public function trackParents(string $disk, string $key): void
     {
+        $disk = $this->rowDisk($disk);
         $key = trim($key, '/');
         if ($key === '' || $key === '.' || $this->isReservedPath($key)) {
             return;
@@ -207,7 +251,7 @@ trait MetadataRowLogic
 
     public function countChildren(string $disk, string $prefix): int
     {
-        $fs = $this->diskManager->disk($disk);
+        $fs = $this->diskManager->disk($this->publicDisk($disk));
         $count = 0;
         foreach ($fs->listContents($prefix, true) as $item) {
             if ($item->isFile() && !str_ends_with($item->path(), '.meta.json')) {
@@ -282,7 +326,7 @@ trait MetadataRowLogic
             $entries[] = [
                 'user_id'    => $row['owner'] ?? '',
                 'action'     => $row['action'] ?? '',
-                'disk'       => $disk,
+                'disk'       => $this->publicDisk($disk),
                 'file_key'   => $row['file_key'] ?? '',
                 'ip'         => $row['ip'],
                 'user_agent' => $row['user_agent'],

@@ -426,6 +426,7 @@
     "ocr_failed": "No se pudo completar el escaneo OCR.",
     "ocr_timeout": "El escaneo OCR agotó el tiempo de espera.",
     "byob_disk_collision": "Este nombre de disco de almacenamiento entra en conflicto con un disco ya configurado en el servidor.",
+    "byob_disk_name_reserved": "Este nombre de disco de almacenamiento está reservado. Elige un nombre que no empiece por \"byob:\".",
     "presign_put_disabled": "Las subidas directas PUT están desactivadas para esta cuenta: usa una subida por formulario (POST)",
     "chunk_upload_disabled": "Las subidas por partes están desactivadas para esta cuenta — usa la subida estándar",
     "path_case_mismatch": "Este nombre difiere del nombre guardado en mayúsculas o acentos — usa el nombre exacto",
