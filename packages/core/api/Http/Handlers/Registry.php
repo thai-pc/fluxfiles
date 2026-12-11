@@ -35,6 +35,29 @@ final class Registry
         'trash.list'    => [TrashHandlers::class, 'list'],
         'trash.purge'   => [TrashHandlers::class, 'purge'],
         'trash.empty'   => [TrashHandlers::class, 'empty'],
+        // metadata
+        'meta'            => [MetadataHandlers::class, 'meta'],
+        'metadata.get'    => [MetadataHandlers::class, 'get'],
+        'metadata.put'    => [MetadataHandlers::class, 'save'],
+        'metadata.delete' => [MetadataHandlers::class, 'delete'],
+        'metadata.export' => [MetadataHandlers::class, 'export'],
+        'metadata.import' => [MetadataHandlers::class, 'import'],
+        // editing
+        'presign'          => [EditHandlers::class, 'presign'],
+        'crop'             => [EditHandlers::class, 'crop'],
+        'watermark'        => [EditHandlers::class, 'watermark'],
+        'watermark.remove' => [EditHandlers::class, 'removeWatermark'],
+        'ai_tag'           => [EditHandlers::class, 'aiTag'],
+        // file tools
+        'content.get'    => [ToolHandlers::class, 'content'],
+        'content.put'    => [ToolHandlers::class, 'saveContent'],
+        'zip'            => [ToolHandlers::class, 'zip'],
+        'extract'        => [ToolHandlers::class, 'extract'],
+        'chmod.get'      => [ToolHandlers::class, 'chmod'],
+        'chmod.post'     => [ToolHandlers::class, 'setChmod'],
+        'search'         => [ToolHandlers::class, 'search'],
+        'search_folders' => [ToolHandlers::class, 'searchFolders'],
+        'optimize'       => [ToolHandlers::class, 'optimize'],
     ];
 
     /** The handler of this request, or null when its route is still served by index.php. */

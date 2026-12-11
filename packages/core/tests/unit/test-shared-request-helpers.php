@@ -115,10 +115,12 @@ test('QueryLimit::clamp: default, range and junk', function () {
 
 test('core\'s router uses the shared helpers (no private copy)', function () {
     $src = file_get_contents(__DIR__ . '/../../api/index.php');
+    // The route handlers moved out of index.php (route manifest stage 3) are part of the router.
+    $handlers = implode("\n", array_map('file_get_contents', glob(__DIR__ . '/../../api/Http/Handlers/*.php')));
     eq(true, str_contains($src, 'RateLimiterFactory::keyFor($claims)'), 'keyFor');
-    eq(true, substr_count($src, 'QueryLimit::clamp(') >= 2, 'search + search-folders');
+    eq(true, substr_count($src . $handlers, 'QueryLimit::clamp(') >= 2, 'search + search-folders');
     eq(2, substr_count($src, 'ApiErrorMapper::fromThrowable($e)'), 'both catch blocks');
-    eq(false, str_contains($src, "\$_GET['limit'] ?? 50"), 'a limit read without QueryLimit');
+    eq(false, str_contains($src . $handlers, "\$_GET['limit'] ?? 50"), 'a limit read without QueryLimit');
 });
 
 echo "\n  {$passed} passed, {$failed} failed\n\n";
