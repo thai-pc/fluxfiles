@@ -512,7 +512,7 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.2'
-          extensions: gd, curl, json, openssl, mbstring, fileinfo, zip, pdo, pdo_mysql
+          extensions: gd, curl, json, openssl, mbstring, fileinfo, zip, pdo, pdo_mysql, pdo_sqlite
           coverage: none
 
       - name: Cache Composer downloads
@@ -540,6 +540,16 @@ jobs:
           FXTEST_DB_MYSQL_USER: root
           FXTEST_DB_MYSQL_PASSWORD: root
         run: php tests/test-wp-db-metadata-mysql.php
+
+      - name: Install Laravel adapter dependencies (from its lock)
+        run: composer install -d packages/laravel --prefer-dist --no-interaction --no-progress
+
+      - name: Run Laravel DB metadata suite against MySQL (its migrations + the shared contract)
+        env:
+          FXTEST_DB_MYSQL_DSN: 'mysql:host=127.0.0.1;port=3306;dbname=fluxfiles_test;charset=utf8mb4'
+          FXTEST_DB_MYSQL_USER: root
+          FXTEST_DB_MYSQL_PASSWORD: root
+        run: php packages/laravel/tests/test-laravel-db-metadata.php
 
       - name: MySQL container log on failure
         if: failure()
@@ -572,7 +582,7 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.2'
-          extensions: gd, curl, json, openssl, mbstring, fileinfo, zip, pdo, pdo_pgsql
+          extensions: gd, curl, json, openssl, mbstring, fileinfo, zip, pdo, pdo_pgsql, pdo_sqlite
           coverage: none
 
       - name: Cache Composer downloads
@@ -592,6 +602,16 @@ jobs:
           FXTEST_DB_PGSQL_USER: postgres
           FXTEST_DB_PGSQL_PASSWORD: postgres
         run: php tests/unit/test-db-metadata-pgsql.php
+
+      - name: Install Laravel adapter dependencies (from its lock)
+        run: composer install -d packages/laravel --prefer-dist --no-interaction --no-progress
+
+      - name: Run Laravel DB metadata suite against PostgreSQL (its migrations + the shared contract)
+        env:
+          FXTEST_DB_PGSQL_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=fluxfiles_test'
+          FXTEST_DB_PGSQL_USER: postgres
+          FXTEST_DB_PGSQL_PASSWORD: postgres
+        run: php packages/laravel/tests/test-laravel-db-metadata.php
 
       - name: PostgreSQL container log on failure
         if: failure()

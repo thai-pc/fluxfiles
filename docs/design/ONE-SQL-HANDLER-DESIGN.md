@@ -1,6 +1,6 @@
 # One SQL handler: core's DB metadata handler on all three hosts
 
-> Status: **stage 1 built** (2026-12-11): `Db\SqlExecutor`, `PdoExecutor`, the contract suite; Laravel and WordPress next. Part of the 2.0 plan (phase 3, item 2). Owner decision 2026-12-11: all three hosts, WordPress included.
+> Status: **stages 1–2 built** (2026-12-11): `Db\SqlExecutor`, `PdoExecutor`, the contract suite, Laravel on core's handler; WordPress next. Part of the 2.0 plan (phase 3, item 2). Owner decision 2026-12-11: all three hosts, WordPress included.
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem
@@ -142,6 +142,16 @@ These do not move data and ship with the host's own PR:
    - Fix the migrations.
    - The Laravel test runs the contract suite against the real migrations on SQLite (Capsule), plus a prefixed connection.
    - Release order: core tag first, then the Laravel floor bump; `check-adapter-core-floor.sh` enforces it.
+   *As built:*
+   - `LaravelDbMetadataHandler` is now a subclass of core's handler, 26 lines long (it was 813), run through `LaravelSqlExecutor`. The executor uses the connection's own `select`/`affectingStatement`/transaction methods and the table names `getTablePrefix() . 'fluxfiles_' . <name>`. It accepts the `mysql`, `mariadb`, `pgsql` and `sqlite` drivers and refuses any other.
+   - The Laravel DB test runs the contract on the schema the shipped migrations create, on SQLite plain and prefixed, and on MySQL and PostgreSQL in the `db-mysql` / `db-postgres` CI jobs. In PostgreSQL the tables get their own schema, because index names there are per schema and core's suite shares the database.
+   - `2026_09_01` is fixed:
+     - it adds the table prefix to its raw statements;
+     - it handles `mariadb`;
+     - its `path` stays NOT NULL.
+
+     With the old file, a prefixed connection fails the migration run.
+   - `2026_12_11_000000_repair_fluxfiles_path_columns` repairs existing MySQL/MariaDB installs. A MySQL test breaks an install the old way and checks that the repair, run twice, restores it.
 3. **WordPress.**
    - Add `WpdbExecutor`. `FluxFilesDbMetadataHandler` becomes a thin subclass, and its old SQL is deleted.
    - Change the build and check-wp-dist, and fix the schema.

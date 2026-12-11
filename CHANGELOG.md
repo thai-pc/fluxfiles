@@ -9,8 +9,24 @@ entry's `> Released:` line names the exact tags it shipped.
 ## [Unreleased]
 
 ### Internal
-- **Route manifest, stage 3 (Laravel):** the adapter registers its core routes from the manifest (`FluxFiles\Laravel\Http\RouteTable`: the manifest says which routes Laravel serves and their auth posture, `RouteTable::HANDLERS` names the controller method). A new core route given to Laravel without a method fails the smoke test. `php artisan route:list` is unchanged (same 98 routes, actions and middleware), and `route:cache` still works. The old path-only parity test is removed.
 - **Route manifest, stage 3 (WordPress):** the plugin's core routes are generated from the manifest (`scripts/gen-wp-routes.php` → `includes/FluxFilesRoutes.generated.php`), still one literal `register_rest_route` call with a literal `permission_callback` per route, as WordPress.org review requires. The smoke test fails when the file is stale or a served route has no handler. The registered REST routes are unchanged (same 86 endpoints, callbacks and permission callbacks); Plugin Check 0 errors / 0 warnings.
+
+## [1.0.82] — 2026-12-11
+
+> Released: `laravel-v1.2.0`.
+
+The Laravel adapter now runs core's own DB metadata handler and registers its routes from core's route manifest. It needs core 1.11.0. The DB backend's search behaves as on core, and a migration bug on prefixed connections and MariaDB is fixed (run `php artisan migrate`).
+
+### Fixed
+- **Laravel, DB backend:** the `2026_09_01` migration failed on a connection with a table prefix (its raw index and collation statements ignored the prefix). On the `mariadb` driver it skipped the case-sensitive collation and the index on `path`, and on MySQL it made `path` nullable. It is fixed for new installs, and the new migration `2026_12_11_000000_repair_fluxfiles_path_columns` repairs existing MySQL/MariaDB installs (run `php artisan migrate`).
+- **Laravel, DB backend:** the Laravel handler now behaves like core's. Search and folder search leave out `FLUXFILES_HIDDEN_NAMES` entries (and file search the disk's guard files), as everywhere else; the first write of a row no longer fails with a duplicate-key error when two requests race; large audit imports no longer hit the database's bind-parameter limit.
+
+### Changed
+- **Laravel requires `fluxfiles/fluxfiles` ^1.11.0.**
+
+### Internal
+- **One SQL handler, stage 2 (Laravel):** `LaravelDbMetadataHandler` is core's handler on a `LaravelSqlExecutor` (26 lines instead of 813). The shared contract suite runs on the package's own migrations on SQLite (plain and prefixed), MySQL and PostgreSQL.
+- **Route manifest, stage 3 (Laravel):** the adapter registers its core routes from the manifest (`FluxFiles\Laravel\Http\RouteTable`: the manifest says which routes Laravel serves and their auth posture, `RouteTable::HANDLERS` names the controller method). A new core route given to Laravel without a method fails the smoke test. `php artisan route:list` is unchanged (same 98 routes, actions and middleware), and `route:cache` still works. The old path-only parity test is removed.
 
 ## [1.0.81] — 2026-12-11
 

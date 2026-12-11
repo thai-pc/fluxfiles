@@ -24,9 +24,12 @@ return new class extends Migration
     {
         $conn = DB::connection($connection);
         $driver = $conn->getDriverName();
-        $indexName = "idx_{$table}_disk_path";
-        $col = $driver === 'mysql' ? 'path(191)' : 'path';
-        $conn->statement("CREATE INDEX {$indexName} ON {$table} (disk, {$col})");
+        // Raw SQL bypasses the schema builder, so add the connection's table prefix here
+        // (the index name too: SQLite index names are unique per database).
+        $prefixed = $conn->getTablePrefix() . $table;
+        $indexName = "idx_{$prefixed}_disk_path";
+        $col = in_array($driver, ['mysql', 'mariadb'], true) ? 'path(191)' : 'path';
+        $conn->statement("CREATE INDEX {$indexName} ON {$prefixed} (disk, {$col})");
     }
 
     /**
@@ -40,10 +43,10 @@ return new class extends Migration
     private function forceBinaryPathCollation(?string $connection, string $table): void
     {
         $conn = DB::connection($connection);
-        if ($conn->getDriverName() !== 'mysql') {
+        if (!in_array($conn->getDriverName(), ['mysql', 'mariadb'], true)) {
             return;
         }
-        $conn->statement("ALTER TABLE {$table} MODIFY path TEXT COLLATE utf8mb4_bin");
+        $conn->statement('ALTER TABLE ' . $conn->getTablePrefix() . $table . ' MODIFY path TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL');
     }
 
     public function up(): void

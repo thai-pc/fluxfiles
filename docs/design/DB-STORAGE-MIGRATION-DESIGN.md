@@ -26,6 +26,8 @@
 > of that was wrong to avoid when the file count was small; it stops being
 > free once tenants have tens of thousands of files.
 
+> Since 2026-12-11 the Laravel handler (and, next, the WordPress one) is core's `DbMetadataHandler` run through a host executor: see `docs/design/ONE-SQL-HANDLER-DESIGN.md`. Mentions below of a separate Laravel port describe the history.
+
 ## 0. Executive summary
 
 **Moving to DB (only when `FLUXFILES_STORAGE_BACKEND=db` is set):** per-file
