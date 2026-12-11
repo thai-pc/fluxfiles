@@ -1,6 +1,6 @@
 # One SQL handler: core's DB metadata handler on all three hosts
 
-> Status: **design** (2026-12-11). Part of the 2.0 plan (phase 3, item 2). Owner decision 2026-12-11: all three hosts, WordPress included.
+> Status: **stage 1 built** (2026-12-11): `Db\SqlExecutor`, `PdoExecutor`, the contract suite; Laravel and WordPress next. Part of the 2.0 plan (phase 3, item 2). Owner decision 2026-12-11: all three hosts, WordPress included.
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem
@@ -53,7 +53,7 @@ Non-goals:
 interface SqlExecutor
 {
     public function dialect(): Dialect;
-    /** A table's real name for this host, already quoted: 'file_metadata' → `file_metadata`, `wp_fluxfiles_file_metadata`, ... */
+    /** A table's real name on this host, a plain [A-Za-z0-9_] identifier: 'file_metadata' → file_metadata, wp_fluxfiles_file_metadata, ... */
     public function table(string $name): string;
     /** @param list<scalar|null> $params  `?` placeholders, in order */
     public function select(string $sql, array $params = []): array;          // list of assoc rows
@@ -74,7 +74,7 @@ The implementations:
 | executor | where | `table()` | transactions |
 |---|---|---|---|
 | `Db\PdoExecutor` | core (wraps `Connection`) | bare names (`file_metadata`), as core's migrations create them | `Connection::beginExclusive()`: `BEGIN IMMEDIATE` on SQLite |
-| `Laravel\LaravelSqlExecutor` | Laravel | `fluxfiles_<name>` plus the connection's table prefix, quoted by the grammar | the connection's own `beginTransaction()`, so a call inside the app's `DB::transaction()` becomes a savepoint instead of throwing; `BEGIN IMMEDIATE` semantics on SQLite are not available there (the deferred behaviour of today) |
+| `Laravel\LaravelSqlExecutor` | Laravel | the connection's table prefix + `fluxfiles_<name>` (refused unless it is a plain identifier) | the connection's own `beginTransaction()`, so a call inside the app's `DB::transaction()` becomes a savepoint instead of throwing; `BEGIN IMMEDIATE` semantics on SQLite are not available there (the deferred behaviour of today) |
 | `WpdbExecutor` | WordPress plugin | `$wpdb->prefix . 'fluxfiles_' . <name>` (per blog on multisite) | `START TRANSACTION` / `COMMIT` / `ROLLBACK` through `$wpdb->query()` |
 
 `Connection` remains the PDO factory for core and for the tools that need raw PDO: the migrations, export/import, the S3 repairer and the rate limiter. `DbMetadataHandler` no longer references it.
@@ -132,6 +132,11 @@ These do not move data and ship with the host's own PR:
 ## Stages (one PR each)
 
 1. **Core seam.** Add `SqlExecutor`, `SqlException`, `PdoExecutor`, move `DbMetadataHandler` onto the executor and add the explicit numeric casts. Extract the SQLite unit tests into a host-neutral contract suite (`tests/support/db-metadata-contract.php`) and run it on core over SQLite, MySQL and PostgreSQL. No behaviour change on core.
+   *As built:*
+   - `DbMetadataHandler` takes `SqlExecutor|Connection`; a `Connection` is wrapped in a `PdoExecutor`, so no caller changed.
+   - `PdoExecutor` keeps the last 32 prepared statements per PDO object, so the loops still prepare once.
+   - `tests/support/db-metadata-contract.php` has the 41 host-neutral tests moved out of the SQLite suite plus 10 new ones: int typing, LIKE metacharacters, byte-exact prefixes, hidden names, NULL directory times, audit import and dedupe over 600 hashes, the audit window, the chain, holds, trash.
+   - On PostgreSQL the contract found a bug that predates this work: `CHAR(64)` pads the chain start's `''` to 64 spaces, so the first audit entry of every disk failed to verify. `MetadataRowLogic` now trims the two hashes on read.
 2. **Laravel.**
    - Add `LaravelSqlExecutor`. `LaravelDbMetadataHandler` becomes a thin subclass of core's handler, kept for its constructor signature and class name, which the controller, the notify command and the migration command use.
    - Fix the migrations.
@@ -150,7 +155,7 @@ These do not move data and ship with the host's own PR:
 | A WordPress.org reviewer objects to SQL built outside the call site | One executor class, honest annotations, every value through `prepare()`, identifiers from a fixed list; Plugin Check 0/0 before release. If a review asks for literals again, the WordPress executor is the only file to revisit, and the handler is unaffected |
 | `$wpdb` placeholder rules (`%` escaping, no NULL) mangle a value | The translation lives in one function with its own unit test (quotes, `%` in SQL and in values, NULL, ints, `?` inside a string literal); the contract suite runs LIKE patterns containing `%`, `_` and `\` through it |
 | Errors that used to be silent on WordPress now throw into callers | Core's callers already handle throws from core and Laravel; the WordPress smoke and the MySQL contract run cover the paths; audit writes keep swallowing after one retry, as on core |
-| The Laravel table prefix is applied twice or not at all | The executor quotes through the grammar's `wrapTable()`; a contract run on a prefixed connection |
+| The Laravel table prefix is applied twice or not at all | The executor adds `getTablePrefix()` once; a contract run on a prefixed connection |
 | A subtle SQL difference on MySQL vs SQLite | The contract suite runs on SQLite (every host), MySQL (core and WordPress jobs) and PostgreSQL (core job) |
 
 ## Tests

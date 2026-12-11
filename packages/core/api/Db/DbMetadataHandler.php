@@ -26,13 +26,40 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     // handlers — see Db\MetadataRowLogic.
     use MetadataRowLogic;
 
-    private Connection $db;
+    private SqlExecutor $x;
     private DiskManager $diskManager;
+    private bool $s3Breadcrumb;
 
-    public function __construct(Connection $db, DiskManager $diskManager)
+    /**
+     * @param SqlExecutor|Connection $db how SQL runs on this host (a Connection is wrapped
+     *        in a PdoExecutor: core's own tables)
+     * @param ?bool $s3Breadcrumb stamp S3 objects with a uuid for S3MetadataRepairer; null
+     *        reads FLUXFILES_DB_S3_BREADCRUMB (default on). The adapters pass false: they
+     *        ship no repairer (docs/design/ONE-SQL-HANDLER-DESIGN.md).
+     */
+    public function __construct(SqlExecutor|Connection $db, DiskManager $diskManager, ?bool $s3Breadcrumb = null)
     {
-        $this->db = $db;
+        $this->x = $db instanceof Connection ? new PdoExecutor($db) : $db;
         $this->diskManager = $diskManager;
+        $this->s3Breadcrumb = $s3Breadcrumb ?? (($_ENV['FLUXFILES_DB_S3_BREADCRUMB'] ?? 'true') !== 'false');
+    }
+
+    /** This host's name for one of the backend's tables. */
+    private function t(string $name): string
+    {
+        return $this->x->table($name);
+    }
+
+    /** @param list<scalar|null> $params @return array<string,mixed>|null the first row */
+    private function one(string $sql, array $params): ?array
+    {
+        return $this->x->select($sql, $params)[0] ?? null;
+    }
+
+    /** A numeric column as an int (drivers differ: $wpdb returns strings), null kept. */
+    private static function int(mixed $v): ?int
+    {
+        return $v === null ? null : (int) $v;
     }
 
     /** Every method converts its disk with rowDisk(): BYOB rows are keyed by storage location. */
@@ -70,7 +97,7 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             unset($this->pendingUuid[$disk . "\0" . $key]);
             return $pending;
         }
-        if (($_ENV['FLUXFILES_DB_S3_BREADCRUMB'] ?? 'true') === 'false') {
+        if (!$this->s3Breadcrumb) {
             return null;
         }
         $config = $this->diskManager->config($this->publicDisk($disk));
@@ -115,7 +142,7 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     public function s3WriteMetadata(string $disk, string $key, array $data = []): ?array
     {
         $disk = $this->rowDisk($disk);
-        if (($_ENV['FLUXFILES_DB_S3_BREADCRUMB'] ?? 'true') === 'false'
+        if (!$this->s3Breadcrumb
             || ($this->diskManager->config($this->publicDisk($disk))['driver'] ?? '') !== 's3') {
             return null;
         }
@@ -135,10 +162,7 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
 
     private function fetchRow(string $disk, string $key): ?array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT * FROM file_metadata WHERE disk = ? AND path_hash = ?');
-        $stmt->execute([$disk, $this->pathHash($key)]);
-        $row = $stmt->fetch();
-        return $row === false ? null : $row;
+        return $this->one('SELECT * FROM ' . $this->t('file_metadata') . ' WHERE disk = ? AND path_hash = ?', [$disk, $this->pathHash($key)]);
     }
 
     // ---------------------------------------------------------------------
@@ -173,9 +197,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $updateCols = $insertCols;
         unset($updateCols['disk'], $updateCols['path'], $updateCols['path_hash']);
 
-        $sql = $this->db->dialect()->upsert('file_metadata', array_keys($insertCols), ['disk', 'path_hash'], array_keys($updateCols));
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute(array_values($insertCols));
+        $sql = $this->x->dialect()->upsert($this->t('file_metadata'), array_keys($insertCols), ['disk', 'path_hash'], array_keys($updateCols));
+        $this->x->execute($sql, array_values($insertCols));
     }
 
     public function indexFile(string $disk, string $key, array $data, bool $overwrite = false): bool
@@ -211,9 +234,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $updateCols = $insertCols;
         unset($updateCols['disk'], $updateCols['path'], $updateCols['path_hash']);
 
-        $sql = $this->db->dialect()->upsert('file_metadata', array_keys($insertCols), ['disk', 'path_hash'], array_keys($updateCols));
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute(array_values($insertCols));
+        $sql = $this->x->dialect()->upsert($this->t('file_metadata'), array_keys($insertCols), ['disk', 'path_hash'], array_keys($updateCols));
+        $this->x->execute($sql, array_values($insertCols));
         return true;
     }
 
@@ -247,35 +269,30 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         ];
         $updateCols = $insertCols;
         unset($updateCols['disk'], $updateCols['path'], $updateCols['path_hash']);
-        $sql = $this->db->dialect()->upsert('file_metadata', array_keys($insertCols), ['disk', 'path_hash'], array_keys($updateCols));
-        $this->db->pdo()->prepare($sql)->execute(array_values($insertCols));
+        $sql = $this->x->dialect()->upsert($this->t('file_metadata'), array_keys($insertCols), ['disk', 'path_hash'], array_keys($updateCols));
+        $this->x->execute($sql, array_values($insertCols));
     }
 
     public function delete(string $disk, string $key): void
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('DELETE FROM file_metadata WHERE disk = ? AND path_hash = ?');
-        $stmt->execute([$disk, $this->pathHash($key)]);
+        $this->x->execute('DELETE FROM ' . $this->t('file_metadata') . ' WHERE disk = ? AND path_hash = ?', [$disk, $this->pathHash($key)]);
     }
 
     public function deleteChildren(string $disk, string $prefix): int
     {
         $disk = $this->rowDisk($disk);
-        [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
-        $stmt = $this->db->pdo()->prepare("DELETE FROM file_metadata WHERE disk = ? AND {$under}");
-        $stmt->execute(array_merge([$disk], $uParams));
-        return $stmt->rowCount();
+        [$under, $uParams] = PrefixMatch::sql($this->x->dialect(), 'path', $prefix);
+        return $this->x->execute('DELETE FROM ' . $this->t('file_metadata') . " WHERE disk = ? AND {$under}", array_merge([$disk], $uParams));
     }
 
     public function renameChildren(string $disk, string $oldPrefix, string $newPrefix): int
     {
         $disk = $this->rowDisk($disk);
-        $pdo = $this->db->pdo();
         $like = $this->escapeLike($oldPrefix) . '/%';
-        $esc = $this->db->dialect()->likeEscapeClause();
-        $sel = $pdo->prepare("SELECT id, path FROM file_metadata WHERE disk = ? AND (path = ? OR path LIKE ? {$esc})");
-        $sel->execute([$disk, $oldPrefix, $like]);
-        $candidates = $sel->fetchAll();
+        $esc = $this->x->dialect()->likeEscapeClause();
+        $fm = $this->t('file_metadata');
+        $candidates = $this->x->select("SELECT id, path FROM {$fm} WHERE disk = ? AND (path = ? OR path LIKE ? {$esc})", [$disk, $oldPrefix, $like]);
 
         $matches = [];
         foreach ($candidates as $row) {
@@ -288,19 +305,17 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             return 0;
         }
 
-        $this->db->beginExclusive();
+        $this->x->beginExclusive();
         try {
-            $delDest = $pdo->prepare('DELETE FROM file_metadata WHERE disk = ? AND path_hash = ?');
-            $upd = $pdo->prepare('UPDATE file_metadata SET path = ?, path_hash = ? WHERE id = ?');
             foreach ($matches as $row) {
                 $newKey = $newPrefix . substr($row['path'], strlen($oldPrefix));
                 $newHash = $this->pathHash($newKey);
-                $delDest->execute([$disk, $newHash]);
-                $upd->execute([$newKey, $newHash, $row['id']]);
+                $this->x->execute("DELETE FROM {$fm} WHERE disk = ? AND path_hash = ?", [$disk, $newHash]);
+                $this->x->execute("UPDATE {$fm} SET path = ?, path_hash = ? WHERE id = ?", [$newKey, $newHash, (int) $row['id']]);
             }
-            $this->db->commit();
+            $this->x->commit();
         } catch (\Throwable $e) {
-            $this->db->rollback();
+            $this->x->rollback();
             throw $e;
         }
 
@@ -317,12 +332,10 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             $result[$key] = null;
             $byHash[$this->pathHash((string) $key)][] = $key;
         }
-        $pdo = $this->db->pdo();
         foreach (array_chunk(array_keys($byHash), 500) as $hashes) {
             $in = implode(',', array_fill(0, count($hashes), '?'));
-            $stmt = $pdo->prepare("SELECT * FROM file_metadata WHERE disk = ? AND path_hash IN ({$in})");
-            $stmt->execute(array_merge([$disk], $hashes));
-            foreach ($stmt->fetchAll() as $row) {
+            $rows = $this->x->select('SELECT * FROM ' . $this->t('file_metadata') . " WHERE disk = ? AND path_hash IN ({$in})", array_merge([$disk], $hashes));
+            foreach ($rows as $row) {
                 $entry = [
                     'title'       => $row['title'],
                     'alt_text'    => $row['alt_text'],
@@ -330,11 +343,11 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
                     'tags'        => $row['tags'],
                     'uploaded_by' => $row['owner'],
                     'mime'        => $row['mime'],
-                    'width'       => $row['width'],
-                    'height'      => $row['height'],
-                    'size'        => $row['size'],
-                    'modified'    => $row['modified_at'],
-                    'created'     => $row['created_at'],
+                    'width'       => self::int($row['width']),
+                    'height'      => self::int($row['height']),
+                    'size'        => self::int($row['size']),
+                    'modified'    => self::int($row['modified_at']),
+                    'created'     => self::int($row['created_at']),
                 ];
                 foreach ($byHash[$row['path_hash']] ?? [] as $key) {
                     $result[$key] = $entry;
@@ -351,11 +364,11 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $cap = max($limit * 20, 500);
         $likeQ = '%' . $this->escapeLike($query) . '%';
 
-        $esc = $this->db->dialect()->likeEscapeClause();
-        $sql = "SELECT * FROM file_metadata WHERE disk = ?";
+        $esc = $this->x->dialect()->likeEscapeClause();
+        $sql = 'SELECT * FROM ' . $this->t('file_metadata') . ' WHERE disk = ?';
         $params = [$disk];
         if ($prefix !== '') {
-            [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
+            [$under, $uParams] = PrefixMatch::sql($this->x->dialect(), 'path', $prefix);
             $sql .= " AND {$under}";
             array_push($params, ...$uParams);
         }
@@ -365,12 +378,9 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         array_push($params, $likeQ, $likeQ, $likeQ, $likeQ, $likeQ);
         $sql .= " ORDER BY id ASC LIMIT " . (int) $cap;
 
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute($params);
-
         $results = [];
         $diskConfig = $this->diskManager->config($this->publicDisk($disk));
-        foreach ($stmt->fetchAll() as $row) {
+        foreach ($this->x->select($sql, $params) as $row) {
             $fileKey = $row['path'];
             if ($this->isReservedPath($fileKey) || \FluxFiles\FileManager::isGuardKey($diskConfig, $fileKey)) {
                 continue;
@@ -389,11 +399,11 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
                 'tags'        => $row['tags'],
                 'uploaded_by' => $row['owner'],
                 'mime'        => $row['mime'],
-                'width'       => $row['width'],
-                'height'      => $row['height'],
-                'size'        => $row['size'],
-                'modified'    => $row['modified_at'],
-                'created'     => $row['created_at'],
+                'width'       => self::int($row['width']),
+                'height'      => self::int($row['height']),
+                'size'        => self::int($row['size']),
+                'modified'    => self::int($row['modified_at']),
+                'created'     => self::int($row['created_at']),
             ];
             $out['title_hl']   = $this->highlight($out['title'] ?? '', $query);
             $out['alt_hl']     = $this->highlight($out['alt_text'] ?? '', $query);
@@ -417,19 +427,17 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             'mime' => null, 'size' => null, 'width' => null, 'height' => null,
             'created_at' => null, 'modified_at' => null, 'file_hash' => $hash,
         ];
-        $sql = $this->db->dialect()->upsert('file_metadata', array_keys($insertCols), ['disk', 'path_hash'], ['file_hash']);
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute(array_values($insertCols));
+        $sql = $this->x->dialect()->upsert($this->t('file_metadata'), array_keys($insertCols), ['disk', 'path_hash'], ['file_hash']);
+        $this->x->execute($sql, array_values($insertCols));
     }
 
     public function findByHash(string $disk, string $hash, string $pathPrefix = '', ?string $ownerUserId = null): ?array
     {
         $disk = $this->rowDisk($disk);
         $prefix = trim($pathPrefix, '/');
-        $stmt = $this->db->pdo()->prepare('SELECT * FROM file_metadata WHERE disk = ? AND file_hash = ? ORDER BY id ASC');
-        $stmt->execute([$disk, $hash]);
+        $rows = $this->x->select('SELECT * FROM ' . $this->t('file_metadata') . ' WHERE disk = ? AND file_hash = ? ORDER BY id ASC', [$disk, $hash]);
 
-        foreach ($stmt->fetchAll() as $row) {
+        foreach ($rows as $row) {
             $fileKey = $row['path'];
             if (str_starts_with($fileKey, '_fluxfiles/')
                 || str_starts_with($fileKey, '_variants/')
@@ -468,24 +476,19 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         if ($dirKey === '' || $dirKey === '.' || $this->isReservedPath($dirKey)) {
             return;
         }
-        $pdo = $this->db->pdo();
         $hash = $this->pathHash($dirKey);
-        $exists = $pdo->prepare('SELECT 1 FROM directories WHERE disk = ? AND path_hash = ?');
-        $exists->execute([$disk, $hash]);
-        if ($exists->fetchColumn() !== false) {
+        $dirs = $this->t('directories');
+        if ($this->one("SELECT 1 AS x FROM {$dirs} WHERE disk = ? AND path_hash = ?", [$disk, $hash]) !== null) {
             return;
         }
-        $ins = $pdo->prepare('INSERT INTO directories (disk, path, path_hash, created_at) VALUES (?, ?, ?, ?)');
-        $ins->execute([$disk, $dirKey, $hash, time()]);
+        $this->x->execute("INSERT INTO {$dirs} (disk, path, path_hash, created_at) VALUES (?, ?, ?, ?)", [$disk, $dirKey, $hash, time()]);
     }
 
     public function dirsCreated(string $disk): array
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('SELECT path, created_at FROM directories WHERE disk = ?');
-        $stmt->execute([$disk]);
         $out = [];
-        foreach ($stmt->fetchAll() as $row) {
+        foreach ($this->x->select('SELECT path, created_at FROM ' . $this->t('directories') . ' WHERE disk = ?', [$disk]) as $row) {
             $out[$row['path']] = $row['created_at'] !== null ? (int) $row['created_at'] : null;
         }
         return $out;
@@ -494,17 +497,14 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     public function insertDirectoriesPreservingTimestamp(string $disk, array $dirs): int
     {
         $disk = $this->rowDisk($disk);
-        $pdo = $this->db->pdo();
-        $sql = $this->db->dialect()->insertIgnore('directories', ['disk', 'path', 'path_hash', 'created_at'], ['disk', 'path_hash']);
-        $stmt = $pdo->prepare($sql);
+        $sql = $this->x->dialect()->insertIgnore($this->t('directories'), ['disk', 'path', 'path_hash', 'created_at'], ['disk', 'path_hash']);
         $inserted = 0;
         foreach ($dirs as $path => $createdAt) {
             $path = trim((string) $path, '/');
             if ($path === '' || $path === '.' || $this->isReservedPath($path)) {
                 continue;
             }
-            $stmt->execute([$disk, $path, $this->pathHash($path), $createdAt]);
-            $inserted += $stmt->rowCount();
+            $inserted += $this->x->execute($sql, [$disk, $path, $this->pathHash($path), $createdAt === null ? null : (int) $createdAt]);
         }
         return $inserted;
     }
@@ -518,12 +518,10 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             return 0;
         }
 
-        $pdo = $this->db->pdo();
         $like = $this->escapeLike($oldPrefix) . '/%';
-        $esc = $this->db->dialect()->likeEscapeClause();
-        $sel = $pdo->prepare("SELECT path, path_hash FROM directories WHERE disk = ? AND (path = ? OR path LIKE ? {$esc})");
-        $sel->execute([$disk, $oldPrefix, $like]);
-        $candidates = $sel->fetchAll();
+        $esc = $this->x->dialect()->likeEscapeClause();
+        $dirs = $this->t('directories');
+        $candidates = $this->x->select("SELECT path, path_hash FROM {$dirs} WHERE disk = ? AND (path = ? OR path LIKE ? {$esc})", [$disk, $oldPrefix, $like]);
 
         $matches = [];
         foreach ($candidates as $row) {
@@ -536,25 +534,21 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             return 0;
         }
 
-        $this->db->beginExclusive();
+        $this->x->beginExclusive();
         try {
-            $delSrc = $pdo->prepare('DELETE FROM directories WHERE disk = ? AND path_hash = ?');
-            $existsAtDest = $pdo->prepare('SELECT 1 FROM directories WHERE disk = ? AND path_hash = ?');
-            $ins = $pdo->prepare('INSERT INTO directories (disk, path, path_hash, created_at) VALUES (?, ?, ?, ?)');
             foreach ($matches as $row) {
                 $newKey = $newPrefix . substr($row['path'], strlen($oldPrefix));
                 $newHash = $this->pathHash($newKey);
-                $delSrc->execute([$disk, $row['path_hash']]);
+                $this->x->execute("DELETE FROM {$dirs} WHERE disk = ? AND path_hash = ?", [$disk, $row['path_hash']]);
                 // Destination-existing wins on collision (matches the JSON backend's
                 // `$dirs + $updated` array-union semantics — left operand wins).
-                $existsAtDest->execute([$disk, $newHash]);
-                if ($existsAtDest->fetchColumn() === false) {
-                    $ins->execute([$disk, $newKey, $newHash, time()]);
+                if ($this->one("SELECT 1 AS x FROM {$dirs} WHERE disk = ? AND path_hash = ?", [$disk, $newHash]) === null) {
+                    $this->x->execute("INSERT INTO {$dirs} (disk, path, path_hash, created_at) VALUES (?, ?, ?, ?)", [$disk, $newKey, $newHash, time()]);
                 }
             }
-            $this->db->commit();
+            $this->x->commit();
         } catch (\Throwable $e) {
-            $this->db->rollback();
+            $this->x->rollback();
             throw $e;
         }
 
@@ -568,10 +562,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         if ($prefix === '' || $prefix === '_fluxfiles') {
             return 0;
         }
-        [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
-        $stmt = $this->db->pdo()->prepare("DELETE FROM directories WHERE disk = ? AND {$under}");
-        $stmt->execute(array_merge([$disk], $uParams));
-        return $stmt->rowCount();
+        [$under, $uParams] = PrefixMatch::sql($this->x->dialect(), 'path', $prefix);
+        return $this->x->execute('DELETE FROM ' . $this->t('directories') . " WHERE disk = ? AND {$under}", array_merge([$disk], $uParams));
     }
 
     public function searchFolders(string $disk, string $query, int $limit = 50, string $pathPrefix = '', bool $includeHidden = false): array
@@ -580,12 +572,12 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $prefix = trim($pathPrefix, '/');
         $cap = max($limit * 20, 500);
         $likeQ = '%' . $this->escapeLike($query) . '%';
-        $esc = $this->db->dialect()->likeEscapeClause();
+        $esc = $this->x->dialect()->likeEscapeClause();
 
-        $sql = 'SELECT path, created_at FROM directories WHERE disk = ?';
+        $sql = 'SELECT path, created_at FROM ' . $this->t('directories') . ' WHERE disk = ?';
         $params = [$disk];
         if ($prefix !== '') {
-            [$under, $uParams] = PrefixMatch::sql($this->db->dialect(), 'path', $prefix);
+            [$under, $uParams] = PrefixMatch::sql($this->x->dialect(), 'path', $prefix);
             $sql .= " AND {$under}";
             array_push($params, ...$uParams);
         }
@@ -593,11 +585,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $params[] = $likeQ;
         $sql .= ' ORDER BY path ASC LIMIT ' . (int) $cap;
 
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute($params);
-
         $results = [];
-        foreach ($stmt->fetchAll() as $row) {
+        foreach ($this->x->select($sql, $params) as $row) {
             $dirKey = $row['path'];
             if ($this->isReservedPath($dirKey)) {
                 continue;
@@ -643,10 +632,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     public function readAuditWindow(string $disk, ?int $since = null, ?int $limit = null, ?string $userId = null): array
     {
         $disk = $this->rowDisk($disk);
-        [$sql, $params] = $this->auditWindowSql('audit_log', $disk, $since, $limit, $userId);
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute($params);
-        return $this->auditWindowEntries($stmt->fetchAll(), $disk, $limit);
+        [$sql, $params] = $this->auditWindowSql($this->t('audit_log'), $disk, $since, $limit, $userId);
+        return $this->auditWindowEntries($this->x->select($sql, $params), $disk, $limit);
     }
 
     public function audit(string $disk, string $action, array $context = []): void
@@ -663,12 +650,14 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             $context['detail'] ?? null,
             $ts,
         ];
-        $insert = 'INSERT INTO audit_log (disk, owner, action, file_key, ip, user_agent, detail, created_at, prev_hash, entry_hash)'
+        $log = $this->t('audit_log');
+        $head = $this->t('audit_chain_head');
+        $insert = "INSERT INTO {$log} (disk, owner, action, file_key, ip, user_agent, detail, created_at, prev_hash, entry_hash)"
             . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
         $key = AuditChain::key();
         if ($key === null) {
             try {
-                $this->db->pdo()->prepare($insert)->execute([...$values, null, null]);
+                $this->x->execute($insert, [...$values, null, null]);
             } catch (\Throwable $e) {
                 // Silent fail — matches StorageMetadataHandler::audit()'s best-effort contract.
             }
@@ -683,32 +672,28 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         // (BEGIN IMMEDIATE on SQLite), so concurrent writers serialise instead of
         // forking. The very first write for a disk races on INSERTing the head row
         // — the loser rolls back and retries once, then sees the row.
-        $pdo = $this->db->pdo();
         for ($attempt = 0; $attempt < 2; $attempt++) {
-            $this->db->beginExclusive();
+            $this->x->beginExclusive();
             try {
-                $forUpdate = $this->db->dialect()->forUpdateSuffix();
-                $sel = $pdo->prepare("SELECT head_hash FROM audit_chain_head WHERE disk = ?{$forUpdate}");
-                $sel->execute([$disk]);
-                $prev = $sel->fetchColumn();
-                $haveHead = $prev !== false;
+                $forUpdate = $this->x->dialect()->forUpdateSuffix();
+                $headRow = $this->one("SELECT head_hash FROM {$head} WHERE disk = ?{$forUpdate}", [$disk]);
+                $haveHead = $headRow !== null;
+                $prev = $headRow['head_hash'] ?? null;
                 if (!$haveHead) {
                     // No head row yet (first chained write, or a log migrated in from
                     // JSON): continue from the newest chained row if there is one.
-                    $last = $pdo->prepare('SELECT entry_hash FROM audit_log WHERE disk = ? AND entry_hash IS NOT NULL ORDER BY id DESC LIMIT 1');
-                    $last->execute([$disk]);
-                    $prev = $last->fetchColumn();
+                    $prev = $this->one("SELECT entry_hash FROM {$log} WHERE disk = ? AND entry_hash IS NOT NULL ORDER BY id DESC LIMIT 1", [$disk])['entry_hash'] ?? null;
                 }
                 $prev = is_string($prev) ? $prev : '';
                 $hash = AuditChain::hash($key, $prev, $entry);
-                $pdo->prepare($insert)->execute([...$values, $prev, $hash]);
-                $pdo->prepare($haveHead
-                    ? 'UPDATE audit_chain_head SET head_hash = ? WHERE disk = ?'
-                    : 'INSERT INTO audit_chain_head (head_hash, disk) VALUES (?, ?)')->execute([$hash, $disk]);
-                $this->db->commit();
+                $this->x->execute($insert, [...$values, $prev, $hash]);
+                $this->x->execute($haveHead
+                    ? "UPDATE {$head} SET head_hash = ? WHERE disk = ?"
+                    : "INSERT INTO {$head} (head_hash, disk) VALUES (?, ?)", [$hash, $disk]);
+                $this->x->commit();
                 return;
             } catch (\Throwable $e) {
-                $this->db->rollback();
+                $this->x->rollback();
             }
         }
         // Silent fail after the retry — best-effort contract, as above.
@@ -717,27 +702,25 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     public function purgeAuditBefore(string $disk, int $beforeTs): array
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('DELETE FROM audit_log WHERE disk = ? AND created_at < ?');
-        $stmt->execute([$disk, $beforeTs]);
-        return ['archives_deleted' => 0, 'live_lines_removed' => $stmt->rowCount()];
+        $n = $this->x->execute('DELETE FROM ' . $this->t('audit_log') . ' WHERE disk = ? AND created_at < ?', [$disk, $beforeTs]);
+        return ['archives_deleted' => 0, 'live_lines_removed' => $n];
     }
 
     public function insertAuditEntries(string $disk, array $entries): int
     {
         $disk = $this->rowDisk($disk);
-        $sql = $this->db->dialect()->insertIgnore(
-            'audit_log',
+        $sql = $this->x->dialect()->insertIgnore(
+            $this->t('audit_log'),
             ['disk', 'owner', 'action', 'file_key', 'ip', 'user_agent', 'detail', 'created_at', 'content_hash', 'prev_hash', 'entry_hash'],
             ['disk', 'content_hash']
         );
-        $stmt = $this->db->pdo()->prepare($sql);
         $inserted = 0;
         foreach ($entries as $entry) {
             $detail = $entry['detail'] ?? null;
             if ($detail !== null && !is_scalar($detail)) {
                 $detail = json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             }
-            $stmt->execute([
+            $inserted += $this->x->execute($sql, [
                 $disk,
                 $entry['user_id'] ?? null,
                 $entry['action'],
@@ -753,7 +736,6 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
                 $entry['prev_hash'] ?? null,
                 $entry['entry_hash'] ?? null,
             ]);
-            $inserted += $stmt->rowCount();
         }
         return $inserted;
     }
@@ -764,12 +746,14 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         if ($contentHashes === []) {
             return [];
         }
-        $placeholders = implode(', ', array_fill(0, count($contentHashes), '?'));
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT content_hash FROM audit_log WHERE disk = ? AND content_hash IN ({$placeholders})"
-        );
-        $stmt->execute([$disk, ...$contentHashes]);
-        return array_column($stmt->fetchAll(), 'content_hash');
+        // 500 per query: one IN list for a whole migration batch can exceed a driver's bind limit.
+        $found = [];
+        foreach (array_chunk(array_values(array_unique($contentHashes)), 500) as $chunk) {
+            $placeholders = implode(', ', array_fill(0, count($chunk), '?'));
+            $rows = $this->x->select('SELECT content_hash FROM ' . $this->t('audit_log') . " WHERE disk = ? AND content_hash IN ({$placeholders})", [$disk, ...$chunk]);
+            array_push($found, ...array_column($rows, 'content_hash'));
+        }
+        return $found;
     }
 
     // ---------------------------------------------------------------------
@@ -779,10 +763,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     public function allTrash(string $disk): array
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('SELECT * FROM trash WHERE disk = ?');
-        $stmt->execute([$disk]);
         $out = [];
-        foreach ($stmt->fetchAll() as $row) {
+        foreach ($this->x->select('SELECT * FROM ' . $this->t('trash') . ' WHERE disk = ?', [$disk]) as $row) {
             $out[$row['id']] = $this->rowToTrashEntry($row);
         }
         return $out;
@@ -791,10 +773,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     public function getTrash(string $disk, string $id): ?array
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('SELECT * FROM trash WHERE disk = ? AND id = ?');
-        $stmt->execute([$disk, $id]);
-        $row = $stmt->fetch();
-        return $row === false ? null : $this->rowToTrashEntry($row);
+        $row = $this->one('SELECT * FROM ' . $this->t('trash') . ' WHERE disk = ? AND id = ?', [$disk, $id]);
+        return $row === null ? null : $this->rowToTrashEntry($row);
     }
 
     public function addTrash(string $disk, string $id, array $entry): void
@@ -817,16 +797,14 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         $updateCols = $insertCols;
         unset($updateCols['disk'], $updateCols['id']);
 
-        $sql = $this->db->dialect()->upsert('trash', array_keys($insertCols), ['disk', 'id'], array_keys($updateCols));
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute(array_values($insertCols));
+        $sql = $this->x->dialect()->upsert($this->t('trash'), array_keys($insertCols), ['disk', 'id'], array_keys($updateCols));
+        $this->x->execute($sql, array_values($insertCols));
     }
 
     public function removeTrash(string $disk, string $id): void
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('DELETE FROM trash WHERE disk = ? AND id = ?');
-        $stmt->execute([$disk, $id]);
+        $this->x->execute('DELETE FROM ' . $this->t('trash') . ' WHERE disk = ? AND id = ?', [$disk, $id]);
     }
 
     // ---------------------------------------------------------------------
@@ -838,10 +816,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     public function allHolds(string $disk): array
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('SELECT * FROM legal_holds WHERE disk = ?');
-        $stmt->execute([$disk]);
         $out = [];
-        foreach ($stmt->fetchAll() as $row) {
+        foreach ($this->x->select('SELECT * FROM ' . $this->t('legal_holds') . ' WHERE disk = ?', [$disk]) as $row) {
             $out[$row['id']] = $this->rowToHoldEntry($row);
         }
         return $out;
@@ -850,10 +826,8 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     public function getHold(string $disk, string $id): ?array
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('SELECT * FROM legal_holds WHERE disk = ? AND id = ?');
-        $stmt->execute([$disk, $id]);
-        $row = $stmt->fetch();
-        return $row === false ? null : $this->rowToHoldEntry($row);
+        $row = $this->one('SELECT * FROM ' . $this->t('legal_holds') . ' WHERE disk = ? AND id = ?', [$disk, $id]);
+        return $row === null ? null : $this->rowToHoldEntry($row);
     }
 
     public function addHold(string $disk, string $id, array $entry): void
@@ -880,7 +854,7 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
         }
         try {
             $this->upsertHold($insertCols);
-        } catch (\PDOException $e) {
+        } catch (SqlException $e) {
             if (!array_key_exists('placed_by_scope', $insertCols)) {
                 throw $e;
             }
@@ -895,18 +869,15 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     {
         $updateCols = $insertCols;
         unset($updateCols['disk'], $updateCols['id']);
-        $sql = $this->db->dialect()->upsert('legal_holds', array_keys($insertCols), ['disk', 'id'], array_keys($updateCols));
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute(array_values($insertCols));
+        $sql = $this->x->dialect()->upsert($this->t('legal_holds'), array_keys($insertCols), ['disk', 'id'], array_keys($updateCols));
+        $this->x->execute($sql, array_values($insertCols));
     }
 
     public function countActiveHolds(string $disk): int
     {
         $disk = $this->rowDisk($disk);
-        $stmt = $this->db->pdo()->prepare('SELECT COUNT(*) AS n FROM legal_holds WHERE disk = ? AND released_at IS NULL');
-        $stmt->execute([$disk]);
-        $row = $stmt->fetch();
-        return $row === false ? 0 : (int) $row['n'];
+        $row = $this->one('SELECT COUNT(*) AS n FROM ' . $this->t('legal_holds') . ' WHERE disk = ? AND released_at IS NULL', [$disk]);
+        return $row === null ? 0 : (int) $row['n'];
     }
 
 }
