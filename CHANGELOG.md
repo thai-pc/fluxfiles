@@ -8,7 +8,11 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Fixed
+- **Audit chain on PostgreSQL:** with the DB backend on PostgreSQL, the first audit entry of every disk failed to verify, because the `CHAR(64)` column pads its empty `prev_hash` to 64 spaces. Hashes are now trimmed on read.
+
 ### Internal
+- **One SQL handler, stage 1** (`docs/design/ONE-SQL-HANDLER-DESIGN.md`): `Db\DbMetadataHandler` runs its SQL through a `Db\SqlExecutor` (`PdoExecutor` on core) instead of PDO directly, ready for the Laravel and WordPress executors. A host-neutral contract suite (`tests/support/db-metadata-contract.php`) runs on SQLite, MySQL and PostgreSQL. No behaviour change.
 - **Route manifest, stage 3 (core, part 1):** the standalone router serves the file and trash routes (15) from handler classes in `api/Http/Handlers/`, looked up by the route's manifest op; the other routes still use `index.php`'s branches until their area moves. JSON body parsing has one implementation (`Http\Handlers\Input`). The WordPress plugin does not ship these handlers. No behaviour change.
 - **Route manifest, stage 3 (core, part 2):** metadata (`/meta`, `/metadata` GET/PUT/DELETE, export, import), editing (presign, crop, watermark and its removal, AI tags) and file tools (content read/save, zip, extract, chmod, search, folder search, optimize) move to `MetadataHandlers`, `EditHandlers` and `ToolHandlers`, with the helper functions only they used. `index.php`: 1939 → 1520 lines. No behaviour change.
 - **Route manifest, stage 3 (core, part 3):** every remaining bearer route moves to `Http\Handlers` (licence, share/intake operator side, paid-module tools and connection tests, usage, audit/compliance/retention/legal hold/disk doctor, chunk uploads). `routeRequest()` is now the chunk scan guard, one Registry lookup and the 404; `index.php`: 1520 → about 1000 lines. The fail-closed refusal of `/chunk/*` while virus or DLP scanning is on moves to `ChunkHandlers::refuseUnscannable()`, still checked before any chunk route is looked up and again in each chunk handler; CI checks both. No behaviour change.

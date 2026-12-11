@@ -332,8 +332,11 @@ trait MetadataRowLogic
                 'user_agent' => $row['user_agent'],
                 'detail'     => $row['detail'],
                 'created_at' => (int) $row['created_at'],
-                'prev_hash'  => $row['prev_hash'] ?? null,
-                'entry_hash' => $row['entry_hash'] ?? null,
+                // CHAR(64) columns: PostgreSQL pads the chain start's '' to 64 spaces on
+                // read, which would make the first entry of every chain fail to verify.
+                // Hashes are hex, so trailing spaces are never part of one.
+                'prev_hash'  => isset($row['prev_hash']) ? rtrim((string) $row['prev_hash'], ' ') : null,
+                'entry_hash' => isset($row['entry_hash']) ? rtrim((string) $row['entry_hash'], ' ') : null,
             ];
         }
         return $entries;

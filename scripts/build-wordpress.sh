@@ -101,7 +101,7 @@ rm -f "$PLUGIN_DIR/api/EnvBootstrap.php" "$PLUGIN_DIR/api/DiskConfig.php"
 # The PDO side of the DB backend (new PDO, schema migrations, export/import, S3 repair,
 # the PDO rate limiter): the plugin keeps its own state in $wpdb tables (FluxFilesDbMetadataHandler,
 # FluxFilesRateLimiterStorage) and only uses the migrator + row logic from api/Db/.
-for f in Connection DbMetadataHandler Dialect MysqlDialect PgsqlDialect SqliteDialect PrefixMatch MigrationRunner MetadataExporter MetadataImporter S3MetadataRepairer RateLimiterDbStorage; do
+for f in Connection PdoExecutor DbMetadataHandler Dialect MysqlDialect PgsqlDialect SqliteDialect PrefixMatch MigrationRunner MetadataExporter MetadataImporter S3MetadataRepairer RateLimiterDbStorage; do
     rm -f "$PLUGIN_DIR/api/Db/$f.php"
 done
 # The raw SMTP client: on WordPress, notice mail goes through wp_mail (the site's SMTP

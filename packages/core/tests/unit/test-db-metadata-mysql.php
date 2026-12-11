@@ -84,9 +84,12 @@ $conn = new Connection($dsn, $user, $pass);
 // Reset tables in case a prior run against this same live database left rows
 // behind (a fresh CI service container never hits this branch — the tables
 // are created empty by the migrate() call above).
-foreach (['file_metadata', 'directories', 'trash', 'audit_log', 'rate_limits'] as $table) {
-    $conn->pdo()->exec("DELETE FROM {$table}");
-}
+$resetTables = function () use ($conn): void {
+    foreach (['file_metadata', 'directories', 'trash', 'audit_log', 'audit_chain_head', 'legal_holds', 'rate_limits'] as $table) {
+        $conn->pdo()->exec("DELETE FROM {$table}");
+    }
+};
+$resetTables();
 
 $diskManager = new DiskManager([
     'local' => ['driver' => 'local', 'root' => $storageRoot, 'url' => '/storage'],
@@ -94,6 +97,17 @@ $diskManager = new DiskManager([
 
 $repo = new DbMetadataHandler($conn, $diskManager);
 $disk = 'local';
+
+// The host-neutral contract first (tests/support/db-metadata-contract.php), then a clean
+// slate for this file's own mysql-specific tests below.
+echo "\n{$yellow}► the DB metadata contract (mysql){$reset}\n";
+require_once __DIR__ . '/../support/db-metadata-contract.php';
+foreach (fx_db_contract_tests($repo, $disk, $diskManager, $storageRoot) as $name => $fn) {
+    test($name, $fn);
+}
+$resetTables();
+exec('rm -rf ' . escapeshellarg($storageRoot));
+mkdir($storageRoot, 0775, true);
 
 echo "\n{$cyan}╔══════════════════════════════════════════════════╗{$reset}\n";
 echo "{$cyan}║       DbMetadataHandler (MySQL) Test Suite        ║{$reset}\n";
