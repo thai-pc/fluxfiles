@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.79] — 2026-12-11
+
+> Released: `core-v1.10.0`.
+
+Paid-module activation in one step. Buyers paste the key once with `fluxfiles activate`; modules install outside `vendor/`, so a redeploy no longer removes them; and operators see what each module still needs in a new licence panel.
+
 ### Added
 - **Operator licence panel** in the usage dashboard, from the new route `GET /api/fm/license/status` (`LicenseStatus::build()`, design §3).
   - For each paid module it shows the one step still missing: no licence key (`fluxfiles activate`), not in the plan, not installed (`fluxfiles update <module>`), or off in this token (the claim to add). Otherwise it shows "Ready".
