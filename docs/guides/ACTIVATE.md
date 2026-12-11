@@ -1,7 +1,32 @@
 # Activating a paid FluxFiles licence
 
-You bought Pro, Studio or Enterprise and have a licence key. Two things have to happen
-before the buttons appear:
+You bought Pro, Studio or Enterprise and have a licence key. On a standalone, Docker or
+Composer (Laravel, Symfony, plain PHP) install, **one command** does the server side:
+
+```bash
+php vendor/bin/fluxfiles activate                                     # Composer project
+docker exec -it <container> php /app/packages/core/bin/fluxfiles activate   # Docker
+php packages/core/bin/fluxfiles activate                              # git clone / release zip
+```
+
+Paste the key from your licence e-mail when asked, then press Enter (or pipe it in:
+`fluxfiles activate < key.txt`). The command:
+
+1. verifies the key offline;
+2. stores it in the data directory (no `.env` edit, no restart);
+3. installs every module the licence includes;
+4. prints the last step: allowing the features in the token your app mints (see
+   [§3](#3-allow-the-feature-in-the-token)).
+
+Check the result any time with `fluxfiles license status`. Pass `--no-install` to store the
+key only. Never pass the key as an argument: it would land in your shell history.
+
+WordPress is different: the free plugin has no licence field; install the **FluxFiles Pro**
+add-on and paste the key there (see [WordPress](#wordpress)).
+
+The rest of this page is the manual route (the key in `FLUXFILES_LICENSE_KEY`, modules with
+`fluxfiles update`) and the details of each step. Two things have to happen before the
+buttons appear:
 
 1. **Install the module** — the paid features are separate packages, not part of the
    free core you already have.
@@ -11,7 +36,7 @@ Then mint a token that allows the feature. All three are below, per platform.
 
 > **`composer require fluxfiles/share` will not work.** The paid packages are private,
 > so Packagist has nothing to resolve and Composer fails with "package not found". This
-> is the most common wrong first step; use `fluxfiles update` instead.
+> is the most common wrong first step; use `fluxfiles activate` or `fluxfiles update` instead.
 
 ---
 
@@ -167,6 +192,7 @@ one. Only `fluxfiles update` and `fluxfiles license refresh` send it to us (see
 
 | Platform | Where the key goes |
 |---|---|
+| **Any non-WordPress install** | `fluxfiles activate` (stored in the data directory; used when `FLUXFILES_LICENSE_KEY` is empty) |
 | **Standalone / Docker** | `FLUXFILES_LICENSE_KEY=…` in `.env`, or a real environment variable |
 | **Laravel** | the same, in your app's `.env` |
 | **WordPress** | The free plugin has no licence setting. Paste the key into the FluxFiles Pro add-on (Settings → FluxFiles → Licence; one network key on multisite), or define `FLUXFILES_LICENSE_KEY` in `wp-config.php` |

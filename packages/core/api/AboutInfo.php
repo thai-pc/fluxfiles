@@ -78,7 +78,9 @@ final class AboutInfo
         // (e.g. WordPress Pro supplies its own licence through the resolver).
         $keySource = null;
         // class_exists: the WordPress.org build ships without the licence classes.
-        if (class_exists(LicenseKeyFile::class) && trim((string) ($env['FLUXFILES_LICENSE_KEY'] ?? '')) !== '') {
+        $envKeySet = trim((string) ($env['FLUXFILES_LICENSE_KEY'] ?? '')) !== '';
+        $activated = !$envKeySet && class_exists(LicenseKeyFile::class) && LicenseKeyFile::resolve($env)['source'] === 'activated';
+        if (class_exists(LicenseKeyFile::class) && ($envKeySet || $activated)) {
             $r = LicenseKeyFile::resolve($env);
             $keySource = ['source' => $r['source'], 'fetched_at' => $r['fetched_at'], 'warning' => null];
             if ($r['source'] !== 'env' || is_file(LicenseKeyFile::path($env))) {
@@ -137,9 +139,12 @@ final class AboutInfo
         }
         $src = $info['license']['key_source'] ?? null;
         if (is_array($src)) {
-            $add('Licence source', $src['source'] === 'refreshed'
-                ? 'refreshed' . ($src['fetched_at'] !== null ? ' (fetched ' . gmdate('Y-m-d', (int) $src['fetched_at']) . ')' : '')
-                : ($src['source'] === 'unreadable' ? 'refreshed file unreadable (using the env key)' : 'env'));
+            $add('Licence source', match ($src['source']) {
+                'refreshed' => 'refreshed' . ($src['fetched_at'] !== null ? ' (fetched ' . gmdate('Y-m-d', (int) $src['fetched_at']) . ')' : ''),
+                'activated' => 'activated (fluxfiles activate)',
+                'unreadable' => 'refreshed file unreadable (using the env key)',
+                default => 'env',
+            });
             if (!empty($src['warning'])) {
                 $add('Licence file warning', (string) $src['warning']);
             }

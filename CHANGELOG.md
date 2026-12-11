@@ -8,7 +8,19 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Added
+- Core CLI: **`fluxfiles activate`**, one step from a pasted key to installed modules (design: `docs/design/ACTIVATION-UX-DESIGN.md` §2).
+  - It reads the key from stdin: a prompt on a terminal, or `< key.txt`. A key given as an argument is refused, because it would land in the shell history.
+  - It verifies the key offline. A key that does not verify, a free edition and a subscription past its grace window are refused. A perpetual key past its term is accepted with a warning.
+  - It stores the key as the **activated key** in the licence file (`"anchor": "self"`) in the data directory. No `.env` edit and no restart are needed.
+  - It installs every module the licence includes (`update --all`) and prints the token step for PHP, Laravel, Node and Python.
+  - `--no-install` stores the key only.
+- An activated key is used only when `FLUXFILES_LICENSE_KEY` is empty; a set env key always wins, and `activate` warns when they differ.
+- `license refresh` and the opt-in auto refresh work from an activated key.
+- `license status` and `about` report `Source: activated`. `update` and `install` accept the activated key, and without any key they point at `fluxfiles activate`.
+
 ### Changed
+- The licence key file's default directory follows the data directory (`FLUXFILES_STORAGE_PATH`, else `<project>/storage/fluxfiles` for a Composer project with `storage/`, else core's `storage/`). For a Composer project with `storage/`, a key refreshed before this release lived in `vendor/` and is no longer read; the env key is used until the next refresh, as with any lost overlay.
 - Core: paid modules install into a **data directory outside `vendor/`**, so `composer install` and a new Docker image no longer remove them (they used to answer `501 module_not_installed` after a redeploy). The data directory is chosen by `DataDir`, the first that applies:
   - `FLUXFILES_STORAGE_PATH`;
   - `<project>/storage/fluxfiles` for a Composer project with a `storage/` directory, such as Laravel;
