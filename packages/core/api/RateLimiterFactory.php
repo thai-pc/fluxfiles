@@ -25,6 +25,20 @@ final class RateLimiterFactory
     }
 
     /**
+     * The bucket key for a token, the same in core and every adapter. `sub` alone is
+     * not unique across tenants (two tenants can both have user "1"), so a scoped
+     * token's buckets are keyed on sub + a hash of its prefix: one tenant cannot use
+     * up another's limits. An unscoped token keeps the plain sub key. Hashed because
+     * the DB limiter stores the key in a VARCHAR(191) and sub + a deep prefix can be
+     * longer than that.
+     */
+    public static function keyFor(Claims $claims): string
+    {
+        $prefix = trim($claims->pathPrefix, '/');
+        return $prefix === '' ? (string) $claims->userId : $claims->userId . '@' . substr(hash('sha256', $prefix), 0, 24);
+    }
+
+    /**
      * The limiter the host registered (useHost()), else the one the env selects:
      * DB-backed when FLUXFILES_STORAGE_BACKEND=db (over $dbConn, or one built from
      * FLUXFILES_DB_*), else the JSON-file one.

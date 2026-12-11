@@ -8,6 +8,17 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Security
+- Core: `/search`, `/search/folders` and `/duplicates` clamp `?limit=` to 1–200 (default 50). Before, the search routes passed it through unclamped, and the DB backend's query row cap is the limit × 20, so one request could make the database read an unbounded number of rows.
+
+### Changed
+- Core: three helpers shared with the Laravel and WordPress proxies, which adopt them in their next releases:
+  - `ApiErrorMapper::fromThrowable()`: one mapping from an error to the JSON envelope (ApiException; Flysystem path errors → 400 `name_invalid`; `TypeError` → 400 `invalid_param`; anything else → a logged 500 `server_error`);
+  - `RateLimiterFactory::keyFor()`: the per-tenant rate-limit key (sub plus a hash of the prefix);
+  - `QueryLimit::clamp()`.
+
+  Core's router uses all three. Its behaviour is unchanged apart from the limit clamp.
+
 ## [1.0.76] — 2026-12-11
 
 > Released: `core-v1.9.6`. The WordPress plugin and the Laravel adapter get the database fix in their next releases.
