@@ -14,6 +14,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use FluxFiles\AuditPolicy;
+use FluxFiles\Http\Handlers\Registry;
 use FluxFiles\Http\Route;
 use FluxFiles\Http\RouteManifest;
 use FluxFiles\ModuleRegistry;
@@ -54,6 +55,10 @@ function coreRoutes(string $src): array
     if (str_contains($src, "preg_match('#^/api/fm/lang/([a-z]{2,5})\$#'")) { $set['GET /api/fm/lang/{locale}'] = true; }
     if (str_contains($src, "\$isTus = \$uri === '/api/fm/tus' || str_starts_with(\$uri, '/api/fm/tus/')")) {
         foreach (['POST /api/fm/tus', 'HEAD /api/fm/tus/{id}', 'PATCH /api/fm/tus/{id}', 'DELETE /api/fm/tus/{id}'] as $t) { $set[$t] = true; }
+    }
+    // Routes whose area moved to Http\Handlers are served through the Registry (stage 3).
+    foreach (RouteManifest::all() as $r) {
+        if (isset(Registry::HANDLERS[$r->op])) { $set[$r->method . ' ' . $r->path] = true; }
     }
     $publicMethods = ['info' => 'GET', 'unlock' => 'POST', 'file' => 'GET', 'upload' => 'POST', 'page' => 'GET'];
     foreach (PublicRoutes::ROUTES as $routes) {
@@ -170,21 +175,44 @@ test('the paid module of each route is the one its handler gates on', function (
         if ($r->auth !== 'bearer' || str_starts_with($r->path, '/api/fm/tus')) {
             continue;
         }
-        $needle = "\$method === '{$r->method}' && \$uri === '{$r->path}'";
-        $pos = strpos($index, $needle);
-        if ($pos === false) {
-            continue;   // multi-path or multi-method condition: covered by the parity test
+        if (isset(Registry::HANDLERS[$r->op])) {
+            [$class, $fn] = Registry::HANDLERS[$r->op];
+            $m = new \ReflectionMethod($class, $fn);
+            $lines = file((string) $m->getFileName());
+            $block = implode('', array_slice($lines, $m->getStartLine() - 1, $m->getEndLine() - $m->getStartLine() + 1));
+        } else {
+            $needle = "\$method === '{$r->method}' && \$uri === '{$r->path}'";
+            $pos = strpos($index, $needle);
+            if ($pos === false) {
+                continue;   // multi-path or multi-method condition: covered by the parity test
+            }
+            $open = (int) strpos($index, '{', $pos);
+            $depth = 0;
+            for ($i = $open, $n = strlen($index); $i < $n; $i++) {
+                if ($index[$i] === '{') { $depth++; }
+                elseif ($index[$i] === '}' && --$depth === 0) { break; }
+            }
+            $block = substr($index, $open, $i - $open + 1);
         }
-        $open = (int) strpos($index, '{', $pos);
-        $depth = 0;
-        for ($i = $open, $n = strlen($index); $i < $n; $i++) {
-            if ($index[$i] === '{') { $depth++; }
-            elseif ($index[$i] === '}' && --$depth === 0) { break; }
-        }
-        $block = substr($index, $open, $i - $open + 1);
         $gated = preg_match("#ModuleRegistry::(?:require|requireCapability|requireServer)\(\s*'([a-z0-9-]+)'#", $block, $mm) === 1 ? $mm[1] : null;
         ok($gated === $r->module, $key($r) . ': manifest module ' . json_encode($r->module) . ', handler gates on ' . json_encode($gated));
     }
+});
+
+test('stage 3: every Registry handler serves a core bearer route, exists, and left no branch in index.php', function () use ($index) {
+    $ops = [];
+    foreach (RouteManifest::all() as $r) { $ops[$r->op] = $r; }
+    foreach (Registry::HANDLERS as $op => [$class, $fn]) {
+        ok(isset($ops[$op]), "Registry op {$op} is not a manifest route");
+        $r = $ops[$op];
+        ok($r->auth === 'bearer', "{$op}: only bearer routes go through routeRequest()");
+        ok(method_exists($class, $fn) && (new \ReflectionMethod($class, $fn))->isStatic() && (new \ReflectionMethod($class, $fn))->isPublic(), "{$op}: {$class}::{$fn} is not a public static method");
+        ok(!str_contains($index, "\$uri === '{$r->path}'") || preg_match("#\\\$method === '{$r->method}' && \\\$uri === '" . preg_quote($r->path, '#') . "'#", $index) === 0,
+            "{$op}: {$r->method} {$r->path} is served by the Registry but still has a branch in index.php");
+    }
+    ok(Registry::for('POST', '/api/fm/trash/restore') === Registry::HANDLERS['trash.restore'], 'for() resolves a moved route');
+    ok(Registry::for('POST', '/api/fm/presign') === null || isset(Registry::HANDLERS['presign']), 'for() leaves an unmoved route to index.php');
+    ok(Registry::for('GET', '/api/fm/trash') === null, 'for() matches the method too');
 });
 
 echo "\n  {$passed} passed, {$failed} failed\n\n";

@@ -92,6 +92,9 @@ for f in index helpers LicenseManager LicenseKeyFile LicenseRefresh LicenseAutoR
     rm -f "$PLUGIN_DIR/api/$f.php"
 done
 rm -f "$PLUGIN_DIR/public/share.html" "$PLUGIN_DIR/public/intake.html"
+# The standalone router's handlers (route manifest stage 3): they read PHP's superglobals for
+# index.php; the plugin's REST callbacks read WP_REST_Request instead.
+rm -rf "$PLUGIN_DIR/api/Http/Handlers"
 # The standalone env/disk loaders (Dotenv, a require of an env-named path): the plugin builds
 # its disks from its own settings (FluxFilesPlugin::diskConfigs()) and sets $_ENV itself.
 rm -f "$PLUGIN_DIR/api/EnvBootstrap.php" "$PLUGIN_DIR/api/DiskConfig.php"

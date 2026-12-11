@@ -129,6 +129,7 @@ foreach ($files as $rel => $_) {
         '#^config/#' => 'standalone disk config',
         '#^public/(share|intake)\.html$#' => 'recipient pages belong to the paid modules',
         '#^api/helpers\.php$#' => 'only the standalone api/index.php requires it',
+        '#^api/Http/Handlers/#' => 'the standalone router\'s handlers (they read superglobals): only api/index.php runs them',
         '#^api/RateLimiterFileStorage\.php$#' => 'file-backed rate limiter: the plugin keeps rate state in its own table (WordPress.org: no private state written to files)',
         '#^api/Curl(Transport|UrlFetcher)\.php$#' => 'raw cURL: the plugin fetches through the WordPress HTTP API',
         '#^api/(EnvBootstrap|DiskConfig)\.php$#' => 'standalone env/disk loader (Dotenv, a require of an env-named path): the plugin builds its own disks',

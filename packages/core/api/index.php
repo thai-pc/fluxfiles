@@ -572,98 +572,13 @@ function routeRequest(
     ?\FluxFiles\Db\Connection $dbConn = null,
     ?\FluxFiles\AiTagger $aiTagger = null
 ) {
-    // File operations
-    if ($method === 'GET' && $uri === '/api/fm/list') {
-        return $fm->list(
-            $_GET['disk'] ?? 'local',
-            $_GET['path'] ?? '',
-            max(0, (int) ff_str_param($_GET, 'limit', '0')),
-            ff_str_param($_GET, 'cursor'),
-            ff_str_param($_GET, 'sort'),
-            ff_str_param($_GET, 'order', 'asc'),
-            ff_str_param($_GET, 'type', 'all'),
-            ff_str_param($_GET, 'dirs_only') === '1',
-            ff_str_param($_GET, 'compact_srcset') === '1'
-        );
-    }
-
-    if ($method === 'POST' && $uri === '/api/fm/upload') {
-        if (!isset($_FILES['file'])) {
-            throw new ApiException('No file uploaded', 400, 'no_file');
-        }
-        return $fm->upload(
-            $_POST['disk'] ?? 'local',
-            $_POST['path'] ?? '',
-            $_FILES['file'],
-            filter_var($_POST['force_upload'] ?? false, FILTER_VALIDATE_BOOLEAN)
-        );
-    }
-
-    // Upload from URL — gated by the `allow_url_import` claim + SSRF guard inside.
-    if ($method === 'POST' && $uri === '/api/fm/import-url') {
-        $claims->requirePerm('write');
-        $b = json_decode(file_get_contents('php://input'), true);
-        if (!is_array($b) || empty($b['url'])) {
-            throw new ApiException('Missing required field: url', 400, 'missing_param');
-        }
-        return (new \FluxFiles\UrlImporter($claims, $fm))->import(
-            (string) ($b['disk'] ?? 'local'),
-            (string) $b['url'],
-            [
-                'path'      => (string) ($b['path'] ?? ''),
-                'filename'  => isset($b['filename']) ? (string) $b['filename'] : null,
-                'overwrite' => filter_var($b['overwrite'] ?? false, FILTER_VALIDATE_BOOLEAN),
-            ]
-        );
-    }
-
-    if ($method === 'DELETE' && $uri === '/api/fm/delete') {
-        return $fm->delete(...jsonBody('disk', 'path'));
-    }
-
-    // Trash / restore (soft-delete) — gated by the 'delete' permission inside FM.
-    if ($method === 'POST' && $uri === '/api/fm/trash') {
-        return $fm->trash(...jsonBody('disk', 'path'));
-    }
-    if ($method === 'POST' && $uri === '/api/fm/trash/restore') {
-        $b = json_decode(file_get_contents('php://input'), true);
-        if (!is_array($b) || !isset($b['disk'], $b['trash_id'])) {
-            throw new ApiException('Missing required field: disk/trash_id', 400, 'missing_param');
-        }
-        return $fm->restore((string) $b['disk'], (string) $b['trash_id'], $b['path'] ?? null);
-    }
-    if ($method === 'GET' && $uri === '/api/fm/trash/list') {
-        return $fm->listTrash($_GET['disk'] ?? 'local');
-    }
-    if ($method === 'POST' && $uri === '/api/fm/trash/purge') {
-        return $fm->purgeTrash(...jsonBody('disk', 'trash_id'));
-    }
-    if ($method === 'POST' && $uri === '/api/fm/trash/empty') {
-        return $fm->emptyTrash(...jsonBody('disk'));
-    }
-
-    if ($method === 'POST' && $uri === '/api/fm/rename') {
-        return $fm->rename(...jsonBody('disk', 'path', 'name'));
-    }
-
-    if ($method === 'POST' && $uri === '/api/fm/move') {
-        return $fm->move(...jsonBody('disk', 'from', 'to'));
-    }
-
-    if ($method === 'POST' && $uri === '/api/fm/copy') {
-        return $fm->copy(...jsonBody('disk', 'from', 'to'));
-    }
-
-    if ($method === 'POST' && $uri === '/api/fm/mkdir') {
-        return $fm->mkdir(...jsonBody('disk', 'path'));
-    }
-
-    if ($method === 'POST' && $uri === '/api/fm/cross-copy') {
-        return $fm->crossCopy(...jsonBody('src_disk', 'src_path', 'dst_disk', 'dst_path'));
-    }
-
-    if ($method === 'POST' && $uri === '/api/fm/cross-move') {
-        return $fm->crossMove(...jsonBody('src_disk', 'src_path', 'dst_disk', 'dst_path'));
+    // Routes whose area has moved to Http\Handlers (route manifest stage 3) are served from
+    // there; the rest still by the branches below until their area moves too.
+    $handler = \FluxFiles\Http\Handlers\Registry::for($method, $uri);
+    if ($handler !== null) {
+        return $handler(new \FluxFiles\Http\Handlers\RouteContext(
+            $method, $uri, $fm, $metaRepo, $diskManager, $claims, $auditLog, $chunker, $quotaManager, $dbConn, $aiTagger
+        ));
     }
 
     if ($method === 'POST' && $uri === '/api/fm/presign') {
@@ -1496,44 +1411,12 @@ function ff_chunk_declared_size($raw, int $maxUploadMb): ?int
 
 function jsonBodyAll(): array
 {
-    $body = json_decode((string) file_get_contents('php://input'), true);
-    if (!is_array($body)) {
-        throw new ApiException('Invalid JSON body', 400, 'invalid_json');
-    }
-    return $body;
+    return \FluxFiles\Http\Handlers\Input::json();
 }
 
 function jsonBody(string ...$keys): array
 {
-    $raw = file_get_contents('php://input');
-    $body = json_decode($raw, true);
-
-    if (!is_array($body)) {
-        throw new ApiException('Invalid JSON body', 400, 'invalid_json');
-    }
-
-    // Keys that carry numbers / a list rather than text; every other field is a string.
-    $nonText = ['x', 'y', 'width', 'height', 'part_number', 'ttl', 'parts'];
-
-    $result = [];
-    foreach ($keys as $key) {
-        if (!isset($body[$key])) {
-            throw new ApiException("Missing required field: {$key}", 400, 'missing_param', ['field' => $key]);
-        }
-        $value = $body[$key];
-        if ($key === 'parts') {
-            if (!is_array($value)) {
-                throw new ApiException("Invalid field: {$key}", 400, 'invalid_param', ['field' => $key]);
-            }
-        } elseif (!is_scalar($value)) {
-            throw new ApiException("Invalid field: {$key}", 400, 'invalid_param', ['field' => $key]);
-        } elseif (!in_array($key, $nonText, true)) {
-            $value = is_bool($value) ? ($value ? '1' : '') : (string) $value;
-        }
-        $result[] = $value;
-    }
-
-    return $result;
+    return \FluxFiles\Http\Handlers\Input::fields(...$keys);
 }
 
 function handleGetMetadata(MetadataRepositoryInterface $metaRepo, \FluxFiles\Claims $claims, FileManager $fm): ?array
