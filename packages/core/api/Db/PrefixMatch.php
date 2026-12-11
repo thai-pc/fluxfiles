@@ -24,8 +24,11 @@ final class PrefixMatch
         $like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $prefix) . '/%';
         $len = mb_strlen($under, 'UTF-8');
         $esc = $dialect->likeEscapeClause();
+        $b = $dialect instanceof BinaryCompareDialect
+            ? static fn (string $e): string => $dialect->binaryCompare($e)
+            : static fn (string $e): string => $e;
         return [
-            "({$col} = ? OR ({$col} LIKE ? {$esc} AND SUBSTR({$col}, 1, {$len}) = ?))",
+            '(' . $b($col) . ' = ' . $b('?') . " OR ({$col} LIKE ? {$esc} AND " . $b("SUBSTR({$col}, 1, {$len})") . ' = ' . $b('?') . '))',
             [$prefix, $like, $under],
         ];
     }
