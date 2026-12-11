@@ -73,8 +73,13 @@ class LicenseManager implements LicenseCheckInterface
         // A refreshed key (`fluxfiles license refresh`) overlays the env key only when it was
         // derived from this exact key and is strictly newer. The class is absent from WP Pro's
         // lib/ copy of this file, which resolves its key itself.
-        if ($key !== null && $key !== '' && class_exists(LicenseKeyFile::class)) {
-            $key = LicenseKeyFile::effectiveKey($env);
+        if (class_exists(LicenseKeyFile::class)) {
+            // With an env key: the refreshed overlay rules. Without one: the key stored by
+            // `fluxfiles activate`, if any ('' = none, the free edition as before).
+            $effective = LicenseKeyFile::effectiveKey($env);
+            if ($effective !== '' || ($key !== null && $key !== '')) {
+                $key = $effective;
+            }
         }
         return new self($key, null, $now);
     }

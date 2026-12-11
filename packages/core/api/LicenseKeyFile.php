@@ -10,8 +10,15 @@ namespace FluxFiles;
  * The server-local file where `fluxfiles license refresh` keeps the newest key of the
  * operator's subscription (design: docs/design/LICENSE-KEY-REFRESH-DESIGN.md).
  *
- * The file is an OVERLAY on `FLUXFILES_LICENSE_KEY`, never a licence source of its own, and
- * {@see effectiveKey()} uses it only when ALL of these hold:
+ * Two kinds of key live in this file.
+ *
+ * ACTIVATED (`"anchor": "self"`, written by `fluxfiles activate`): the licence of a server
+ * whose `FLUXFILES_LICENSE_KEY` is EMPTY. It is used only then, and only when it verifies and
+ * is a paid edition (design: docs/design/ACTIVATION-UX-DESIGN.md §2). Setting the env key
+ * always wins over it.
+ *
+ * REFRESHED (anchored to an env key): an OVERLAY on `FLUXFILES_LICENSE_KEY`, used by
+ * {@see effectiveKey()} only when ALL of these hold:
  *   1. the env key is set and verifies;
  *   2. the file parses, its key verifies, and its `anchor` is the sha256 of the (whitespace
  *      stripped) env key it was derived from;
@@ -28,6 +35,8 @@ final class LicenseKeyFile
     public const MAX_BYTES = 16384;
     /** File name of the default location, `<storage>/license/license-refresh.json`. */
     public const FILE = 'license-refresh.json';
+    /** The anchor of a key stored by `fluxfiles activate`: the file is the licence source. */
+    public const SELF_ANCHOR = 'self';
 
     /** @var array<string,array{key:string,source:string,fetched_at:?int}> per-process memo */
     private static array $memo = [];
@@ -50,7 +59,10 @@ final class LicenseKeyFile
         if ($explicit !== '' && self::isAbsolute($explicit)) {
             return $explicit;
         }
-        $storage = rtrim((string) ($env['FLUXFILES_STORAGE_PATH'] ?? (__DIR__ . '/../storage')), '/');
+        // The persistent data dir (outside vendor/, ACTIVATION-UX-DESIGN.md §1), else core's storage/.
+        $storage = isset($env['FLUXFILES_STORAGE_PATH']) && trim((string) $env['FLUXFILES_STORAGE_PATH']) !== ''
+            ? rtrim((string) $env['FLUXFILES_STORAGE_PATH'], '/')
+            : (DataDir::path($env) ?? rtrim(__DIR__ . '/../storage', '/'));
         return $storage . '/license/' . self::FILE;
     }
 
@@ -107,7 +119,7 @@ final class LicenseKeyFile
         $envKey = self::clean($raw);
         $none = ['key' => $raw, 'source' => 'env', 'fetched_at' => null];
         if ($envKey === '') {
-            return $none;
+            return self::resolveActivated($env);
         }
         $path = self::path($env);
         clearstatcache(true, $path);
@@ -156,6 +168,102 @@ final class LicenseKeyFile
         return ['key' => $file['key'], 'source' => 'refreshed', 'fetched_at' => $file['fetched_at']];
     }
 
+    /**
+     * No env key: the activated key, when the file holds one that verifies and is a paid
+     * edition. source: activated | none (no file, or a refresh overlay left from an env key
+     * that is gone) | unreadable (a file exists but is corrupt or its key does not verify).
+     *
+     * @return array{key:string,source:string,fetched_at:?int}
+     */
+    private static function resolveActivated(array $env): array
+    {
+        $none = ['key' => '', 'source' => 'none', 'fetched_at' => null];
+        $path = self::path($env);
+        clearstatcache(true, $path);
+        $st = @stat($path);
+        if ($st === false) {
+            return $none;
+        }
+        $memoKey = 'self|' . $path . '|' . $st['ino'] . '|' . $st['mtime'] . '|' . $st['size'];
+        if (isset(self::$memo[$memoKey])) {
+            return self::$memo[$memoKey];
+        }
+        $file = self::read($path);
+        if ($file === null) {
+            $decided = ['key' => '', 'source' => 'unreadable', 'fetched_at' => null];
+        } elseif (!hash_equals(self::SELF_ANCHOR, $file['anchor'])) {
+            $decided = $none;   // an overlay of an env key that is no longer set: not a licence on its own
+        } else {
+            $lm = new LicenseManager($file['key']);
+            $decided = $lm->isVerified() && $lm->edition() !== 'free'
+                ? ['key' => $file['key'], 'source' => 'activated', 'fetched_at' => $file['fetched_at']]
+                : ['key' => '', 'source' => 'unreadable', 'fetched_at' => null];
+        }
+        if (time() - $st['mtime'] >= 2) {
+            if (count(self::$memo) > 16) {
+                self::$memo = [];
+            }
+            self::$memo[$memoKey] = $decided;
+        }
+        return $decided;
+    }
+
+    /**
+     * Store a pasted key as this server's licence (`fluxfiles activate`). Verified offline:
+     * a key that does not verify, a free edition and a subscription past its grace window are
+     * refused; a perpetual key past its term is accepted (its modules keep running, updates
+     * stop) with a warning. Replaces any key in the file, so moving to another licence works.
+     *
+     * outcome: activated | invalid | config | error. Never returns or prints the key.
+     *
+     * @return array{outcome:string,message:string,edition?:string,modules?:list<string>,expires?:?int,status?:string,warnings?:list<string>}
+     */
+    public static function activate(array $env, #[\SensitiveParameter] string $key): array
+    {
+        $key = self::clean($key);
+        if ($key === '') {
+            return ['outcome' => 'config', 'message' => 'No key was given.'];
+        }
+        if (!LicenseManager::sodiumAvailable()) {
+            return ['outcome' => 'config', 'message' => 'PHP\'s sodium extension is not loaded, so no licence key can be verified here. Enable ext-sodium and try again.'];
+        }
+        $lm = new LicenseManager($key);
+        if (!$lm->isVerified()) {
+            return ['outcome' => 'invalid', 'message' => 'This key does not verify: it is truncated, edited, or not a FluxFiles licence key. Paste it again from your licence e-mail.'];
+        }
+        if ($lm->edition() === 'free' || $lm->modules() === []) {
+            return ['outcome' => 'invalid', 'message' => 'This key includes no paid module.'];
+        }
+        $status = $lm->status();
+        if ($status === 'expired') {
+            return ['outcome' => 'invalid', 'message' => 'This subscription key has expired (past its grace period). Renew, or run `fluxfiles license refresh` with your current key.'];
+        }
+        $warnings = [];
+        $envKey = self::clean(isset($env['FLUXFILES_LICENSE_KEY']) ? (string) $env['FLUXFILES_LICENSE_KEY'] : '');
+        if ($envKey !== '' && !hash_equals($envKey, $key)) {
+            $warnings[] = 'FLUXFILES_LICENSE_KEY is set to a different key, and an env key always wins over the activated one. Remove it (or set it to this key) to use this licence.';
+        }
+        if ($status === 'perpetual') {
+            $warnings[] = 'This licence\'s update window has ended: the modules it covers keep running, and updates serve the newest build released inside the window.';
+        } elseif ($status === 'grace') {
+            $warnings[] = 'This licence is past its expiry date and inside its grace period; renew it soon.';
+        }
+        try {
+            self::store(self::path($env), $key, self::SELF_ANCHOR, true);
+        } catch (\RuntimeException $e) {
+            return ['outcome' => 'error', 'message' => 'Could not store the key: ' . $e->getMessage()];
+        }
+        return [
+            'outcome'  => 'activated',
+            'message'  => 'Licence activated.',
+            'edition'  => $lm->edition(),
+            'modules'  => $lm->modules(),
+            'expires'  => $lm->expiresAt(),
+            'status'   => $status,
+            'warnings' => $warnings,
+        ];
+    }
+
     /** The key to verify: the refreshed one when the overlay rules allow it, else the env key as given. */
     public static function effectiveKey(array $env): string
     {
@@ -175,7 +283,7 @@ final class LicenseKeyFile
      * @return string 'written' | 'kept' (the file already held a key at least as good)
      * @throws \RuntimeException with a message that never contains the key
      */
-    public static function store(string $path, #[\SensitiveParameter] string $key, string $anchor): string
+    public static function store(string $path, #[\SensitiveParameter] string $key, string $anchor, bool $replace = false): string
     {
         $key = self::clean($key);
         $lm = new LicenseManager($key);
@@ -225,7 +333,8 @@ final class LicenseKeyFile
             try {
                 self::sweepTemp($dir);
                 $existing = self::read($path);
-                if ($existing !== null && hash_equals($anchor, $existing['anchor']) && LicenseRefresh::accept($existing['key'], $key) === false
+                // `activate` replaces on purpose (another licence may be older); a refresh never goes back.
+                if (!$replace && $existing !== null && hash_equals($anchor, $existing['anchor']) && LicenseRefresh::accept($existing['key'], $key) === false
                     && (new LicenseManager($existing['key']))->isVerified()) {
                     return 'kept';
                 }
@@ -370,10 +479,12 @@ final class LicenseKeyFile
     public static function refresh(array $env, callable $http, bool $write = true): array
     {
         $envKey = self::clean(isset($env['FLUXFILES_LICENSE_KEY']) ? (string) $env['FLUXFILES_LICENSE_KEY'] : '');
-        if ($envKey === '') {
-            return ['outcome' => 'config', 'message' => 'No FLUXFILES_LICENSE_KEY set; nothing to refresh.'];
+        // Without an env key the base is the activated key, and a newer one is stored as activated.
+        $activated = $envKey === '';
+        if ($activated && self::resolve($env)['source'] !== 'activated') {
+            return ['outcome' => 'config', 'message' => 'No licence key: set FLUXFILES_LICENSE_KEY or run `fluxfiles activate`.'];
         }
-        if (!(new LicenseManager($envKey))->isVerified()) {
+        if (!$activated && !(new LicenseManager($envKey))->isVerified()) {
             return ['outcome' => 'config', 'message' => 'FLUXFILES_LICENSE_KEY is not a valid licence key.'];
         }
         $base = LicenseRefresh::baseUrl((string) ($env['FLUXFILES_LICENSE_SERVER_URL'] ?? ''));
@@ -422,7 +533,7 @@ final class LicenseKeyFile
         ];
         if ($write) {
             try {
-                $stored = self::store(self::path($env), $new, self::anchor($envKey));
+                $stored = self::store(self::path($env), $new, $activated ? self::SELF_ANCHOR : self::anchor($envKey));
                 unset($out['key']);
                 if ($stored === 'kept') {
                     return ['outcome' => 'current', 'message' => 'A key at least as new was already stored; nothing changed.', 'stored' => false];

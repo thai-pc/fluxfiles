@@ -179,7 +179,7 @@ test('update --all: a server that refuses EVERY module for an unverifiable key i
 test('update --all with no key at all exits 1 with a clear message', function () use ($cli) {
     [$code, , $err] = $cli(['update', '--all'], []);
     assertEqual(1, $code);
-    assertTrue(str_contains($err, 'No FLUXFILES_LICENSE_KEY set'), $err);
+    assertTrue(str_contains($err, 'No licence key') && str_contains($err, 'fluxfiles activate'), $err);
 });
 
 test('a relative / root / UNC FLUXFILES_MODULES_PATH is reported on stderr and not used', function () use ($cli, $mint) {
@@ -234,7 +234,7 @@ test('status --json is machine-readable', function () use ($cli, $mint) {
 test('status with no key / a key that does not verify warns on stderr', function () use ($cli) {
     [$c1, $o1, $e1] = $cli(['license', 'status'], []);
     assertEqual(0, $c1);
-    assertTrue(str_contains($o1, 'Edition          free') && str_contains($e1, 'No FLUXFILES_LICENSE_KEY'), $o1 . $e1);
+    assertTrue(str_contains($o1, 'Edition          free') && str_contains($e1, 'No licence key'), $o1 . $e1);
     [$c2, , $e2] = $cli(['license', 'status'], ['FLUXFILES_LICENSE_KEY' => 'aaa.bbb.ccc']);
     assertTrue(str_contains($e2, 'did not verify'), $e2);
     assertEqual(1, $c2, 'a key that does not verify exits 1');

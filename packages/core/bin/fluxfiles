@@ -96,6 +96,72 @@ function fluxfiles_license_path_warnings(): void
 // (never to the file) for operators who manage secrets elsewhere.
 // Exit: 0 refreshed/current/nothing to refresh, 1 usage/config, 2 network/server
 // (retryable), 3 not available for this licence.
+// `activate` — one step from a pasted key to installed modules (docs/design/ACTIVATION-UX-DESIGN.md §2).
+// The key is read from stdin (a prompt on a terminal), never from an argument, which would land in
+// the shell history and the process list. Verified offline, stored as the activated key (used when
+// FLUXFILES_LICENSE_KEY is empty), then every module it includes is installed, and the token step
+// is printed.
+//   fluxfiles activate [--no-install]          paste the key, then Enter
+//   fluxfiles activate [--no-install] < key.txt
+// Exit: 0 activated (and installed), 1 usage or the key was refused, 2 activated but an install failed.
+if ($command === 'activate') {
+    $noInstall = false;
+    foreach (array_slice($argv, 2) as $arg) {
+        if ($arg === '--no-install') { $noInstall = true; }
+        elseif ($arg === '-') { /* stdin: the default */ }
+        elseif (strncmp($arg, '--', 2) === 0) {
+            fwrite(STDERR, "Usage: fluxfiles activate [--no-install]   (the key is read from stdin)\n");
+            exit(1);
+        } else {
+            fwrite(STDERR, "Do not pass the key as an argument: it would be saved in your shell history and shown in the process list.\n"
+                . "Run `fluxfiles activate` and paste it when asked, or `fluxfiles activate < key.txt`.\n");
+            exit(1);
+        }
+    }
+    \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::cliDirs(__DIR__));
+    $tty = function_exists('stream_isatty') && @stream_isatty(STDIN);
+    if ($tty) {
+        fwrite(STDERR, "Paste your FluxFiles licence key (from your licence e-mail), then press Enter:\n");
+        $raw = (string) fgets(STDIN, 65536);
+    } else {
+        $raw = (string) stream_get_contents(STDIN, 65536);
+    }
+    $res = \FluxFiles\LicenseKeyFile::activate($_ENV, $raw);
+    unset($raw);
+    if ($res['outcome'] !== 'activated') {
+        fwrite(STDERR, $res['message'] . "\n");
+        exit(1);
+    }
+    $keyPath = \FluxFiles\LicenseKeyFile::path($_ENV);
+    fwrite(STDOUT, "Licence activated: " . $res['edition'] . " (" . implode(', ', $res['modules']) . ")"
+        . ($res['expires'] !== null ? ', expires ' . gmdate('Y-m-d', (int) $res['expires']) : '') . ".\n"
+        . "Stored in {$keyPath} (no .env change or restart needed).\n");
+    foreach ($res['warnings'] as $w) {
+        fwrite(STDERR, 'WARNING: ' . $w . "\n");
+    }
+    foreach ([\FluxFiles\LicenseKeyFile::permissionWarning($keyPath, true), \FluxFiles\LicenseKeyFile::vendorWarning($_ENV)] as $w) {
+        if ($w !== null) {
+            fwrite(STDERR, 'WARNING: ' . $w . "\n");
+        }
+    }
+    $code = 0;
+    if (!$noInstall) {
+        fwrite(STDOUT, "\nInstalling the modules this licence includes…\n");
+        $updateBase = rtrim((string) ($_ENV['FLUXFILES_UPDATE_URL'] ?? 'https://fluxfiles-updates.thai-pc.com'), '/');
+        $code = fluxfiles_update_all(trim(\FluxFiles\LicenseKeyFile::effectiveKey($_ENV)), $updateBase, false, false, null) === 0 ? 0 : 2;
+    }
+    $ed = (string) $res['edition'];
+    fwrite(STDOUT, "\nLast step: allow the features in the token your app mints, for example:\n"
+        . "  PHP      fluxfiles_token(['user' => \$userId, 'edition' => '{$ed}'])\n"
+        . "  Laravel  FluxFiles::token(\$user, ['edition' => '{$ed}'])\n"
+        . "  Node     createToken({ userId, edition: '{$ed}' })\n"
+        . "  Python   create_token(user_id=user_id, edition='{$ed}')\n"
+        . "Or turn single features on with their claims (allow_share, allow_intake, …). No preset turns on\n"
+        . "virus or DLP scanning: set allow_virus_scan / allow_dlp_scan yourself once the engine is configured.\n"
+        . "Check any time: fluxfiles license status\n");
+    exit($code);
+}
+
 if ($command === 'license' && ($argv[2] ?? '') === 'status') {
     $json = false;
     foreach (array_slice($argv, 3) as $arg) {
@@ -106,11 +172,13 @@ if ($command === 'license' && ($argv[2] ?? '') === 'status') {
         }
     }
     \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::cliDirs(__DIR__));
-    $hasKey = trim((string) ($_ENV['FLUXFILES_LICENSE_KEY'] ?? '')) !== '';
+    $envSet = trim((string) ($_ENV['FLUXFILES_LICENSE_KEY'] ?? '')) !== '';
     $lm = \FluxFiles\LicenseManager::fromEnv($_ENV);
     $info = $lm->info();
     $sodium = \FluxFiles\LicenseManager::sodiumAvailable();
-    $src = $hasKey ? \FluxFiles\LicenseKeyFile::resolve($_ENV)['source'] : 'none';
+    // env | refreshed | unreadable (env key set) · activated | none | unreadable (no env key)
+    $src = \FluxFiles\LicenseKeyFile::resolve($_ENV)['source'];
+    $hasKey = $envSet || $src === 'activated';
     $out = [
         'configured' => $hasKey,
         'verified' => $lm->isVerified(),
@@ -126,13 +194,15 @@ if ($command === 'license' && ($argv[2] ?? '') === 'status') {
     ];
     if (!$sodium) {
         $out['warnings'][] = 'ext-sodium is not loaded: licence keys cannot be verified, so every key reads as the free edition. Enable the sodium extension.';
-    } elseif ($hasKey && !$lm->isVerified()) {
+    } elseif ($envSet && !$lm->isVerified()) {
         $out['warnings'][] = 'FLUXFILES_LICENSE_KEY is set but did not verify (truncated, edited, or signed by an unknown key).';
     } elseif (!$hasKey) {
-        $out['warnings'][] = 'No FLUXFILES_LICENSE_KEY is set: free edition.';
+        $out['warnings'][] = 'No licence key: free edition. Run `fluxfiles activate` to add one.';
     }
     if ($src === 'unreadable') {
-        $out['warnings'][] = 'The refreshed key file is unreadable or invalid; the env key is in use.';
+        $out['warnings'][] = $envSet
+            ? 'The refreshed key file is unreadable or invalid; the env key is in use.'
+            : 'The activated key file is unreadable or its key does not verify; run `fluxfiles activate` again.';
     }
     // Non-zero when the licence cannot be trusted as shown: a key is set but does not verify, or
     // ext-sodium is missing (every key then reads as free). No key at all is a valid free install.
@@ -141,7 +211,8 @@ if ($command === 'license' && ($argv[2] ?? '') === 'status') {
         fwrite(STDOUT, json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
         exit($statusExit);
     }
-    $srcLabel = ['env' => 'env (FLUXFILES_LICENSE_KEY)', 'refreshed' => 'refreshed key file', 'unreadable' => 'env (refreshed file unreadable)', 'none' => 'none'][$src] ?? $src;
+    $srcLabel = ['env' => 'env (FLUXFILES_LICENSE_KEY)', 'refreshed' => 'refreshed key file', 'activated' => 'activated key (fluxfiles activate)',
+        'unreadable' => $envSet ? 'env (refreshed file unreadable)' : 'none (activated key file unreadable)', 'none' => 'none'][$src] ?? $src;
     $status = (string) $out['status'];
     if ($status === 'perpetual') {
         $status = 'expired (perpetual: installed modules keep running, updates are off until renewal)';
@@ -442,6 +513,62 @@ function fluxfiles_reload_hint(): void
     }
 }
 
+/**
+ * `update --all`: every module the licence entitles plus every installed one, carrying on past
+ * a failure. Shared by `update --all` and `activate`. Returns the exit code (0 ok, 1 a failure).
+ */
+function fluxfiles_update_all(string $license, string $updateBase, bool $checkOnly, bool $force, ?string $downloadDir): int
+{
+    $lm = \FluxFiles\LicenseManager::fromEnv($_ENV);
+    $entitled = $lm->modules();
+    $coreRoot = dirname(__DIR__);
+    $verified = $lm->isVerified();
+    if ($verified) {
+        // Entitled by the licence (offline read) plus whatever is installed (a directory under an
+        // install base: never class_exists, an incompatible module would fatal before it is updated).
+        $targets = array_values(array_filter(
+            \FluxFiles\ModuleRegistry::ids(),
+            static fn (string $id): bool => in_array($id, $entitled, true) || \FluxFiles\ModulePaths::isInstalled($id, $coreRoot, $_ENV)
+        ));
+    } else {
+        // A key is set but cannot be read here (garbage, or no ext-sodium in this CLI): the server
+        // verifies it itself, so ask it about every module.
+        fwrite(STDERR, "WARNING: the licence key does not verify locally"
+            . (\FluxFiles\LicenseManager::sodiumAvailable() ? ' (truncated, edited, or signed by an unknown key)' : ': ext-sodium is not loaded')
+            . "; asking the update server about every module.\n");
+        $targets = \FluxFiles\ModuleRegistry::ids();
+    }
+    if ($targets === []) {
+        fwrite(STDOUT, "No modules to update (the licence entitles none and none are installed).\n");
+        return 0;
+    }
+    $ok = $failed = $skipped = $notEntitled = 0;
+    $failedIds = [];
+    foreach ($targets as $id) {
+        // Installed but not in the licence (a downgrade): not ours to fail a deploy over.
+        if ($verified && !in_array($id, $entitled, true)) {
+            fwrite(STDERR, "{$id}: installed but not in your {$lm->edition()} licence; skipped (it keeps running only if your licence allows it).\n");
+            $skipped++;
+            continue;
+        }
+        fwrite(STDOUT, "== {$id} ==\n");
+        $r = fluxfiles_update_module($id, $license, $updateBase, $checkOnly, $force, true, !$verified, $downloadDir);
+        if ($r === 0) { $ok++; }
+        elseif ($r === 2) { $skipped++; }
+        elseif ($r === 3) { $skipped++; $notEntitled++; }
+        else { $failed++; $failedIds[] = $id; }
+    }
+    if (!$verified && $notEntitled === count($targets)) {
+        // The server refused EVERY module: that is an invalid or expired key, not a plan without them.
+        fwrite(STDERR, "The update server entitles none of the modules for this key: it is invalid, revoked or expired. Check FLUXFILES_LICENSE_KEY (fluxfiles license status).\n");
+        $failed++;
+        $failedIds[] = '(licence)';
+    }
+    fwrite(STDOUT, "\nDone: {$ok} ok, {$skipped} skipped, {$failed} failed" . ($failedIds !== [] ? ' (' . implode(', ', $failedIds) . ')' : '') . ".\n");
+    fluxfiles_reload_hint();
+    return $failed > 0 ? 1 : 0;
+}
+
 if ($command === 'update') {
     $module = '';
     $checkOnly = false;
@@ -473,9 +600,8 @@ if ($command === 'update') {
     // the license + update URL are available (mirrors the index command below).
     \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::cliDirs(__DIR__));
     $updateBase = rtrim((string) ($_ENV['FLUXFILES_UPDATE_URL'] ?? 'https://fluxfiles-updates.thai-pc.com'), '/');
-    $license = (string) ($_ENV['FLUXFILES_LICENSE_KEY'] ?? '');
-    if (trim($license) === '') {
-        fwrite(STDERR, "No FLUXFILES_LICENSE_KEY set — updates require a license. Put it in .env or the environment.\n");
+    if (trim(\FluxFiles\LicenseKeyFile::effectiveKey($_ENV)) === '') {
+        fwrite(STDERR, "No licence key: run `fluxfiles activate` and paste the key from your licence e-mail (or set FLUXFILES_LICENSE_KEY). Updates require a licence.\n");
         exit(1);
     }
     if (($problem = \FluxFiles\ModulePaths::envProblem($_ENV)) !== null) {
@@ -509,54 +635,7 @@ if ($command === 'update') {
         exit($r === 0 ? 0 : 1);
     }
 
-    $lm = \FluxFiles\LicenseManager::fromEnv($_ENV);
-    $entitled = $lm->modules();
-    $coreRoot = dirname(__DIR__);
-    $verified = $lm->isVerified();
-    if ($verified) {
-        // Entitled by the licence (offline read) plus whatever is installed (a directory under an
-        // install base: never class_exists, an incompatible module would fatal before it is updated).
-        $targets = array_values(array_filter(
-            \FluxFiles\ModuleRegistry::ids(),
-            static fn (string $id): bool => in_array($id, $entitled, true) || \FluxFiles\ModulePaths::isInstalled($id, $coreRoot, $_ENV)
-        ));
-    } else {
-        // A key is set but cannot be read here (garbage, or no ext-sodium in this CLI): the server
-        // verifies it itself, so ask it about every module.
-        fwrite(STDERR, "WARNING: the licence key does not verify locally"
-            . (\FluxFiles\LicenseManager::sodiumAvailable() ? ' (truncated, edited, or signed by an unknown key)' : ': ext-sodium is not loaded')
-            . "; asking the update server about every module.\n");
-        $targets = \FluxFiles\ModuleRegistry::ids();
-    }
-    if ($targets === []) {
-        fwrite(STDOUT, "No modules to update (the licence entitles none and none are installed).\n");
-        exit(0);
-    }
-    $ok = $failed = $skipped = $notEntitled = 0;
-    $failedIds = [];
-    foreach ($targets as $id) {
-        // Installed but not in the licence (a downgrade): not ours to fail a deploy over.
-        if ($verified && !in_array($id, $entitled, true)) {
-            fwrite(STDERR, "{$id}: installed but not in your {$lm->edition()} licence; skipped (it keeps running only if your licence allows it).\n");
-            $skipped++;
-            continue;
-        }
-        fwrite(STDOUT, "== {$id} ==\n");
-        $r = fluxfiles_update_module($id, $license, $updateBase, $checkOnly, $force, true, !$verified, $downloadDir);
-        if ($r === 0) { $ok++; }
-        elseif ($r === 2) { $skipped++; }
-        elseif ($r === 3) { $skipped++; $notEntitled++; }
-        else { $failed++; $failedIds[] = $id; }
-    }
-    if (!$verified && $notEntitled === count($targets)) {
-        // The server refused EVERY module: that is an invalid or expired key, not a plan without them.
-        fwrite(STDERR, "The update server entitles none of the modules for this key: it is invalid, revoked or expired. Check FLUXFILES_LICENSE_KEY (fluxfiles license status).\n");
-        $failed++;
-        $failedIds[] = '(licence)';
-    }
-    fwrite(STDOUT, "\nDone: {$ok} ok, {$skipped} skipped, {$failed} failed" . ($failedIds !== [] ? ' (' . implode(', ', $failedIds) . ')' : '') . ".\n");
-    fluxfiles_reload_hint();
-    exit($failed > 0 ? 1 : 0);
+    exit(fluxfiles_update_all($license, $updateBase, $checkOnly, $force, $downloadDir));
 }
 
 // `install` — offline (air-gapped) install of a module saved by `update --download=<dir>` on a
@@ -616,7 +695,7 @@ if ($command === 'install') {
 
     $lm = \FluxFiles\LicenseManager::fromEnv($_ENV);
     if (!$lm->isVerified()) {
-        fwrite(STDERR, "FLUXFILES_LICENSE_KEY is missing or does not verify here (check: fluxfiles license status). An offline install needs a key that verifies locally.\n");
+        fwrite(STDERR, "No licence key is set, or it does not verify here (check: fluxfiles license status). Run `fluxfiles activate` or set FLUXFILES_LICENSE_KEY; an offline install needs a key that verifies locally.\n");
         exit(1);
     }
     if (!in_array($module, $lm->modules(), true)) {
@@ -978,6 +1057,7 @@ if (!in_array($command, ['index', 'seed'], true)) {
     fwrite(STDERR, "Usage:\n"
         . "  fluxfiles serve [--host=127.0.0.1] [--port=8080]\n"
         . "  fluxfiles about [--json]\n"
+        . "  fluxfiles activate [--no-install]        (paste the key from your licence e-mail)\n"
         . "  fluxfiles update <module> [--check | --download=<dir>] [--force] [--no-refresh]\n"
         . "  fluxfiles update --all [--check | --download=<dir>] [--force] [--no-refresh]\n"
         . "  fluxfiles install <module-x.y.z.zip> --manifest=<module-x.y.z.manifest> [--force]\n"

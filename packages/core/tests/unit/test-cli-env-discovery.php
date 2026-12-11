@@ -85,19 +85,19 @@ test('cliDirs leads with the cwd when it holds composer.json or .env', function 
 
 test('no .env anywhere: the CLI reports the missing license key', function () use ($project, $tmp) {
     $out = runCli($project, $tmp . '/elsewhere');
-    assertTrue(str_contains($out, 'No FLUXFILES_LICENSE_KEY'), "got: {$out}");
+    assertTrue(str_contains($out, 'No licence key'), "got: {$out}");
 });
 
 file_put_contents($project . '/.env', "FLUXFILES_LICENSE_KEY=dummy\n");
 
 test('host project .env is read when run from an unrelated directory', function () use ($project, $tmp) {
     $out = runCli($project, $tmp . '/elsewhere');
-    assertTrue(!str_contains($out, 'No FLUXFILES_LICENSE_KEY'), "license key not seen: {$out}");
+    assertTrue(!str_contains($out, 'No licence key'), "license key not seen: {$out}");
 });
 
 test('host project .env is read when run from the project root', function () use ($project) {
     $out = runCli($project, $project);
-    assertTrue(!str_contains($out, 'No FLUXFILES_LICENSE_KEY'), "license key not seen: {$out}");
+    assertTrue(!str_contains($out, 'No licence key'), "license key not seen: {$out}");
 });
 
 rrmdir($tmp);
