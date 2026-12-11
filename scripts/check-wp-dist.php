@@ -224,6 +224,15 @@ foreach ($files as $rel => $abs) {
     if (str_contains($src, '@fluxfiles-dev-only')) {
         $fail("$rel: a @fluxfiles-dev-only line was not stripped by the build");
     }
+    // Plugin Check warns on an unsanitized superglobal read (InputNotSanitized). Core
+    // reads operator configuration from $_ENV, which is not user input and is not
+    // sanitized: such a file must say so (phpcs:disable/ignore with a reason), as every
+    // core file does, or the release zip gains a warning (HiddenNames.php in 1.9.6).
+    // $_SERVER reads are sanitized in the WordPress build (core-overrides/RequestInput).
+    if (preg_match('/\$_ENV\[/', $src) === 1
+        && !str_contains($src, 'WordPress.Security.ValidatedSanitizedInput.InputNotSanitized')) {
+        $fail("$rel: reads \$_ENV without the InputNotSanitized note Plugin Check needs (operator configuration, not user input)");
+    }
     if (preg_match($procWords, $src, $m) === 1) {
         $fail("$rel: mentions {$m[0]} (the plugin runs no external program; use core-overrides/ExternalProcess.php)");
     }
