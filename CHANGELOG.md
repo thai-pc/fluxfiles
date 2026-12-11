@@ -8,6 +8,9 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Added
+- **Core, module API level** (`docs/design/MODULE-CONTRACT-DESIGN.md` §1): core now states which module API levels it runs (`ModuleHost::API` = 2, still accepting level 1 until 2.0). A paid module can declare the level it was built for (`VersionedModuleInterface::coreApi()`). The module gate refuses a mismatch with a clear error instead of failing inside a request: `501 module_update_required` when the module is too old, and the new `501 core_update_required` when it needs a newer core. `fluxfiles about`, `fluxfiles license status` and the operator licence panel show each module's level and name the step to take.
+
 ### Fixed
 - **Core, reserved paths:** the DB backend's folder index used its own case-sensitive copy of the `_fluxfiles/` / `_variants/` rule, so it accepted spellings such as `_FLUXFILES/…`, `_fluxfiles./…` and `_FLUXF~1/…`, which a case-insensitive filesystem resolves to the internal directory. Writes to these paths were already refused. The index now uses the same case-insensitive rule as the JSON backend. The folder listing and the JSON `dirs.json` reader use that rule too, so a planted case-variant `_FLUXFILES` folder is hidden like the real one.
 - **WordPress, DB backend:** the plugin now runs core's own DB metadata handler, so its behaviour matches core and Laravel:

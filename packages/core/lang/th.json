@@ -336,6 +336,7 @@
     "invalid_trash_id": "รายการในถังขยะไม่ถูกต้อง",
     "module_not_installed": "ยังไม่ได้ติดตั้งฟีเจอร์นี้",
     "module_update_required": "โมดูลของฟีเจอร์นี้ล้าสมัย โปรดอัปเดตเพื่อใช้งานต่อ",
+    "core_update_required": "โมดูลของฟีเจอร์นี้ต้องใช้ FluxFiles เวอร์ชันใหม่กว่า โปรดอัปเดต FluxFiles เพื่อใช้งานต่อ",
     "not_a_zip": "ไฟล์นี้ไม่ใช่ไฟล์ ZIP",
     "not_image": "ไฟล์นี้ไม่ใช่รูปภาพ",
     "not_sftp": "การดำเนินการนี้ใช้ได้กับดิสก์ SFTP เท่านั้น",
@@ -732,11 +733,15 @@
               "install": "ยังไม่ได้ติดตั้ง",
               "token": "ปิดอยู่ในโทเค็นนี้",
               "plan": "ไม่อยู่ในแผนของคุณ",
-              "key": "ไม่มีคีย์ไลเซนส์"
+              "key": "ไม่มีคีย์ไลเซนส์",
+              "update": "ล้าสมัย",
+              "core": "ต้องใช้ FluxFiles ใหม่กว่า"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "อนุญาตในโทเค็น: {claim}"
+              "token": "อนุญาตในโทเค็น: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "อัปเดตแกนหลัก FluxFiles"
           },
           "sodium_missing": "ไม่มีส่วนขยาย sodium ของ PHP จึงตรวจสอบคีย์ไลเซนส์ไม่ได้",
           "vendor_warning": "โมดูลถูกติดตั้งใน vendor/ และ composer install ครั้งถัดไปจะลบออก โปรดตั้งค่า FLUXFILES_STORAGE_PATH"

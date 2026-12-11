@@ -572,7 +572,7 @@ body {
 .ff-license-module-id { width: 96px; flex-shrink: 0; font-family: var(--font-mono, monospace); color: var(--color-text-primary); }
 .ff-license-module-state { padding: 1px 8px; border-radius: 999px; background: var(--color-border-tertiary); color: var(--color-text-secondary); }
 .ff-license-module.is-ready .ff-license-module-state { background: rgba(34,160,90,0.14); color: #17784a; }
-.ff-license-module.is-install .ff-license-module-state, .ff-license-module.is-token .ff-license-module-state, .ff-license-module.is-key .ff-license-module-state { background: rgba(224,168,0,0.16); color: #8a6100; }
+.ff-license-module.is-install .ff-license-module-state, .ff-license-module.is-token .ff-license-module-state, .ff-license-module.is-key .ff-license-module-state, .ff-license-module.is-update .ff-license-module-state, .ff-license-module.is-core .ff-license-module-state { background: rgba(224,168,0,0.16); color: #8a6100; }
 .ff-license-module.is-plan { opacity: 0.6; }
 .ff-license-module-hint { font-size: 11px; color: var(--color-text-secondary); word-break: break-all; }
 .ff-usage-section h4 { font-size: 13px; margin: 0 0 8px; color: var(--color-text-primary); }

@@ -336,6 +336,7 @@
     "invalid_trash_id": "Invalid trash item.",
     "module_not_installed": "This feature isn't installed.",
     "module_update_required": "This feature's module is out of date. Update it to continue.",
+    "core_update_required": "This feature's module needs a newer FluxFiles. Update FluxFiles to continue.",
     "not_a_zip": "This file isn't a ZIP archive.",
     "not_image": "This file isn't an image.",
     "not_sftp": "This action only works on an SFTP disk.",
@@ -732,11 +733,15 @@
               "install": "Not installed",
               "token": "Off in this token",
               "plan": "Not in your plan",
-              "key": "No licence key"
+              "key": "No licence key",
+              "update": "Out of date",
+              "core": "Needs newer FluxFiles"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "Allow in the token: {claim}"
+              "token": "Allow in the token: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "Update FluxFiles core"
           },
           "sodium_missing": "PHP's sodium extension is missing, so no licence key can be verified.",
           "vendor_warning": "Modules install inside vendor/ here and the next composer install removes them. Set FLUXFILES_STORAGE_PATH."

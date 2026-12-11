@@ -336,6 +336,7 @@
     "invalid_trash_id": "अमान्य ट्रैश आइटम।",
     "module_not_installed": "यह सुविधा इंस्टॉल नहीं है।",
     "module_update_required": "इस सुविधा का मॉड्यूल पुराना है। जारी रखने के लिए इसे अपडेट करें।",
+    "core_update_required": "इस सुविधा के मॉड्यूल को FluxFiles के नए संस्करण की ज़रूरत है। जारी रखने के लिए FluxFiles अपडेट करें।",
     "not_a_zip": "यह फ़ाइल ZIP नहीं है।",
     "not_image": "यह फ़ाइल छवि नहीं है।",
     "not_sftp": "यह क्रिया केवल SFTP डिस्क पर काम करती है।",
@@ -732,11 +733,15 @@
               "install": "इंस्टॉल नहीं",
               "token": "इस टोकन में बंद",
               "plan": "आपके प्लान में नहीं",
-              "key": "कोई लाइसेंस कुंजी नहीं"
+              "key": "कोई लाइसेंस कुंजी नहीं",
+              "update": "पुराना",
+              "core": "नए FluxFiles की ज़रूरत"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "टोकन में अनुमति दें: {claim}"
+              "token": "टोकन में अनुमति दें: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "FluxFiles कोर अपडेट करें"
           },
           "sodium_missing": "PHP का sodium एक्सटेंशन नहीं है, इसलिए कोई लाइसेंस कुंजी सत्यापित नहीं हो सकती।",
           "vendor_warning": "मॉड्यूल vendor/ में इंस्टॉल होते हैं और अगला composer install उन्हें हटा देता है। FLUXFILES_STORAGE_PATH सेट करें।"

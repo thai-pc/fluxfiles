@@ -161,6 +161,9 @@ final class AboutInfo
             if ($m['requires_core'] !== null) {
                 $bits[] = 'needs core ' . $m['requires_core'] . ($m['core_compatible'] === false ? ' (NOT satisfied)' : '');
             }
+            if (($m['api_level'] ?? null) !== null) {
+                $bits[] = 'module API ' . $m['api_level'] . ($m['api_supported'] === false ? ' (core runs ' . ModuleHost::API_MIN . '-' . ModuleHost::API . ': NOT supported)' : '');
+            }
             $add("Module {$id}", implode(', ', $bits));
         }
         $add('Virus scanning', $yn($info['scanning']['virus']));
@@ -213,15 +216,17 @@ final class AboutInfo
 
     /**
      * @param array<string,mixed> $env
-     * @return array{installed:bool,version:?string,licensed:bool,enabled:bool,requires_core:?string,core_compatible:?bool}
+     * @return array{installed:bool,version:?string,licensed:bool,enabled:bool,requires_core:?string,core_compatible:?bool,api_level:?int,api_supported:?bool}
      */
     private static function module(string $id, LicenseCheckInterface $license, ?string $coreVersion, array $env): array
     {
         $class = ModuleRegistry::classFor($id);
-        $out = ['installed' => $class !== null, 'version' => null, 'licensed' => false, 'enabled' => false, 'requires_core' => null, 'core_compatible' => null];
+        $out = ['installed' => $class !== null, 'version' => null, 'licensed' => false, 'enabled' => false, 'requires_core' => null, 'core_compatible' => null, 'api_level' => null, 'api_supported' => null];
         if ($class === null) {
             return $out;
         }
+        $out['api_level'] = ModuleHost::levelOf($class);
+        $out['api_supported'] = ModuleRegistry::apiSupported($out['api_level']);
         $out['licensed'] = $license->licensed($id);
         // "Enabled" server-side = code present AND entitled; the per-token claim is layer 3.
         // SSO additionally needs its explicit server flag (it runs before any token exists).

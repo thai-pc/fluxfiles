@@ -4458,6 +4458,8 @@ function fluxFilesApp() {
             if (m.next === 'key') return 'fluxfiles activate';
             if (m.next === 'install') return this.t('license.panel.hint.install', { module: m.id });
             if (m.next === 'token') return this.t('license.panel.hint.token', { claim: m.claim || '' });
+            if (m.next === 'update') return this.t('license.panel.hint.update', { module: m.id });
+            if (m.next === 'core') return this.t('license.panel.hint.core');
             return '';
         },
 

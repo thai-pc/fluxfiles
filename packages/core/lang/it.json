@@ -336,6 +336,7 @@
     "invalid_trash_id": "Elemento del cestino non valido.",
     "module_not_installed": "Questa funzione non è installata.",
     "module_update_required": "Il modulo di questa funzione è obsoleto. Aggiornalo per continuare.",
+    "core_update_required": "Il modulo di questa funzione richiede una versione più recente di FluxFiles. Aggiorna FluxFiles per continuare.",
     "not_a_zip": "Questo file non è un archivio ZIP.",
     "not_image": "Questo file non è un'immagine.",
     "not_sftp": "Questa azione funziona solo su un disco SFTP.",
@@ -732,11 +733,15 @@
               "install": "Non installato",
               "token": "Disattivato in questo token",
               "plan": "Non incluso nel tuo piano",
-              "key": "Nessuna chiave di licenza"
+              "key": "Nessuna chiave di licenza",
+              "update": "Obsoleto",
+              "core": "Richiede un FluxFiles più recente"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "Consenti nel token: {claim}"
+              "token": "Consenti nel token: {claim}",
+              "update": "fluxfiles update {module}",
+              "core": "Aggiorna il core di FluxFiles"
           },
           "sodium_missing": "Manca l'estensione PHP sodium, quindi nessuna chiave di licenza può essere verificata.",
           "vendor_warning": "I moduli vengono installati in vendor/ e il prossimo composer install li rimuove. Imposta FLUXFILES_STORAGE_PATH."

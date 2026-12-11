@@ -336,6 +336,7 @@
     "invalid_trash_id": "回收站项目无效。",
     "module_not_installed": "此功能未安装。",
     "module_update_required": "此功能的模块已过期，请更新后继续。",
+    "core_update_required": "此功能的模块需要更新版本的 FluxFiles，请更新 FluxFiles 后继续。",
     "not_a_zip": "此文件不是 ZIP 压缩包。",
     "not_image": "此文件不是图片。",
     "not_sftp": "此操作仅适用于 SFTP 磁盘。",
@@ -732,11 +733,15 @@
               "install": "未安装",
               "token": "此令牌未启用",
               "plan": "不在您的套餐中",
-              "key": "没有许可证密钥"
+              "key": "没有许可证密钥",
+              "update": "已过期",
+              "core": "需要更新版本的 FluxFiles"
           },
           "hint": {
               "install": "fluxfiles update {module}",
-              "token": "在令牌中启用：{claim}"
+              "token": "在令牌中启用：{claim}",
+              "update": "fluxfiles update {module}",
+              "core": "更新 FluxFiles 核心"
           },
           "sodium_missing": "缺少 PHP sodium 扩展，无法验证任何许可证密钥。",
           "vendor_warning": "模块安装在 vendor/ 中，下次 composer install 会将其删除。请设置 FLUXFILES_STORAGE_PATH。"

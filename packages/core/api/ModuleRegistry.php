@@ -19,6 +19,10 @@ namespace FluxFiles;
  * Free MIT core ships none of the module packages, so every paid endpoint 501s
  * cleanly. Each layer returns a distinct, actionable error:
  *   501 module_not_installed · 402 license_required/license_expired/module_not_in_plan · 403 <claim>_forbidden
+ *
+ * After the three layers, the module's API level must be one this core runs
+ * (ModuleHost::API_MIN..API): 501 module_update_required (too old) or
+ * core_update_required (built for a newer core). See docs/design/MODULE-CONTRACT-DESIGN.md.
  */
 final class ModuleRegistry
 {
@@ -192,6 +196,7 @@ final class ModuleRegistry
             throw new ApiException("This token may not use the '{$id}' module", 403, $claim . '_forbidden', ['module' => $id]);
         }
 
+        self::assertApiLevel($id, $class);
         return new $class();
     }
 
@@ -250,7 +255,36 @@ final class ModuleRegistry
             throw self::notLicensed($id, $license);
         }
 
+        self::assertApiLevel($id, $class);
         /** @var class-string<ModuleInterface> $class */
         return new $class();
+    }
+
+    /**
+     * The module's API level, or null when the module is not installed. Reported by
+     * `about`, `license status` and the licence panel next to `requires_core`.
+     */
+    public static function apiLevel(string $id): ?int
+    {
+        $class = self::classFor($id);
+        return $class === null ? null : ModuleHost::levelOf($class);
+    }
+
+    /** True when this core runs a module of that level. */
+    public static function apiSupported(int $level): bool
+    {
+        return $level >= ModuleHost::API_MIN && $level <= ModuleHost::API;
+    }
+
+    /** 501 when the installed module targets a module API level this core does not run. */
+    private static function assertApiLevel(string $id, string $class): void
+    {
+        $level = ModuleHost::levelOf($class);
+        if ($level < ModuleHost::API_MIN) {
+            throw new ApiException("The '{$id}' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => $id]);
+        }
+        if ($level > ModuleHost::API) {
+            throw new ApiException("The '{$id}' module needs a newer FluxFiles core; update FluxFiles", 501, 'core_update_required', ['module' => $id, 'module_api' => $level, 'core_api' => ModuleHost::API]);
+        }
     }
 }
