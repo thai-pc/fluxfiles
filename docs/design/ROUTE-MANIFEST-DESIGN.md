@@ -1,6 +1,6 @@
 # Route manifest: one table for the API surface of core, Laravel and WordPress
 
-> Status: **stages 1–2 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; `AuditPolicy` and core's rate buckets read it. Stage 3 in progress: core routes move to `api/Http/Handlers/` area by area (files + trash first). Part of the 2.0 plan.
+> Status: **stages 1–2 done** (2026-12-11): `packages/core/api/Http/RouteManifest.php`, 96 routes; `AuditPolicy` and core's rate buckets read it. Stage 3: core done (every bearer route is served by `api/Http/Handlers/`); Laravel and WordPress next. Part of the 2.0 plan.
 > Free/core record; nothing here concerns a paid module's own design.
 
 ## Problem

@@ -32,6 +32,18 @@ final class Input
     }
 
     /**
+     * The decoded JSON body when there is one, else []: for routes whose every field is
+     * optional, where an empty body (a cron's bare `curl -X POST`) means `{}`.
+     *
+     * @return array<string,mixed>
+     */
+    public static function optionalJson(): array
+    {
+        $b = json_decode((string) (file_get_contents('php://input') ?: '{}'), true);
+        return is_array($b) ? $b : [];
+    }
+
+    /**
      * The required JSON fields, in order: a missing one is `400 missing_param`, a non-scalar
      * one `400 invalid_param`; text fields come back as strings.
      *

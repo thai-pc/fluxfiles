@@ -167,8 +167,9 @@ test('fixity_rebaseline and fixity_check are the only fixity route actions (rout
 });
 
 test('fixity route wiring: 5th-arg rebaseline, reflection 501, fixity_rebaseline audit', function () {
-    $src = (string) file_get_contents(__DIR__ . '/../../api/index.php');
-    $pos = strpos($src, "'/api/fm/fixity/check'");
+    // The route's handler (route manifest stage 3: served by Http\Handlers, not index.php).
+    $src = (string) file_get_contents(__DIR__ . '/../../api/Http/Handlers/ComplianceHandlers.php');
+    $pos = strpos($src, '// POST /api/fm/fixity/check');
     assertTrue($pos !== false, 'route present');
     $route = substr($src, $pos, 3500);
     foreach (["'rebaseline'", 'ReflectionMethod', 'getNumberOfParameters() < 5', "'module_update_required'", "'fixity_rebaseline'", "scopePath('')"] as $needle) {
