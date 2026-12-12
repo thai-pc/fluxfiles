@@ -180,6 +180,12 @@ test('the paid module of each route is the one its handler gates on', function (
             $m = new \ReflectionMethod($class, $fn);
             $lines = file((string) $m->getFileName());
             $block = implode('', array_slice($lines, $m->getStartLine() - 1, $m->getEndLine() - $m->getStartLine() + 1));
+            // A handler that only delegates (`self::xRun($c); exit;`, the audit export, whose exit a unit test
+            // cannot cross) is gated by the method it delegates to.
+            if (preg_match('#self::(\w+Run)\(\$c\);#', $block, $d) === 1) {
+                $dm = new \ReflectionMethod($class, $d[1]);
+                $block .= implode('', array_slice($lines, $dm->getStartLine() - 1, $dm->getEndLine() - $dm->getStartLine() + 1));
+            }
         } else {
             $needle = "\$method === '{$r->method}' && \$uri === '{$r->path}'";
             $pos = strpos($index, $needle);

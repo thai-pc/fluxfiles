@@ -518,7 +518,7 @@ test('ModuleHost: every method in the design §2 table exists and is public', fu
         'validateUserPath', 'assertCanUse', 'assertCanModify', 'assertCanReadTree', 'scopedKey', 'relativeKey', 'isVisibleKey', 'isReserved', 'isHeld',
         'filesystem', 'diskConfig', 'presignGetUrl', 'visibleFiles',
         'upload', 'writeFile', 'writeStream', 'attachDerivedFile', 'attachCopiedFile', 'removeKeys', 'withIndexBatch',
-        'metadata', 'retentionRules',
+        'metadata', 'retentionRules', 'auditEntries',
         'audit', 'license', 'mailer', 'streamSecret',
         'forPublic', 'levelOf', '__debugInfo',
     ];

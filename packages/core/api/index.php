@@ -640,8 +640,7 @@ function handleSsoLogin(): void
             throw new ApiException('SSO is not enabled on this server', 403, 'sso_disabled');
         }
         ff_sso_rate_limit('login');
-        /** @var \FluxFiles\Sso\SsoModule $module */
-        $module = \FluxFiles\ModuleRegistry::requireServer('sso', (new \FluxFiles\RequestLicense())->get());
+        $module = \FluxFiles\Http\Handlers\ModuleDispatch::server('sso', \FluxFiles\Module\SsoProvider::class, 'login', (new \FluxFiles\RequestLicense())->get());
 
         // Open-redirect guard lives entirely in SsoModule::login() (via its
         // private sanitizeRedirect()) — passing the raw value through here
@@ -675,8 +674,7 @@ function handleSsoCallback(): void
             throw new ApiException('SSO is not enabled on this server', 403, 'sso_disabled');
         }
         ff_sso_rate_limit('callback');
-        /** @var \FluxFiles\Sso\SsoModule $module */
-        $module = \FluxFiles\ModuleRegistry::requireServer('sso', (new \FluxFiles\RequestLicense())->get());
+        $module = \FluxFiles\Http\Handlers\ModuleDispatch::server('sso', \FluxFiles\Module\SsoProvider::class, 'callback', (new \FluxFiles\RequestLicense())->get());
 
         $module->callback(ff_str_param($_GET, 'code'), ff_str_param($_GET, 'state'));
     } catch (ApiException $e) {
@@ -703,8 +701,7 @@ function handleSsoExchange(): void
             throw new ApiException('SSO is not enabled on this server', 403, 'sso_disabled');
         }
         ff_sso_rate_limit('exchange');
-        /** @var \FluxFiles\Sso\SsoModule $module */
-        $module = \FluxFiles\ModuleRegistry::requireServer('sso', (new \FluxFiles\RequestLicense())->get());
+        $module = \FluxFiles\Http\Handlers\ModuleDispatch::server('sso', \FluxFiles\Module\SsoProvider::class, 'exchange', (new \FluxFiles\RequestLicense())->get());
 
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         $result = $module->exchange(ff_str_param($body, 'token'));
