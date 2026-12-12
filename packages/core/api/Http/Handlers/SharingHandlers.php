@@ -14,12 +14,10 @@ final class SharingHandlers
     // POST /api/fm/share
     public static function share(RouteContext $c): mixed
     {
-        $fm = $c->fm;
-        $diskManager = $c->diskManager;
-        $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('share', \FluxFiles\ModuleRegistry::license(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-        $res = $module->createShare($fm, $diskManager, $claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $body);
+        $res = ModuleDispatch::call($c, 'share', \FluxFiles\Module\ShareProvider::class, 'createShare',
+            static fn ($m, $host) => $m->createShareWithHost($host, $body),
+            static fn ($m) => $m->createShare($c->fm, $c->diskManager, $c->claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $body));
         // The recipient URL. The module builds it from `share_base_url` when the
         // token carries one; otherwise fall back to this request's origin + the
         // core landing page. The token is returned ONCE and never stored — a listed
@@ -37,20 +35,21 @@ final class SharingHandlers
     // GET /api/fm/share/list
     public static function shareList(RouteContext $c): mixed
     {
-        $diskManager = $c->diskManager;
-        $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('share', \FluxFiles\ModuleRegistry::license(), $claims);
-        return $module->listShares($diskManager, $claims, ff_str_param($_GET, 'disk', 'local'));
+        $disk = ff_str_param($_GET, 'disk', 'local');
+        return ModuleDispatch::call($c, 'share', \FluxFiles\Module\ShareProvider::class, 'listShares',
+            static fn ($m, $host) => $m->listSharesWithHost($host, $disk),
+            static fn ($m) => $m->listShares($c->diskManager, $c->claims, $disk));
     }
 
     // POST /api/fm/share/revoke
     public static function shareRevoke(RouteContext $c): mixed
     {
-        $diskManager = $c->diskManager;
-        $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('share', \FluxFiles\ModuleRegistry::license(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-        return $module->revokeShare($diskManager, $claims, (string) ($body['disk'] ?? 'local'), (string) ($body['jti'] ?? ''));
+        $disk = (string) ($body['disk'] ?? 'local');
+        $jti = (string) ($body['jti'] ?? '');
+        return ModuleDispatch::call($c, 'share', \FluxFiles\Module\ShareProvider::class, 'revokeShare',
+            static fn ($m, $host) => $m->revokeShareWithHost($host, $disk, $jti),
+            static fn ($m) => $m->revokeShare($c->diskManager, $c->claims, $disk, $jti));
     }
 
     /**
@@ -61,18 +60,14 @@ final class SharingHandlers
     // GET /api/fm/share/analytics
     public static function shareAnalytics(RouteContext $c): mixed
     {
-        $diskManager = $c->diskManager;
-        $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('share', \FluxFiles\ModuleRegistry::license(), $claims);
-        return $module->analytics(
-            $diskManager,
-            $claims,
-            ff_str_param($_GET, 'disk', 'local'),
-            ff_str_param($_GET, 'jti'),
-            max(1, min(500, (int) ($_GET['limit'] ?? 100))),
-            max(0, (int) ($_GET['offset'] ?? 0)),
-            isset($_GET['event']) && $_GET['event'] !== '' ? ff_str_param($_GET, 'event') : null
-        );
+        $disk = ff_str_param($_GET, 'disk', 'local');
+        $jti = ff_str_param($_GET, 'jti');
+        $limit = max(1, min(500, (int) ($_GET['limit'] ?? 100)));
+        $offset = max(0, (int) ($_GET['offset'] ?? 0));
+        $event = isset($_GET['event']) && $_GET['event'] !== '' ? ff_str_param($_GET, 'event') : null;
+        return ModuleDispatch::call($c, 'share', \FluxFiles\Module\ShareProvider::class, 'analytics',
+            static fn ($m, $host) => $m->analyticsWithHost($host, $disk, $jti, $limit, $offset, $event),
+            static fn ($m) => $m->analytics($c->diskManager, $c->claims, $disk, $jti, $limit, $offset, $event));
     }
 
     /**
@@ -82,11 +77,8 @@ final class SharingHandlers
     // POST /api/fm/intake
     public static function intake(RouteContext $c): mixed
     {
-        $fm = $c->fm;
-        $diskManager = $c->diskManager;
         $claims = $c->claims;
         $auditLog = $c->auditLog;
-        $module = \FluxFiles\ModuleRegistry::require('intake', \FluxFiles\ModuleRegistry::license(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         // `request.send_now` mails the portal link to the client from inside the create, so it
         // needs the transport + an audit line; an installed pre-requests module ignores both.
@@ -96,8 +88,11 @@ final class SharingHandlers
             } catch (\Throwable $ignored) {
             }
         };
-        $res = $module->createPortal($fm, $diskManager, $claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $body,
-            is_array($body['request'] ?? null) && !empty($body['request']['send_now']) ? \FluxFiles\Mail\MailTransportFactory::fromEnv() : null, $intakeAudit);
+        $mailer = is_array($body['request'] ?? null) && !empty($body['request']['send_now']) ? \FluxFiles\Mail\MailTransportFactory::fromEnv() : null;
+        $res = ModuleDispatch::call($c, 'intake', \FluxFiles\Module\IntakeProvider::class, 'createPortal',
+            static fn ($m, $host) => $m->createPortalWithHost($host, $body),
+            static fn ($m) => $m->createPortal($c->fm, $c->diskManager, $claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $body, $mailer, $intakeAudit),
+            $mailer);
         // The recipient URL, exactly like Share above: the module builds it from
         // `intake_base_url` when the token carries one; otherwise fall back to this
         // request's origin + the core landing page. The token is returned ONCE and
@@ -111,20 +106,21 @@ final class SharingHandlers
     // GET /api/fm/intake/list
     public static function intakeList(RouteContext $c): mixed
     {
-        $diskManager = $c->diskManager;
-        $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('intake', \FluxFiles\ModuleRegistry::license(), $claims);
-        return $module->listPortals($diskManager, $claims, ff_str_param($_GET, 'disk', 'local'));
+        $disk = ff_str_param($_GET, 'disk', 'local');
+        return ModuleDispatch::call($c, 'intake', \FluxFiles\Module\IntakeProvider::class, 'listPortals',
+            static fn ($m, $host) => $m->listPortalsWithHost($host, $disk),
+            static fn ($m) => $m->listPortals($c->diskManager, $c->claims, $disk));
     }
 
     // POST /api/fm/intake/revoke
     public static function intakeRevoke(RouteContext $c): mixed
     {
-        $diskManager = $c->diskManager;
-        $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('intake', \FluxFiles\ModuleRegistry::license(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-        return $module->revokePortal($diskManager, $claims, (string) ($body['disk'] ?? 'local'), (string) ($body['jti'] ?? ''));
+        $disk = (string) ($body['disk'] ?? 'local');
+        $jti = (string) ($body['jti'] ?? '');
+        return ModuleDispatch::call($c, 'intake', \FluxFiles\Module\IntakeProvider::class, 'revokePortal',
+            static fn ($m, $host) => $m->revokePortalWithHost($host, $disk, $jti),
+            static fn ($m) => $m->revokePortal($c->diskManager, $c->claims, $disk, $jti));
     }
 
     /**
@@ -135,17 +131,13 @@ final class SharingHandlers
     // GET /api/fm/intake/analytics
     public static function intakeAnalytics(RouteContext $c): mixed
     {
-        $diskManager = $c->diskManager;
-        $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('intake', \FluxFiles\ModuleRegistry::license(), $claims);
-        return $module->analytics(
-            $diskManager,
-            $claims,
-            ff_str_param($_GET, 'disk', 'local'),
-            ff_str_param($_GET, 'jti'),
-            max(1, min(500, (int) ($_GET['limit'] ?? 100))),
-            max(0, (int) ($_GET['offset'] ?? 0)),
-            isset($_GET['event']) && $_GET['event'] !== '' ? ff_str_param($_GET, 'event') : null
-        );
+        $disk = ff_str_param($_GET, 'disk', 'local');
+        $jti = ff_str_param($_GET, 'jti');
+        $limit = max(1, min(500, (int) ($_GET['limit'] ?? 100)));
+        $offset = max(0, (int) ($_GET['offset'] ?? 0));
+        $event = isset($_GET['event']) && $_GET['event'] !== '' ? ff_str_param($_GET, 'event') : null;
+        return ModuleDispatch::call($c, 'intake', \FluxFiles\Module\IntakeProvider::class, 'analytics',
+            static fn ($m, $host) => $m->analyticsWithHost($host, $disk, $jti, $limit, $offset, $event),
+            static fn ($m) => $m->analytics($c->diskManager, $c->claims, $disk, $jti, $limit, $offset, $event));
     }
 }

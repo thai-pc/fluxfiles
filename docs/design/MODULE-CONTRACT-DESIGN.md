@@ -1,6 +1,6 @@
 # Versioned module contract: `ModuleHost`, a core module API level, one capability interface per module
 
-> Status: **proposed** (2026-12-11). Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
+> Status: **in progress**. Plan steps 1-3 done; step 4 in slices: 4a (this slice) = interfaces + dual-path dispatch for the nine route groups in `ModuleHandlers`/`SharingHandlers` (share, intake, versioning routes, webhooks test, ai, ocr, virus, backup, c2pa); 4b = audit-export, legal-hold, sso, dlp, the versioning/webhook hooks in `FileManagerFactory`, and the four existing interfaces' signature fixes. Proposed 2026-12-11. Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
 > Free/core record: this covers the core side of the boundary, meaning what core offers modules and how it calls them. It names each paid module's interface but not its design. Those designs live in `fluxfiles-private-docs`.
 
 ## Problem
@@ -98,6 +98,8 @@ Each module implements one interface that names every method core calls on it. C
 | audit-export | `AuditExportProvider` | `export`, `purge`; plus `FixityProviderInterface` (gains `$rebaseline`) and `AuditVerifierInterface` |
 | legal-hold | `LegalHoldProvider` | `place`, `release`, `list`; plus `RetentionProviderInterface` (gains the `$dryRun = true` default) |
 | sso | `SsoProvider` | `login`, `callback`, `exchange` |
+
+**Method naming (decided in 4a).** A level-2 route method that takes `ModuleHost` is named `<level-1 name>WithHost` (`createShareWithHost`, `runWithHost`), because PHP cannot overload one name and the Transition section lets a module keep its level-1 method as a wrapper until 2.0. Methods whose signature needs no host (`VirusScanner::scanPath`, the static `available()` / `configured()`) keep their level-1 name and are shared by both levels. The tables above list the level-1 names.
 
 The existing four interfaces stay. Their two drifted signatures are corrected at level 2, which is allowed because it is a major level.
 
