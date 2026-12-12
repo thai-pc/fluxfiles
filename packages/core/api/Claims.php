@@ -536,12 +536,10 @@ class Claims
             $rawLink = $payload->intake_brand_link_url ?? '';
         }
         $name = mb_substr(trim((string) $rawName), 0, 80);
-        $logo = trim((string) $rawLogo);
-        $logo = preg_match('#^https?://#i', $logo) ? $logo : '';
+        $logo = ClaimSanitizer::httpUrl($rawLogo);
         $color = trim((string) $rawColor);
         $color = preg_match('/^#([0-9a-f]{3}|[0-9a-f]{6})$/i', $color) ? $color : '';
-        $link = trim((string) $rawLink);
-        $link = preg_match('#^https?://#i', $link) ? $link : '';
+        $link = ClaimSanitizer::httpUrl($rawLink);
         if ($name === '' && $logo === '' && $color === '' && $link === '') {
             return null;
         }
@@ -850,11 +848,9 @@ class Claims
         $c->allowChmod = isset($payload->allow_chmod) ? (bool) $payload->allow_chmod : !$c->ownerOnly;
         // Only accept an http(s) PTY URL — anything else (javascript:, data:, …) is
         // dropped so it can never reach an iframe src.
-        $ptyUrl = trim((string) ($payload->terminal_pty_url ?? ''));
-        $c->terminalPtyUrl = preg_match('#^https?://#i', $ptyUrl) ? $ptyUrl : '';
+        $c->terminalPtyUrl = ClaimSanitizer::httpUrl($payload->terminal_pty_url ?? '');
         // PDF-tools embed URL — http(s) only (so it can never reach a non-HTTP scheme).
-        $pdfUrl = trim((string) ($payload->pdf_tools_url ?? ''));
-        $c->pdfToolsUrl = preg_match('#^https?://#i', $pdfUrl) ? $pdfUrl : '';
+        $c->pdfToolsUrl = ClaimSanitizer::httpUrl($payload->pdf_tools_url ?? '');
         // About dialog + light white-label (all free, pure UI). The UI reads the same
         // claims from the token and re-applies these exact rules (see fm.js brand*).
         $c->about = isset($payload->about) ? (bool) $payload->about : true;
@@ -862,11 +858,9 @@ class Claims
         $c->brandLogoUrl = self::sanitizeLogoUrl($payload->brand_logo_url ?? '');
         $c->accentColor = self::sanitizeAccentColor($payload->accent_color ?? '');
         // Office suite embed URL (Collabora/OnlyOffice) — http(s) only.
-        $officeUrl = trim((string) ($payload->office_url ?? ''));
-        $c->officeUrl = preg_match('#^https?://#i', $officeUrl) ? $officeUrl : '';
+        $c->officeUrl = ClaimSanitizer::httpUrl($payload->office_url ?? '');
         // E-signature embed URL (DocuSeal) — http(s) only.
-        $esignUrl = trim((string) ($payload->esign_url ?? ''));
-        $c->esignUrl = preg_match('#^https?://#i', $esignUrl) ? $esignUrl : '';
+        $c->esignUrl = ClaimSanitizer::httpUrl($payload->esign_url ?? '');
         $c->allowCodeEdit = (bool) ($payload->allow_code_edit ?? false);
         $c->allowOptimize = (bool) ($payload->allow_optimize ?? false);
         $c->allowShare = (bool) ($payload->allow_share ?? false);
@@ -875,15 +869,13 @@ class Claims
         // javascript: link in a host UI; preview defaults on.
         $shareTtl = (int) ($payload->share_url_ttl ?? 0);
         $c->shareUrlTtl = $shareTtl > 0 ? max(10, min(300, $shareTtl)) : 60;
-        $shareBase = trim((string) ($payload->share_base_url ?? ''));
-        $c->shareBaseUrl = preg_match('#^https?://#i', $shareBase) ? $shareBase : '';
+        $c->shareBaseUrl = ClaimSanitizer::httpUrl($payload->share_base_url ?? '');
         $c->sharePreview = isset($payload->share_preview) ? (bool) $payload->share_preview : true;
         $c->shareAnalytics = isset($payload->share_analytics) ? (bool) $payload->share_analytics : false;
         $c->shareBrand = self::sanitizeShareBrand($payload);
         $c->allowIntake = (bool) ($payload->allow_intake ?? false);
         // Intake portal link base — same http(s)-only rule as share_base_url.
-        $intakeBase = trim((string) ($payload->intake_base_url ?? ''));
-        $c->intakeBaseUrl = preg_match('#^https?://#i', $intakeBase) ? $intakeBase : '';
+        $c->intakeBaseUrl = ClaimSanitizer::httpUrl($payload->intake_base_url ?? '');
         $c->intakeBrand = self::sanitizeIntakeBrand($payload);
         $c->intakeAnalytics = isset($payload->intake_analytics) ? (bool) $payload->intake_analytics : false;
         $c->allowVersioning = (bool) ($payload->allow_versioning ?? false);
@@ -892,8 +884,7 @@ class Claims
         $c->allowWebhooks = (bool) ($payload->allow_webhooks ?? false);
         // Only accept an http(s) webhook URL (anything else is dropped so it can never
         // be used to reach a non-HTTP scheme).
-        $whUrl = trim((string) ($payload->webhook_url ?? ''));
-        $c->webhookUrl = preg_match('#^https?://#i', $whUrl) ? $whUrl : '';
+        $c->webhookUrl = ClaimSanitizer::httpUrl($payload->webhook_url ?? '');
         $whEv = $payload->webhook_events ?? null;
         if (is_array($whEv)) {
             $c->webhookEvents = array_values(array_filter(array_map(
