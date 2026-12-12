@@ -326,7 +326,7 @@ test('index.php hands its $requestLicense to wire(), webhookDispatcher() and rou
     $idx = codeOnly(__DIR__ . '/../../api/index.php');
     foreach ([
         'FileManagerFactory::wire($fm,$claims,$diskManager,$metaRepo,$secret,$aiTagger,$requestLicense)',
-        'FileManagerFactory::webhookDispatcher($claims,$secret,$requestLicense)',
+        'FileManagerFactory::webhookDispatcher($claims,$secret,$requestLicense,$fm,$diskManager,$metaRepo)',
         'routeRequest($method,$uri,$fm,$metaRepo,$diskManager,$claims,$auditLog,$chunker,$quotaManager,$dbConn,$aiTagger,$requestLicense)',
         'new\\FluxFiles\\Http\\Handlers\\RouteContext($method,$uri,$fm,$metaRepo,$diskManager,$claims,$auditLog,$chunker,$quotaManager,$dbConn,$aiTagger,$requestLicense)',
     ] as $needle) {
