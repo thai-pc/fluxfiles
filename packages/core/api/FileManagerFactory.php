@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FluxFiles;
 
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- JSON API exceptions: the module id travels in the JSON error envelope and is never rendered as HTML
+
 /**
  * The hook wiring every FileManager host needs: quota, stream secret, upload
  * optimizer, AI tagger, version keeper/purger/mover, virus scanner, DLP scanner,
