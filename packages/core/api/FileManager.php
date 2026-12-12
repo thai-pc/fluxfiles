@@ -210,12 +210,6 @@ class FileManager
         $this->ctx->dlpScanner = $fn;
     }
 
-
-
-
-
-
-
     private function purgeVersionsDir(string $disk, string $dir, $fs): void
     {
         $this->metaSync()->purgeVersionsDir($disk, $dir, $fs);
@@ -224,11 +218,6 @@ class FileManager
     private function purgeTrashedVersions(string $disk, array $entry, $fs): void
     {
         $this->metaSync()->purgeTrashedVersions($disk, $entry, $fs);
-    }
-
-    private function copyMetadata(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $sameBytes = true, ?array $srcMeta = null, bool $fresh = false, bool $moved = false): void
-    {
-        $this->metaSync()->copyMetadata($srcDisk, $srcKey, $dstDisk, $dstKey, $sameBytes, $srcMeta, $fresh, $moved);
     }
 
     /**
@@ -438,25 +427,6 @@ class FileManager
         return $this->uploads()->chunkInitMetadata($disk, $key);
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public function mkdir(string $disk, string $path): array
     {
         return $this->transfer()->mkdir($disk, $path);
@@ -497,13 +467,6 @@ class FileManager
     {
         return $this->edit()->applyWatermark($disk, $path, $wm, $savePath);
     }
-
-
-
-
-
-
-
 
     /**
      * Remove an in-place burned-in watermark by restoring the kept original
