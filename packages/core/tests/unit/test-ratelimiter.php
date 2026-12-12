@@ -179,10 +179,19 @@ test('Rate limit shard file is created (per userId:actionType, under <name>.d/)'
 echo "\n{$yellow}► Window expiry{$reset}\n";
 // ═══════════════════════════════════════════════════════════════
 
+/** Age a caller's recorded hits by $secs, standing in for the window passing (no wall-clock sleep, so no load-dependent flake). */
+function backdateShard(string $user, string $action, int $secs): void {
+    $hash = sha1($user . ':' . $action);
+    $file = '/tmp/ff_test_ratelimit.d/' . substr($hash, 0, 2) . '/' . $hash . '.json';
+    $data = json_decode((string) file_get_contents($file), true);
+    $data['t'] = array_map(fn($ts) => $ts - $secs, $data['t']);
+    file_put_contents($file, json_encode($data));
+}
+
 test('Rate limit resets after window expires', function () use ($testFile) {
     @unlink($testFile); exec('rm -rf /tmp/ff_test_ratelimit.d');
-    // Use a 1-second window with a limit of 1
-    $limiter = new FluxFiles\RateLimiterFileStorage($testFile, readLimit: 1, writeLimit: 1, windowSeconds: 1);
+    // A 60 s window with a limit of 1: the block cannot lapse mid-test however slow the box is
+    $limiter = new FluxFiles\RateLimiterFileStorage($testFile, readLimit: 1, writeLimit: 1, windowSeconds: 60);
 
     // Use up the single read slot
     $limiter->check('user-expire', 'read');
@@ -195,8 +204,8 @@ test('Rate limit resets after window expires', function () use ($testFile) {
         assertEqual(429, $e->getCode());
     }
 
-    // Wait for the window to expire
-    sleep(2);
+    // The window passes: the recorded hit is now older than the window
+    backdateShard('user-expire', 'read', 120);
 
     // Should be allowed again
     $limiter->check('user-expire', 'read');
@@ -208,10 +217,10 @@ echo "\n{$yellow}► Stale key pruning{$reset}\n";
 // ═══════════════════════════════════════════════════════════════
 
 test('a caller\'s expired timestamps are dropped from its own shard on its next request', function () use ($testFile) {
-    $limiter = new FluxFiles\RateLimiterFileStorage($testFile, readLimit: 5, writeLimit: 5, windowSeconds: 1);
+    $limiter = new FluxFiles\RateLimiterFileStorage($testFile, readLimit: 5, writeLimit: 5, windowSeconds: 60);
     $limiter->check('user-old', 'read');
     $limiter->check('user-old', 'read');
-    sleep(2);
+    backdateShard('user-old', 'read', 120);
     $limiter->check('user-old', 'read');
 
     $hash = sha1('user-old:read');
