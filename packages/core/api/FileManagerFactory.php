@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FluxFiles;
 
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- JSON API exceptions: the module id travels in the JSON error envelope and is never rendered as HTML
+
 /**
  * The hook wiring every FileManager host needs: quota, stream secret, upload
  * optimizer, AI tagger, version keeper/purger/mover, virus scanner, DLP scanner,
@@ -83,10 +85,19 @@ final class FileManagerFactory
      * breaks the operation. The host decides WHEN to call it (core: after the
      * response is flushed).
      *
+     * $fm/$diskManager/$metaRepo (all three, the request's own) let a level-2 module
+     * receive a ModuleHost; a caller that omits them gets the by-name dispatch.
+     *
      * @return (callable(string $event, array $context):void)|null
      */
-    public static function webhookDispatcher(Claims $claims, #[\SensitiveParameter] string $secret, ?RequestLicense $license = null): ?callable
-    {
+    public static function webhookDispatcher(
+        Claims $claims,
+        #[\SensitiveParameter] string $secret,
+        ?RequestLicense $license = null,
+        ?FileManager $fm = null,
+        ?DiskManager $diskManager = null,
+        ?MetadataRepositoryInterface $metaRepo = null
+    ): ?callable {
         if (!$claims->allowWebhooks || $claims->webhookUrl === '') {
             return null;
         }
@@ -95,8 +106,33 @@ final class FileManagerFactory
             return null;
         }
         $webhooks = new $webhooksClass();
+        // Level 2 needs the request's host, so only a caller that passes its FileManager and
+        // stores (core's index.php) can use it; the adapters still dispatch by name.
+        if ($fm !== null && $diskManager !== null && $metaRepo !== null
+            && self::level2($webhooks, Module\WebhookEvents::class)) {
+            return static function (string $event, array $context) use ($webhooks, $fm, $claims, $diskManager, $metaRepo, $secret) {
+                // Best-effort and at-most-once: a module that throws must never break (or
+                // double the body of) a request whose write already succeeded. No retry.
+                try {
+                    $webhooks->dispatchWithHost(ModuleHost::for($fm, $claims, $diskManager, $metaRepo, null, null, $secret), $event, $context);
+                } catch (\Throwable $e) {
+                    Log::warn('FluxFiles: webhook dispatch failed - ' . $e->getMessage());
+                }
+            };
+        }
+        // level-1, remove in 2.0
         return static function (string $event, array $context) use ($webhooks, $claims, $secret) {
-            $webhooks->dispatch($claims, $secret, $event, $context);
+            if (!is_callable([$webhooks, 'dispatch'])) {
+                // A module too old (or level-2 only, called by an adapter that has no host yet):
+                // webhooks are best-effort, so this stays a no-op, but say so once an hour.
+                self::warnHourly('webhooks-no-dispatch', "FluxFiles: the 'webhooks' module has no by-name dispatch() and this host cannot give it a ModuleHost yet; webhook events are not delivered");
+                return;
+            }
+            try {
+                $webhooks->dispatch($claims, $secret, $event, $context);
+            } catch (\Throwable $e) {
+                Log::warn('FluxFiles: webhook dispatch failed - ' . $e->getMessage());
+            }
         };
     }
 
@@ -166,24 +202,84 @@ final class FileManagerFactory
         if ($versioningClass !== null
             && $license->get()->licensed('versioning')) {
             $versioning = new $versioningClass();
+            if (self::level2($versioning, Module\VersionHooks::class)) {
+                // One host for the request, built on the first hook that fires.
+                $host = null;
+                $hostFn = static function () use (&$host, $fm, $claims, $diskManager, $metaRepo): ModuleHost {
+                    return $host ??= ModuleHost::for($fm, $claims, $diskManager, $metaRepo);
+                };
+                if ($claims->allowVersioning) {
+                    $fm->setVersionKeeper(static function (string $d, string $key, $fs) use ($versioning, $hostFn) {
+                        $versioning->keepWithHost($hostFn(), $d, $key, $fs);
+                    });
+                }
+                $fm->setVersionPurger(static function (string $d, string $key, $fs) use ($versioning, $hostFn) {
+                    $versioning->purgeWithHost($hostFn(), $d, $key, $fs);
+                });
+                $fm->setVersionMover(static function (string $d, string $from, string $to, $fs) use ($versioning, $hostFn) {
+                    $versioning->moveWithHost($hostFn(), $d, $from, $to, $fs);
+                });
+                return;
+            }
+            // level-1, remove in 2.0: the by-name hooks. A module without keep/purge logs once an
+            // hour and skips (these hooks are best-effort history, never a gate) instead of a PHP Error.
             if ($claims->allowVersioning) {
                 $fm->setVersionKeeper(static function (string $d, string $key, $fs) use ($versioning, $claims, $diskManager, $metaRepo) {
+                    if (!is_callable([$versioning, 'keep'])) {
+                        self::warnHourly('versioning-no-keep', "FluxFiles: the 'versioning' module has no keep(); no version was saved. Update the module");
+                        return;
+                    }
                     $versioning->keep($fs, $key, $claims, $diskManager, $d, $metaRepo);
                 });
             }
             // Erase version history on permanent delete, so `/delete` can't be undone via
             // a restore of a version saved before it — see VersioningModule::purge().
             $fm->setVersionPurger(static function (string $d, string $key, $fs) use ($versioning, $diskManager) {
+                if (!is_callable([$versioning, 'purge'])) {
+                    self::warnHourly('versioning-no-purge', "FluxFiles: the 'versioning' module has no purge(); version history was not erased. Update the module");
+                    return;
+                }
                 $versioning->purge($fs, $key, $diskManager, $d);
             });
             // Re-key version history on rename/move so it follows the file instead of
-            // being orphaned under the old path's hash. method_exists: an older installed
+            // being orphaned under the old path's hash. is_callable: an older installed
             // module predates move() — keep/purge still work without it.
-            if (method_exists($versioning, 'move')) {
+            if (is_callable([$versioning, 'move'])) {
                 $fm->setVersionMover(static function (string $d, string $from, string $to, $fs) use ($versioning, $diskManager, $metaRepo) {
                     $versioning->move($fs, $from, $to, $diskManager, $d, $metaRepo);
                 });
             }
+        }
+    }
+
+    /** A level-2 module: it implements $interface AND declares API level 2 (never by the interface alone). */
+    private static function level2(object $module, string $interface): bool
+    {
+        return $module instanceof $interface && ModuleHost::levelOf($module::class) >= 2;
+    }
+
+    /**
+     * 501 module_update_required when a level-1 module lacks the method core is about to call,
+     * or (with $args) requires more arguments than core passes. A wrong parameter TYPE is still a
+     * refusal (a TypeError, 400), never a skipped scan.
+     */
+    private static function assertCallable(object $module, string $method, string $id, ?int $args = null): void
+    {
+        $ok = is_callable([$module, $method]);
+        if ($ok && $args !== null) {
+            $r = new \ReflectionMethod($module, $method);
+            $ok = $r->getNumberOfRequiredParameters() <= $args; // PHP ignores extra arguments
+        }
+        if (!$ok) {
+            throw new ApiException("The '{$id}' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => $id]);
+        }
+    }
+
+    /** Log $msg at most once an hour per $key (a per-request hook must not flood the log). */
+    private static function warnHourly(string $key, string $msg): void
+    {
+        if (WarnThrottle::due($key, 3600)) {
+            Log::warn($msg);
         }
     }
 
@@ -201,8 +297,12 @@ final class FileManagerFactory
         // it here instead would break plain reads for the same tenant.
         if ($claims->allowVirusScan) {
             $fm->setVirusScanner(static function (string $localPath) use ($claims, $license): array {
-                /** @var \FluxFiles\Virus\VirusScanModule $virus */
                 $virus = ModuleRegistry::require('virus', $license->get(), $claims);
+                // Fail closed: an installed, licensed, claim-on module that cannot scan REFUSES
+                // the write (501), it never lets the file through unscanned.
+                if (!$virus instanceof Module\VirusScanner) { // level-1, remove in 2.0
+                    self::assertCallable($virus, 'scanPath', 'virus', 1);
+                }
                 return $virus->scanPath($localPath);
             });
         }
@@ -214,8 +314,11 @@ final class FileManagerFactory
         // gate cost. See fluxfiles-private-docs: design/DLP-PII-REDACTION-DESIGN.md.
         if ($claims->allowDlpScan) {
             $fm->setDlpScanner(static function (string $localPath, string $name) use ($claims, $license): array {
-                /** @var \FluxFiles\Dlp\DlpModule $dlp */
                 $dlp = ModuleRegistry::require('dlp', $license->get(), $claims);
+                // Fail closed, as for virus above.
+                if (!$dlp instanceof Module\DlpScanner) { // level-1, remove in 2.0
+                    self::assertCallable($dlp, 'scanPath', 'dlp', 3);
+                }
                 return $dlp->scanPath($localPath, $claims->dlpEntityTypes, $claims->dlpMinScore);
             });
         }

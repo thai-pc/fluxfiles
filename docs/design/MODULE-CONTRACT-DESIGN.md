@@ -1,6 +1,6 @@
 # Versioned module contract: `ModuleHost`, a core module API level, one capability interface per module
 
-> Status: **in progress**. Plan steps 1-3 done; step 4 in slices: 4a (this slice) = interfaces + dual-path dispatch for the nine route groups in `ModuleHandlers`/`SharingHandlers` (share, intake, versioning routes, webhooks test, ai, ocr, virus, backup, c2pa); 4b = audit-export, legal-hold, sso, dlp, the versioning keep/purge/move and webhook dispatch hooks in `FileManagerFactory` (as new small interfaces, not additions to `VersioningProvider` / `WebhookDispatcher`), and the four existing interfaces' signature fixes. `FileManagerFactory` still calls `$virus->scanPath` / `$dlp->scanPath` by name, unguarded; 4b gives them a capability check. Proposed 2026-12-11. Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
+> Status: **step 4 done in core (4a, 4b-1, 4b-2); what remains = Transition step 5 (the Laravel and WordPress adapters' dual path), the 13 module releases, and removal of level 1 in core 2.0.** 4a = interfaces + dual-path dispatch for the nine route groups in `ModuleHandlers`/`SharingHandlers`; 4b-1 = audit-export, legal-hold and sso routes, plus the retention and fixity routes through `RetentionProvider` / `FixityProvider`; 4b-2 = `DlpScanner`, the versioning keep/purge/move and webhook dispatch hooks in `FileManagerFactory` as NEW small interfaces (`VersionHooks`, `WebhookEvents`), and a fail-closed capability check on the `$virus->scanPath` / `$dlp->scanPath` calls there. Proposed 2026-12-11. Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
 > Free/core record: this covers the core side of the boundary, meaning what core offers modules and how it calls them. It names each paid module's interface but not its design. Those designs live in `fluxfiles-private-docs`.
 
 ## Problem
@@ -87,12 +87,12 @@ Each module implements one interface that names every method core calls on it. C
 |---|---|---|
 | share | `ShareProvider` | `createShare`, `listShares`, `revokeShare`, `analytics`; public side `PublicModuleInterface`, notices `NotifyProviderInterface` |
 | intake | `IntakeProvider` | `createPortal`, `listPortals`, `revokePortal`, `analytics`; public and notices as share |
-| versioning | `VersioningProvider` | `listVersions`, `restore`, plus the hooks `keep`, `purge`, `move` (`move` becomes required: no more `method_exists`) |
-| webhooks | `WebhookDispatcher` | `dispatch`, `test` |
+| versioning | `VersioningProvider` (routes) + `VersionHooks` (decided in 4b-2) | `listVersions`, `restore`; hooks `keep`, `purge`, `move` in the new interface, `move` required (no more `method_exists`) |
+| webhooks | `WebhookDispatcher` (test route) + `WebhookEvents` (decided in 4b-2) | `test`; `dispatch` in the new interface |
 | ai | `AiVisionProvider` | `configured`, `run` |
 | ocr | `OcrProvider` | `available`, `run` |
-| virus | `VirusScanner` | `available`, `scanPath` |
-| dlp | `DlpScanner` | `available`, `scanPath` |
+| virus | `VirusScanner` | `scanPath` |
+| dlp | `DlpScanner` | `scanPath` |
 | backup | `BackupProvider` | `run` |
 | c2pa | `C2paProvider` | `available`, `verify`, `sign` |
 | audit-export | `AuditExportProvider` | `export`, `purge`; plus `FixityProviderInterface` (gains `$rebaseline`) and `AuditVerifierInterface` |
@@ -103,13 +103,17 @@ Each module implements one interface that names every method core calls on it. C
 
 **Interfaces are frozen once released.** A class implementing an interface that later gains a method is a compile-time fatal at class load (uncatchable, and it would fire at `class_exists()` in `ModuleRegistry`). So adding a method to a released interface is forbidden: new core calls go in a NEW small interface that core detects with its own `instanceof`. The nine interfaces shipped in 4a are frozen as they are. They carry no static probes (`available()`, `configured()`): core has no caller for them, so a module may keep such a method as a documented convention but core never relies on it.
 
+**The `FileManagerFactory` hooks (decided in 4b-2).** They run on every write request, so the level-2 test is one `instanceof` against the hook interface, then `ModuleHost::levelOf()` only when that matched (a level-1 module costs one failed `instanceof`, no extra class load). The level-2 hook gets a `ModuleHost` built on its first call (`ModuleHost::for()` with the request's `FileManager`, `DiskManager`, `Claims`, metadata repository) and the disk's `FilesystemOperator` as `FileManager` resolved it; the hooks run at the same points as level 1 (snapshot before the overwrite or delete lands, history re-keyed after the rename, webhook after the response is flushed, at-most-once, no retry). The scanners need no host: `VirusScanner::scanPath` and `DlpScanner::scanPath` are the same call at both levels, and the callback is **fail closed**: a module that is installed, licensed and claim-on but cannot scan (neither the interface nor a callable `scanPath`) refuses the write with `501 module_update_required`; it never skips the scan. `FileManagerFactory::webhookDispatcher()` needs the request's `FileManager`/`DiskManager`/metadata to build a host, so it takes them as optional trailing arguments; a caller that passes none (the adapters, until step 5) dispatches by name, and a module with no by-name `dispatch` is a no-op (webhooks are best-effort).
+
 **Adapters stay level 1 for now.** The Laravel `FluxFilesController` and WordPress `FluxFilesApi` keep calling modules by name until Transition step 5 ships, so a module author must keep the level-1 wrapper methods until then.
 
-The existing four interfaces stay. Their two drifted signatures are corrected at level 2, which is allowed because it is a major level.
+The existing four interfaces stay, byte for byte. Their two drifted signatures (`$rebaseline` on the fixity check, the `$dryRun` default on the retention sweep) are corrected at level 2 in new interfaces, not in place (decided in 4b-1): a released interface that changes a method signature is a compile-time fatal for every installed module that implements the old one, which the dual path exists to avoid. So `FixityProvider::runFixityCheckWithHost` and `RetentionProvider::runRetentionWithHost` carry the right signatures, level-1 modules keep implementing `FixityProviderInterface` / `RetentionProviderInterface`, and the old two go in 2.0 with the level-1 branches. The chain check (`AuditVerifierInterface::verifyChain`) and the three SSO methods take no core service, so both levels share their signatures and no `WithHost` twin exists; `SsoProvider` is therefore plain-named. `ModuleHost::auditEntries()` is the host's view of the audit rows for the export.
+
+**Floors for modules built against 4b-1.** `ModuleHost::API` stays 2 although 4b-1 added `ModuleHost::auditEntries()` and five interfaces: additions do not change the level. A module release that uses them must set its `requires_core` floor to the first core tag that contains 4b-1 (the module-floor rule: the floor is the first core that calls the module through the new interface). A module that wants to keep running on an older level-2 core can probe `method_exists($host, 'auditEntries')` (or `is_callable([$host, 'auditEntries'])`) and fall back; core itself never needs the probe. `auditEntries()` also enforces the `audit` permission, so a host built for a read-only token cannot hand out audit rows.
 
 ### 4. `FileManagerFactory` resolves modules through `ModuleRegistry`
 
-- `wire()` gets the versioning hooks and the webhook dispatcher from `ModuleRegistry::classFor()` and the `VersioningProvider` / `WebhookDispatcher` interfaces. It stops naming module classes. The gating rules do not change: passive hooks are wired whenever the module is installed and licensed, and the fail-closed scanners resolve their gate lazily inside the callback (see the class docblock; this is load-bearing).
+- `wire()` gets the versioning hooks and the webhook dispatcher from `ModuleRegistry::classFor()` and the `VersionHooks` / `WebhookEvents` interfaces (new small ones: `VersioningProvider` / `WebhookDispatcher` are frozen). It stops naming module classes. The gating rules do not change: passive hooks are wired whenever the module is installed and licensed, and the fail-closed scanners resolve their gate lazily inside the callback (see the class docblock; this is load-bearing).
 - New `wireForPublic(Claims $owner, DiskManager, MetadataRepositoryInterface, string $streamSecret)` builds the file manager behind `ModuleHost::forPublic()`.
 
 ### 5. Adapters

@@ -30,6 +30,9 @@ final class ModuleDispatch
      * @param callable(object,?MailTransportInterface):mixed $byName level 1
      * @param (callable():?MailTransportInterface)|null $mailer built only after the gate passed
      *        (building it can log), then handed to the host (level 2) or the closure (level 1)
+     * @param class-string|null $legacyInterface when the level-1 route was always gated by a
+     *        released interface (retention, fixity), the level-1 branch needs the module to
+     *        implement it, not just to have the method
      */
     public static function call(
         RouteContext $c,
@@ -38,7 +41,8 @@ final class ModuleDispatch
         string $legacyMethod,
         callable $viaHost,
         callable $byName,
-        ?callable $mailer = null
+        ?callable $mailer = null,
+        ?string $legacyInterface = null
     ): mixed {
         $module = ModuleRegistry::require($id, $c->license->get(), $c->claims);
         $transport = $mailer === null ? null : $mailer();
@@ -48,8 +52,29 @@ final class ModuleDispatch
             return $viaHost($module, self::host($c, $transport));
         }
         // level-1, remove in 2.0
-        if (is_callable([$module, $legacyMethod])) {
+        if ($legacyInterface !== null ? $module instanceof $legacyInterface : is_callable([$module, $legacyMethod])) {
             return $byName($module, $transport);
+        }
+        throw new ApiException("The '{$id}' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => $id]);
+    }
+
+    /**
+     * The gate for a PRE-AUTH route (SSO): layers 1+2 only, no Claims. The three SSO methods
+     * take no core service, so both levels share their signatures; the module only has to
+     * offer them, as the interface or (level 1) as callable methods. Anything else is 501
+     * module_update_required instead of a PHP fatal.
+     *
+     * @param class-string $interface
+     */
+    public static function server(string $id, string $interface, string $method, \FluxFiles\LicenseCheckInterface $license): object
+    {
+        $module = ModuleRegistry::requireServer($id, $license);
+        // A level-2 module is trusted for the interface's methods (it cannot implement it without
+        // them); anything else must have the method callable. A class that implements the interface
+        // but declares no level is level 1, so it is held to the callable check like any other.
+        $isLevel2 = $module instanceof $interface && ModuleHost::levelOf($module::class) >= 2;
+        if ($isLevel2 || is_callable([$module, $method])) { // level-1, remove in 2.0 (the callable half)
+            return $module;
         }
         throw new ApiException("The '{$id}' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => $id]);
     }
