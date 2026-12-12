@@ -17,6 +17,7 @@ import { urls } from './core/urls.js';
 import { picker } from './core/picker.js';
 import { selection } from './core/selection.js';
 import { menu } from './core/menu.js';
+import { actions } from './actions/registry.js';
 import { upload } from './core/upload.js';
 import { fileops } from './core/fileops.js';
 import { imageedit } from './core/imageedit.js';
@@ -73,7 +74,7 @@ function fluxFilesApp() {
 
     // Parts keep the order the members had in the old single object literal. compose()
     // copies descriptors, so getters stay getters (see lib/compose.js).
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(FM_ASSETS_BASE), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(_cmStore, FM_ASSETS_BASE, FM_VENDOR_VER), quota());
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(FM_ASSETS_BASE), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(_cmStore, FM_ASSETS_BASE, FM_VENDOR_VER), quota());
 }
 
 // The bundle is an IIFE, so expose the component factory that index.html

@@ -2828,55 +2828,19 @@
          @click.stop @keydown.escape.window="closeDesktopContextMenu()" x-cloak>
         <template x-if="desktopContextMenu">
             <div>
-                <button @click="selected = [desktopContextMenu.item]; detailFile = desktopContextMenu.item; activeTab = 'info'; closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                    <span x-text="t('metadata.tab_info')"></span>
-                </button>
-                <button x-show="_hasPerm('write')" @click="openRename(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M8.5 1.5l2 2-7 7H1.5V8.5z" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('common.rename')"></span>
-                </button>
-                <button x-show="versionGate === 'on' && desktopContextMenu.item?.type !== 'dir'" @click="openVersionHistory(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.1"/><path d="M6 3.5V6l1.8 1.1" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('versions.title')"></span>
-                </button>
-                <button x-show="canAiVisionFile(desktopContextMenu.item)" @click="openAiVision(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><rect x="1.5" y="2" width="9" height="8" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M2.5 8.5L4.5 5.5l1.7 2 1.6-2.3L9.5 8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="4.1" r="0.6" fill="currentColor"/></svg>
-                    <span x-text="t('aivision.title')"></span>
-                </button>
-                <button x-show="canOcrFile(desktopContextMenu.item)" @click="openOcr(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M1.5 3.5V2a.5.5 0 01.5-.5h1.5M8.5 1.5H10a.5.5 0 01.5.5v1.5M10.5 8.5V10a.5.5 0 01-.5.5H8.5M3.5 10.5H2a.5.5 0 01-.5-.5V8.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><path d="M3.5 4.5h5M3.5 6h5M3.5 7.5h3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('ocr.title')"></span>
-                </button>
-                <button x-show="canVirusScanFile(desktopContextMenu.item)" @click="openVirusScan(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M6 1.2l4 1.5v3c0 2.4-1.7 4.3-4 5.1-2.3-.8-4-2.7-4-5.1v-3l4-1.5z" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M4.3 6l1.2 1.2L7.8 4.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('virus.scan_now')"></span>
-                </button>
-                <button x-show="canBackupFolder(desktopContextMenu.item)" @click="openBackup(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><ellipse cx="6" cy="2.8" rx="4" ry="1.4" stroke="currentColor" stroke-width="1.1"/><path d="M2 2.8v6.4c0 .8 1.8 1.4 4 1.4s4-.6 4-1.4V2.8M2 6c0 .8 1.8 1.4 4 1.4s4-.6 4-1.4" stroke="currentColor" stroke-width="1.1"/></svg>
-                    <span x-text="t('backup.title')"></span>
-                </button>
-                <button x-show="canLegalHoldFile(desktopContextMenu.item)" @click="openLegalHold(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><rect x="2.5" y="5" width="7" height="5.5" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M4 5V3.5a2 2 0 014 0V5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('legal_hold.context_menu')"></span>
-                </button>
-                <button x-show="desktopContextMenu.item?.type !== 'dir' && desktopContextMenu.item?.url" @click="copyUrl(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M7.5 4.5a2.1 2.1 0 010 3l-1.5 1.5a2.1 2.1 0 01-3-3l.75-.75M4.5 7.5a2.1 2.1 0 010-3L6 3a2.1 2.1 0 013 3l-.75.75" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('toolbar.copy_url')"></span>
-                </button>
-                <button x-show="desktopContextMenu.item?.type !== 'dir' && desktopContextMenu.item?.url" @click="downloadFile(desktopContextMenu.item); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M6 2v6M3.5 6l2.5 2.5L8.5 6" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 10h8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('common.download')"></span>
-                </button>
-                <button @click="selected = [desktopContextMenu.item]; openBulkMove(); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M1 3.5A1.5 1.5 0 012.5 2h2l1 1.5h4A1.5 1.5 0 0111 5v4A1.5 1.5 0 019.5 10.5h-7A1.5 1.5 0 011 9V3.5z" stroke="currentColor" stroke-width="1.1"/></svg>
-                    <span x-text="t('common.move')"></span>
-                </button>
+                <template x-for="a in actionsFor('menu', desktopContextMenu.item, 'main')" :key="a.id">
+                    <button @click="a.run(); closeDesktopContextMenu()">
+                        <svg width="14" height="14" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                        <span x-text="a.label"></span>
+                    </button>
+                </template>
                 <div class="ff-more-divider"></div>
-                <button class="ff-more-danger" x-show="_hasPerm('delete')" :disabled="desktopContextMenu.item?.on_hold" :title="desktopContextMenu.item?.on_hold ? holdTooltip(desktopContextMenu.item) : ''" @click="selected = [desktopContextMenu.item]; confirmDelete(); closeDesktopContextMenu()">
-                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M2 3h8M5 3V2h2v1M4.5 3v6.5h3V3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('common.delete')"></span>
-                </button>
+                <template x-for="a in actionsFor('menu', desktopContextMenu.item, 'danger')" :key="a.id">
+                    <button class="ff-more-danger" :disabled="a.disabled" :title="a.title" @click="a.run(); closeDesktopContextMenu()">
+                        <svg width="14" height="14" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                        <span x-text="a.label"></span>
+                    </button>
+                </template>
             </div>
         </template>
     </div>

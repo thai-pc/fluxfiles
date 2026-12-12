@@ -1,0 +1,1435 @@
+{
+ "full": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "read-only": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "write-no-delete": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "delete-no-write": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "write-only": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "owner-only": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "audit-admin": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "paid-on": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(a.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(a.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(a.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(b.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(b.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(b.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(n.txt) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(v.svg) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Back up folder => openBackup(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(h.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(h.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(h.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Back up folder => openBackup(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(z.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(z.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(z.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Back up folder => openBackup(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(__proto__) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "paid-on-audit": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(a.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(a.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(a.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(a.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(b.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(b.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(b.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(b.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(n.txt) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(n.txt) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(v.svg) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(v.svg) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Back up folder => openBackup(docs) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(h.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(h.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(h.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(h.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Back up folder => openBackup(hd) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(z.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(z.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(z.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(z.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Back up folder => openBackup(constructor) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(__proto__) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(__proto__) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "paid-on-read-only": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Version history => openVersionHistory(a.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Version history => openVersionHistory(b.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Version history => openVersionHistory(n.txt) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Version history => openVersionHistory(v.svg) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Version history => openVersionHistory(h.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Version history => openVersionHistory(z.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Version history => openVersionHistory(__proto__) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "paid-on-write-only": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(a.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(a.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(b.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(b.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(h.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(h.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(z.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(z.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "paid-on-single-disk": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(a.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(a.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(a.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(b.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(b.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(b.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(n.txt) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(v.svg) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(h.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(h.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(h.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(z.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(z.png) sel= detail=null tab=none closed=true",
+   "Extract text (OCR) => openOcr(z.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(__proto__) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "paid-unavailable": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "paid-partly-unavailable": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(a.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(a.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(a.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(b.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(b.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(b.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(n.txt) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(n.txt) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(v.svg) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(v.svg) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(h.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(h.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(h.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(z.png) sel= detail=null tab=none closed=true",
+   "AI Vision => openAiVision(z.png) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(z.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Version history => openVersionHistory(__proto__) sel= detail=null tab=none closed=true",
+   "Scan for viruses => openVirusScan(__proto__) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "pro-hints-locked": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Legal hold… => openLegalHold(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ },
+ "dlp-and-misc-flags": {
+  "png": [
+   "Info => - sel=a.png detail=a.png tab=info closed=true",
+   "Rename => openRename(a.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(a.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(a.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=a.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=a.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "png-no-url": [
+   "Info => - sel=b.png detail=b.png tab=info closed=true",
+   "Rename => openRename(b.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=b.png detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=b.png detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "txt": [
+   "Info => - sel=n.txt detail=n.txt tab=info closed=true",
+   "Rename => openRename(n.txt) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(n.txt) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(n.txt) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=n.txt detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=n.txt detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "svg": [
+   "Info => - sel=v.svg detail=v.svg tab=info closed=true",
+   "Rename => openRename(v.svg) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(v.svg) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(v.svg) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=v.svg detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=v.svg detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "dir": [
+   "Info => - sel=docs detail=docs tab=info closed=true",
+   "Rename => openRename(docs) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=docs detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=docs detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "held-png": [
+   "Info => - sel=h.png detail=h.png tab=info closed=true",
+   "Rename => openRename(h.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "held-dir": [
+   "Info => - sel=hd detail=hd tab=info closed=true",
+   "Rename => openRename(hd) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=hd detail=null tab=none closed=true",
+   "Delete [disabled] title=This item is protected and cannot be deleted or moved. [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "no-hold-field": [
+   "Info => - sel=z.png detail=z.png tab=info closed=true",
+   "Rename => openRename(z.png) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(z.png) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(z.png) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=z.png detail=null tab=none closed=true",
+   "Delete [disabled] [danger] => - sel= detail=null tab=none closed=false",
+   "divider=1"
+  ],
+  "odd-constructor": [
+   "Info => - sel=constructor detail=constructor tab=info closed=true",
+   "Rename => openRename(constructor) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=constructor detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=constructor detail=null tab=none closed=true",
+   "divider=1"
+  ],
+  "odd-proto": [
+   "Info => - sel=__proto__ detail=__proto__ tab=info closed=true",
+   "Rename => openRename(__proto__) sel= detail=null tab=none closed=true",
+   "Copy URL => copyUrl(__proto__) sel= detail=null tab=none closed=true",
+   "Download => downloadFile(__proto__) sel= detail=null tab=none closed=true",
+   "Move => openBulkMove(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "Delete [danger] => confirmDelete(undefined) sel=__proto__ detail=null tab=none closed=true",
+   "divider=1"
+  ]
+ }
+}
