@@ -148,7 +148,7 @@ final class NotifySupport
         // recipient is the client has an empty `to`.
         $requestee = is_string($cfg['requestee'] ?? null) ? MailMessage::validAddress($cfg['requestee']) : null;
         $cfg['requestee'] = $requestee;
-        if ($requestee === null || !is_string($cfg['url'] ?? null) || !preg_match('#^https?://#i', $cfg['url'])) {
+        if ($requestee === null || !is_string($cfg['url'] ?? null) || ClaimSanitizer::httpUrl($cfg['url']) !== $cfg['url']) {
             unset($cfg['requestee'], $cfg['url']);
             $requestee = null;
         }
