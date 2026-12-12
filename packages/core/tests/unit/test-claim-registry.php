@@ -2,9 +2,9 @@
 
 /**
  * ClaimRegistry (CLAIM-REGISTRY-DESIGN.md, PR 3): the table must agree with `Claims` (every
- * property has a row, declared types and absent-claim defaults match), with the module
- * lists that still live elsewhere (ModuleRegistry::UI_CLAIMS, LicenseStatus::MODULE_CLAIMS)
- * and with Claims::isAllowed(). Nothing in production reads the registry yet.
+ * property has a row, declared types and absent-claim defaults match), with the deprecated
+ * LicenseStatus::MODULE_CLAIMS, the frozen module -> UI-claim list and Claims::isAllowed().
+ * The decoder, isAllowed(), ModuleRegistry::unavailableFor() and LicenseStatus now read it.
  *
  * Usage: php tests/unit/test-claim-registry.php
  */
@@ -132,8 +132,12 @@ foreach (ModuleRegistry::ids() as $id) {
     $gates[$id] = ClaimRegistry::moduleGate($id);
 }
 check('moduleGate() equals LicenseStatus::MODULE_CLAIMS (sso is null)', $gates === LicenseStatus::MODULE_CLAIMS && $gates['sso'] === null);
-$ui = (new ReflectionClassConstant(ModuleRegistry::class, 'UI_CLAIMS'))->getValue();
-check('uiModuleGates() equals ModuleRegistry::UI_CLAIMS', ClaimRegistry::uiModuleGates() === $ui);
+// The module -> UI-claim list ModuleRegistry::UI_CLAIMS held before the registry replaced it (order matters: it is the order unavailableFor() reports).
+$ui = [
+    'share' => 'allow_share', 'intake' => 'allow_intake', 'versioning' => 'allow_versioning', 'ai' => 'allow_ai_vision', 'ocr' => 'allow_ocr',
+    'virus' => 'allow_virus_scan', 'backup' => 'allow_backup', 'audit-export' => 'allow_audit_export', 'legal-hold' => 'allow_legal_hold',
+];
+check('uiModuleGates() equals the frozen former UI_CLAIMS', ClaimRegistry::uiModuleGates() === $ui);
 $notGate = array_filter($names, static fn ($n) => str_starts_with($n, 'allow_') && ($rows[$n]['type'] !== 'bool'));
 check('every allow_* claim is a bool', $notGate === []);
 check('isGate() is true for allow_* rows, false for the rest',
@@ -153,6 +157,45 @@ check('forModule(): share/intake read notify_*, legal-hold reads retention_rules
     && !in_array('about', ClaimRegistry::forModule('share'), true));
 $empties = array_filter(array_diff(ModuleRegistry::ids(), ['sso']), static fn ($id) => ClaimRegistry::forModule($id) === []);
 check('every module but sso owns at least one claim', $empties === []);
+
+// Decoder wiring.
+$ctorParams = array_map(static fn (ReflectionParameter $p) => $p->getName(), (new ReflectionMethod(Claims::class, '__construct'))->getParameters());
+$ctorClaims = ClaimRegistry::CTOR_CLAIMS;
+check('CTOR_CLAIMS are the first table rows, in constructor-argument order',
+    array_keys($ctorClaims) === array_slice($names, 0, count($ctorClaims))
+    && array_values($ctorClaims) === range(0, count($ctorClaims) - 1)
+    && array_map(static fn ($n) => $rows[$n]['property'], array_keys($ctorClaims)) === $ctorParams);
+check('position() is the row index; raw() and property() agree with get()',
+    ClaimRegistry::position('sub') === 0 && ClaimRegistry::position($names[120]) === 120 && ClaimRegistry::position('nope') === null
+    && ClaimRegistry::raw('allow_share')[0] === 'allowShare' && ClaimRegistry::raw('nope') === null
+    && ClaimRegistry::property('share_url_ttl') === 'shareUrlTtl' && ClaimRegistry::property('shareUrlTtl') === null);
+// An absent claim keeps the property's declared default, except where the row says otherwise: ABSENT_ASSIGNED must be exactly those rows
+// (the constructor rows and srcset_widths, which has its own rule, are decoded separately).
+$declared = $ref->getDefaultProperties();
+$differs = [];
+foreach ($rows as $n => $r) {
+    if (isset($ctorClaims[$n]) || $n === 'srcset_widths' || $r['type'] === 'group') {
+        continue;
+    }
+    if (array_key_exists($r['property'], $declared) && $declared[$r['property']] !== $r['default']) {
+        $differs[] = $n;
+    }
+}
+check('ABSENT_ASSIGNED lists exactly the rows whose default differs from the declared one (' . implode(',', $differs) . ')', $differs === ClaimRegistry::ABSENT_ASSIGNED);
+$groupDeclared = [];
+foreach ($rows as $n => $r) {
+    if ($r['type'] === 'group' && !isset($ctorClaims[$n]) && (!array_key_exists($r['property'], $declared) || $declared[$r['property']] !== $r['default'])) {
+        $groupDeclared[] = $n;
+    }
+}
+check('group rows keep their declared default when absent (' . implode(',', $groupDeclared) . ')', $groupDeclared === []);
+$mr = new ReflectionClass(ModuleRegistry::class);
+check('ModuleRegistry has no private UI_CLAIMS copy any more', !$mr->hasConstant('UI_CLAIMS'));
+$derived = [];
+foreach (ModuleRegistry::ids() as $id) {
+    $derived[$id] = ClaimRegistry::moduleGate($id);
+}
+check('every module has an entry in the derived map and in the deprecated MODULE_CLAIMS', $derived === LicenseStatus::MODULE_CLAIMS);
 
 echo "\n";
 if ($failed > 0) {

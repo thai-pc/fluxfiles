@@ -7,7 +7,10 @@
  * rules that cross claims (R1-R3), and for a seeded fuzz of random multi-claim payloads. A
  * payload both decoders reject must be rejected by both, with the same exception class.
  *
- * It freezes today's behaviour, so the registry-driven decoder (PR 4) cannot change it.
+ * It freezes today's behaviour, so the registry-driven decoder (PR 4) cannot change it. The
+ * decoder walks the payload, so every payload is also decoded with its keys reversed and
+ * shuffled (the result must not depend on key order), and the registry-driven isAllowed() and
+ * value() are compared with the frozen pre-registry switch / the property itself.
  *
  * Usage: php tests/unit/test-claims-golden.php
  */
@@ -147,7 +150,56 @@ for ($n = 0; $n < 2000; $n++) {
         $payload[$pool[mt_rand(0, count($pool) - 1)]] = $vals[mt_rand(0, count($vals) - 1)];
     }
     same($payload, "fuzz #$n", $secret);
+    same(array_reverse($payload, true), "fuzz #$n reversed", $secret);
+    $keys = array_keys($payload);
+    shuffle($keys);
+    same(array_replace(array_flip($keys), $payload), "fuzz #$n shuffled", $secret);
 }
+
+// 5. isAllowed(): the 18 names the frozen switch answered (property per name), plus the three
+// boolean allow_* gates the registry adds (the one deliberate widening); everything else denied.
+$legacyGates = [
+    'allow_optimize' => 'allowOptimize', 'allow_code_edit' => 'allowCodeEdit', 'allow_zip' => 'allowZip', 'allow_extract' => 'allowExtract',
+    'allow_chmod' => 'allowChmod', 'allow_download' => 'allowDownload', 'allow_share' => 'allowShare', 'allow_intake' => 'allowIntake',
+    'allow_versioning' => 'allowVersioning', 'allow_webhooks' => 'allowWebhooks', 'allow_ai_vision' => 'allowAiVision', 'allow_ocr' => 'allowOcr',
+    'allow_virus_scan' => 'allowVirusScan', 'allow_backup' => 'allowBackup', 'allow_c2pa' => 'allowC2pa', 'allow_audit_export' => 'allowAuditExport',
+    'allow_dlp_scan' => 'allowDlpScan', 'allow_legal_hold' => 'allowLegalHold',
+];
+$widened = ['allow_url_import' => 'allowUrlImport', 'allow_presign_put' => 'allowPresignPut', 'allow_chunk_upload' => 'allowChunkUpload'];
+mt_srand(7);
+$gateNames = array_keys($legacyGates + $widened);
+for ($n = 0; $n < 300; $n++) {
+    $payload = [];
+    foreach ($gateNames as $g) {
+        if (mt_rand(0, 2) > 0) {
+            $payload[$g] = [true, false, 1, 0, 'x', '', null][mt_rand(0, 6)];
+        }
+    }
+    $c = Claims::fromJwtPayload((object) $payload, $secret);
+    $bad = [];
+    foreach ($legacyGates + $widened as $g => $prop) {
+        if ($c->isAllowed($g) !== $c->$prop) {
+            $bad[] = $g;
+        }
+    }
+    foreach (array_merge($names, $extra, ['', 'allow_', 'allow_nothing', 'ALLOW_SHARE']) as $other) {
+        if (!isset($legacyGates[$other]) && !isset($widened[$other]) && $c->isAllowed($other)) {
+            $bad[] = "$other must be denied";
+        }
+    }
+    check("isAllowed() #$n" . ($bad ? ' (' . implode(',', $bad) . ')' : ''), $bad === []);
+}
+// value(): the decoded property of every claim, null for an unknown name.
+$vc = Claims::fromJwtPayload((object) ['allow_share' => true, 'share_url_ttl' => 120, 'brand_name' => ' Acme ', 'watermark_enabled' => true, 'watermark_text' => 'W'], $secret);
+$badValue = [];
+foreach ($names as $name) {
+    if ($vc->value($name) !== $vc->{ClaimRegistry::get($name)['property']}) {
+        $badValue[] = $name;
+    }
+}
+check('value() reads every registry claim through its property' . ($badValue ? ' (' . implode(',', $badValue) . ')' : ''), $badValue === []);
+check('value() known values', $vc->value('share_url_ttl') === 120 && $vc->value('allow_share') === true && $vc->value('brand_name') === 'Acme' && is_array($vc->value('watermark_text')));
+check('value() of an unknown name is null', $vc->value('nope') === null && $vc->value('allowShare') === null && $vc->value('') === null);
 
 echo "\n";
 if ($failed > 0) {

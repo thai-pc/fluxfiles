@@ -9,9 +9,11 @@ namespace FluxFiles;
  * `Claims` property it lands in, type, default, sanitizer, owning paid module and
  * whether the UI (fm.js) reads it. See docs/design/CLAIM-REGISTRY-DESIGN.md.
  *
- * Nothing in production reads this table yet: `Claims::fromJwtPayload()` still
- * decodes by hand, and tests/unit/test-claim-registry.php pins the two together
- * (property, declared type, absent-claim default). Pure and static, no I/O.
+ * `Claims::fromJwtPayload()` decodes each claim of a token through its row (raw()), `Claims::isAllowed()` / `value()` resolve a claim name
+ * through it, and `ModuleRegistry::unavailableFor()` / `LicenseStatus` read the module
+ * gates from it. tests/unit/test-claim-registry.php pins the table to the `Claims`
+ * properties (name, declared type, absent-claim default) and test-claims-golden.php pins
+ * the decoder to the frozen pre-registry one. Pure and static, no I/O.
  *
  * Row: [property, type, default, sanitizer, module, ui]
  *  - type: bool|int|float|string|list|map|group. A nullable property has a `null` default.
@@ -26,7 +28,7 @@ namespace FluxFiles;
  */
 final class ClaimRegistry
 {
-    /** The closed sanitizer vocabulary the table may use (ids only; the work stays in Claims for now). */
+    /** The closed sanitizer vocabulary the table may use; Claims::fromJwtPayload() implements each id and throws on any other. */
     public const SANITIZERS = [
         'bool', 'bool_or_null', 'int', 'uint', 'string', 'string_or_null', 'string_trim', 'array_cast',
         'clamp', 'clamp_or', 'enum', 'enum_list', 'http_url', 'hex_color', 'locale', 'zone',
@@ -42,6 +44,33 @@ final class ClaimRegistry
      * WordPress only, or mint-time presets.
      */
     public const NOT_DECODED = ['iat', 'exp', 'jti', 't', 'wp_cap', 'role', 'edition'];
+
+
+    /**
+     * The Claims constructor's arguments, in order (claim name => argument position).
+     * They are the first rows of TABLE, and Claims::fromJwtPayload() decodes them first.
+     */
+    public const CTOR_CLAIMS = [
+        'sub' => 0, 'perms' => 1, 'disks' => 2, 'prefix' => 3, 'max_upload' => 4, 'allowed_ext' => 5, 'max_storage' => 6,
+        'owner_only' => 7, 'byob_disks' => 8, 'max_files' => 9, 'ai_auto_tag' => 10, 'rate_read' => 11, 'rate_write' => 12, 'variants' => 13,
+    ];
+
+    /**
+     * Claims (outside the constructor and the cross-claim rules) whose row default is NOT the
+     * property's declared default: fromJwtPayload() assigns the row default when the claim is
+     * absent. Every other absent claim simply keeps its declared default. test-claim-registry.php
+     * keeps this list exactly equal to the rows where the two differ.
+     */
+    public const ABSENT_ASSIGNED = ['dlp_scan_extensions'];
+
+    /** @var array<string,int>|null claim name => its row's position in TABLE */
+    private static ?array $positions = null;
+    /** @var array<string,string>|null gate claim => Claims property */
+    private static ?array $gateProps = null;
+    /** @var array<string,string|null>|null module id => gate claim */
+    private static ?array $moduleGates = null;
+    /** @var array<string,string>|null */
+    private static ?array $uiGates = null;
 
     private const PRESETS = ['screen', 'ebook', 'printer', 'prepress', 'default'];
     private const COLLISIONS = ['rename', 'overwrite', 'reject'];
@@ -197,6 +226,12 @@ final class ClaimRegistry
         return $r === null ? null : self::row($r);
     }
 
+    /** The `Claims` property a raw claim name lands in, or null for an unknown name. */
+    public static function property(string $name): ?string
+    {
+        return (self::TABLE[$name] ?? null)[0] ?? null;
+    }
+
     /** @return list<string> every decoded raw claim name */
     public static function names(): array
     {
@@ -218,31 +253,72 @@ final class ClaimRegistry
     /** The one `allow_*` gate claim of a module, or null (SSO is switched on server-side). */
     public static function moduleGate(string $id): ?string
     {
-        foreach (self::TABLE as $name => $r) {
-            if ($r[4] === $id && self::isGateRow($name, $r)) {
-                return $name;
+        if (self::$moduleGates === null) {
+            $m = [];
+            foreach (self::TABLE as $name => $r) {
+                if (is_string($r[4]) && self::isGateRow($name, $r) && !isset($m[$r[4]])) {
+                    $m[$r[4]] = $name;
+                }
             }
+            self::$moduleGates = $m;
         }
-        return null;
+        return self::$moduleGates[$id] ?? null;
     }
 
     /** @return array<string,string> module id => gate claim, for the modules whose UI reads the gate */
     public static function uiModuleGates(): array
     {
-        $out = [];
-        foreach (self::TABLE as $name => $r) {
-            if (is_string($r[4]) && $r[5] && self::isGateRow($name, $r)) {
-                $out[$r[4]] = $name;
+        if (self::$uiGates === null) {
+            $out = [];
+            foreach (self::TABLE as $name => $r) {
+                if (is_string($r[4]) && $r[5] && self::isGateRow($name, $r)) {
+                    $out[$r[4]] = $name;
+                }
             }
+            self::$uiGates = $out;
         }
-        return $out;
+        return self::$uiGates;
     }
 
     /** Any boolean `allow_*` claim. */
     public static function isGate(string $name): bool
     {
-        $r = self::TABLE[$name] ?? null;
-        return $r !== null && self::isGateRow($name, $r);
+        return self::gateProperty($name) !== null;
+    }
+
+    /** The `Claims` property behind a boolean `allow_*` claim, or null when the name is not a gate. */
+    public static function gateProperty(string $name): ?string
+    {
+        if (self::$gateProps === null) {
+            $g = [];
+            foreach (self::TABLE as $n => $r) {
+                if (self::isGateRow($n, $r)) {
+                    $g[$n] = $r[0];
+                }
+            }
+            self::$gateProps = $g;
+        }
+        return self::$gateProps[$name] ?? null;
+    }
+
+    /**
+     * A claim's row position in TABLE (null for an unknown name). Table order is the order
+     * the decoder runs in, which fixes which of two failing claims throws first.
+     */
+    public static function position(string $name): ?int
+    {
+        return (self::$positions ??= array_flip(array_keys(self::TABLE)))[$name] ?? null;
+    }
+
+    /**
+     * The raw table row `[property, type, default, sanitizer, module, ui]` for
+     * Claims::fromJwtPayload(), which decodes on every request and wants no array rebuilt.
+     *
+     * @return array{0:string,1:string,2:mixed,3:string|array,4:string|array|null,5:bool}|null
+     */
+    public static function raw(string $name): ?array
+    {
+        return self::TABLE[$name] ?? null;
     }
 
     /** @param array<int,mixed> $r */
