@@ -219,13 +219,14 @@ test('wordpress proxy: /api/fm/zip streams a zip through the REST API', async ({
   expect(result.bytes).toBeGreaterThan(0);
 });
 
-// Free build: the trimmed zip carries no paid modules, so a paid route answers 501
-// (module not installed) instead of 404/fatal, and the stripped standalone files are gone.
-test('wordpress free build: a paid route answers 501 and standalone files are not served', async ({ page }) => {
+// Free build: the trimmed zip carries no paid modules, and the share routes are registered only when the
+// share module is installed, so the route does not exist: WordPress answers its own 404 rest_no_route
+// (not a fatal, not a 200), and the stripped standalone files are gone.
+test('wordpress free build: a paid route is not registered and standalone files are not served', async ({ page }) => {
   const res = await page.request.get(`${BASE}/?rest_route=/fluxfiles/v1/api/fm/share/page`);
-  expect(res.status()).toBe(501);
+  expect(res.status()).toBe(404);
   const body = await res.json();
-  expect(body.error_code).toBe('module_not_installed');
+  expect(body.code).toBe('rest_no_route');
 
   // embed.php / modules-autoload.php / api/index.php are not part of the plugin.
   for (const path of ['embed.php', 'modules-autoload.php', 'api/index.php']) {
@@ -287,6 +288,7 @@ test('wordpress settings: the secret is not echoed, private local storage is a s
 
 // The SDK drives one iframe per page: a second [fluxfiles] must say so, not replace the first.
 test('wordpress shortcode: a second [fluxfiles] on a page shows a notice, the first stays', async ({ page }) => {
+  test.setTimeout(90_000);   // wp-cli + two page loads on a busy Docker VM took 29 s of the default 30 s
   await loginAdmin(page);
   const out = execFileSync('npx', ['--yes', '@wordpress/env', 'run', 'cli', 'wp', 'post', 'create', '--post_type=page',
     '--post_status=publish', '--post_title=Two', '--post_name=two-managers', '--porcelain',
@@ -330,6 +332,9 @@ test('wordpress block: API v3, no key warning, token URLs refused by the helper'
 // come back as JavaScript with the immutable cache a stamped ?ver= earns; and the same chunk
 // must be reachable in the plain-permalink query form (?rest_route=…) the loader rewrites to.
 test('wordpress free build: the About chunk loads once through the asset route (pretty + rest_route forms)', async ({ page }) => {
+  // The shortcode iframe is 640 px wide (drawer layout: the footer link lives in the off-canvas sidebar) and
+  // its bottom edge is below 720 px, so use a tall viewport and open the drawer first.
+  await page.setViewportSize({ width: 1280, height: 1100 });
   await loginAdmin(page);
   const chunks: string[] = [];
   page.on('response', (r) => {
@@ -339,10 +344,12 @@ test('wordpress free build: the About chunk loads once through the asset route (
   const fm = page.frameLocator('iframe');
   await expect(fm.locator('.ff-app')).toBeVisible({ timeout: 25_000 });
   expect(chunks).toEqual([]);
+  if (await fm.locator('.ff-hamburger').isVisible()) await fm.locator('.ff-hamburger').click();   // off-canvas counts as "visible" to Playwright
   await fm.locator('.ff-about-link').click();
   await expect(fm.getByRole('dialog', { name: 'FluxFiles' })).toBeVisible({ timeout: 10_000 });
   expect(chunks).toHaveLength(1);
   expect(chunks[0]).toMatch(/^200 application\/javascript.*immutable/);
+  expect(chunks[0]).toMatch(/\/wp-json\/fluxfiles\/v1\/assets\/ui\/about\.min\.js\?v=[0-9a-f]{10}$/);
 
   // The query form (WordPress without pretty permalinks), exactly as the loader builds it.
   const url = new URL(chunks[0].split(' ').pop()!);

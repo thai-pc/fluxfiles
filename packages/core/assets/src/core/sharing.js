@@ -497,28 +497,5 @@ export function sharing() {
         isLinkExpired(row) {
             return !!(row && row.expires && (row.expires * 1000) < Date.now());
         },
-
-        async loadUsage(refresh) {
-            this.usageLoading = true;
-            this.usageError = '';
-            try {
-                let path = '/api/fm/usage?disk=' + encodeURIComponent(this.currentDisk);
-                if (refresh) { path += '&refresh=true'; }
-                this.usageInfo = await this.api('GET', path);
-            } catch (e) {
-                this.usageError = e.message || 'Failed to load usage';
-            } finally {
-                this.usageLoading = false;
-            }
-        },
-
-        // Refresh button: force a recompute, debounced to 60s (the server also
-        // rate-limits ?refresh=true to 2/min as a backstop).
-        async refreshUsage() {
-            const now = Date.now();
-            if (now - this._usageRefreshAt < 60000) { return; }
-            this._usageRefreshAt = now;
-            await this.loadUsage(true);
-        },
     };
 }

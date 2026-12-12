@@ -1,4 +1,5 @@
-// Activity log, compliance scorecard and the doctor (diagnostics) panel.
+// Activity log, compliance scorecard and the doctor panel's stub (the panel is the lazy chunk
+// features/doctor).
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 export function diagnostics() {
@@ -85,22 +86,17 @@ export function diagnostics() {
             return Array.isArray(perms) && perms.includes('write');
         },
 
+        // The panel itself (checks, snippets, AI test) is the lazy chunk assets/src/features/doctor;
+        // this stub loads it on first use. The disk is read at click time, not after the load.
         async openDoctor() {
-            this.showDoctor = true;
-            this.doctorReport = null;
-            this.doctorError = '';
-            this.aiTestResult = null; // never auto-runs: every AI test is a paid provider call
-            await this.loadDoctor();
+            if (this._doctorOpening) return;
+            const disk = this.currentDisk;
+            this._doctorOpening = true;
+            let ok;
+            try { ok = await this.ensureFeature('doctor', ['_openDoctor', 'runAiTest']); } finally { this._doctorOpening = false; }
+            if (ok) await this._openDoctor(disk);
         },
 
-        // Localised label for a doctor check id (reachability/write/…); the raw id
-        // is the fallback when a translation is missing. The check `message`/`fix`
-        // stay in English (they carry the provider's own technical/AWS detail).
-        doctorLabel(id) {
-            const k = 'doctor.check.' + id;
-            const v = this.t(k);
-            return v === k ? id : v;
-        },
         // Localised label for an audit action code (upload/rename/chmod/…). Falls
         // back to the raw code so a new server action never shows blank.
         auditActionLabel(action) {
@@ -108,59 +104,6 @@ export function diagnostics() {
             const k = 'audit.action.' + action;
             const v = this.t(k);
             return v === k ? action : v;
-        },
-
-        async loadDoctor() {
-            this.doctorLoading = true;
-            this.doctorError = '';
-            try {
-                const data = await this.api('GET', '/api/fm/disk/doctor?disk=' + encodeURIComponent(this.currentDisk));
-                this.doctorReport = data || null;
-            } catch (e) {
-                this.doctorError = e.message || this.t('error.generic');
-                this.doctorReport = null;
-            } finally {
-                this.doctorLoading = false;
-            }
-        },
-
-        // Manual AI connection test (one tiny real vision call, 2/min server-side).
-        // A failed test is HTTP 200 with ok:false; only the gate itself throws.
-        async runAiTest() {
-            if (this.aiTesting) return;
-            this.aiTesting = true;
-            this.aiTestResult = null;
-            try {
-                this.aiTestResult = await this.api('POST', '/api/fm/ai/test', { disk: this.currentDisk });
-            } catch (e) {
-                this.aiTestResult = { ok: false, code: null, message: e.message || this.t('error.generic') };
-            } finally {
-                this.aiTesting = false;
-            }
-        },
-
-        // Localised line for an AI test failure: the error.<code> headline.
-        aiTestMessage(r) {
-            if (!r || r.ok) return '';
-            const k = 'error.' + r.code;
-            const v = r.code ? this.t(k, r.params || {}) : '';
-            return v && v !== k ? v : (r.message || this.t('error.generic'));
-        },
-
-        // Localised fix hint by code. The "model not found" hint that depends on the
-        // default model (none, or the failing one) is server-written English: keep it.
-        aiTestHint(r) {
-            if (!r || r.ok || !r.code) return '';
-            const p = r.params || {};
-            const generic = r.code === 'ai_model_not_found'
-                && (p.reason === 'api_version' || !p.default_model || p.model === p.default_model);
-            const k = 'ai_test.hint.' + r.code;
-            const v = generic ? k : this.t(k, p);
-            return v !== k ? v : (r.hint || '');
-        },
-
-        closeDoctor() {
-            this.showDoctor = false;
         },
 
         async _copyText(text) {

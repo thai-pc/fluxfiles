@@ -82,7 +82,10 @@ export function createLoader({ scriptSrc, assetsBase, ver, vendorVer }) {
     //     proxy as `this` and is tracked like every core getter;
     //  3. the template is rendered into the host element with Alpine's own initTree.
     function apply(vm, name, def) {
-        const root = vm.$root;
+        // `vm` can be a nested x-data scope (the mobile "More" menu opens Usage and the Doctor):
+        // the component is the outermost x-data, and its host elements live under that one.
+        let root = vm.$root;
+        for (let up = root.parentElement && root.parentElement.closest('[x-data]'); up; up = root.parentElement && root.parentElement.closest('[x-data]')) root = up;
         let done = applied.get(root);
         if (!done) applied.set(root, (done = new Set()));
         if (done.has(name)) return;
