@@ -9,6 +9,7 @@
   }
 
   // src/core/env.js
+  var FM_COLLATOR = new Intl.Collator(void 0, { numeric: true });
   function createEnv() {
     return {
       // Memo slots for the sorted list getters (kept out of the reactive state on
@@ -2892,6 +2893,8 @@
   // src/core/token.js
   function tokenGetters() {
     return {
+      // Activity log (audit) — decode the JWT payload client-side (cosmetic only;
+      // the server enforces the 'audit' permission) to know whether to show it.
       get canAudit() {
         const perms = this._tokenPayload().perms;
         return Array.isArray(perms) && perms.includes("audit");
@@ -3944,67 +3947,9 @@
     };
   }
 
-  // src/main.js
-  var FM_ASSETS_BASE = (function() {
-    try {
-      const src = document.currentScript && document.currentScript.src;
-      if (src) {
-        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
-      }
-    } catch (e) {
-    }
-    return "../assets";
-  })();
-  var _cmStore = /* @__PURE__ */ new WeakMap();
-  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_COLLATOR = new Intl.Collator(void 0, { numeric: true });
-  var _tokenPayloadCache = { token: null, payload: {} };
-  function fluxFilesApp() {
-    const env = createEnv();
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), upload(), fileops(), imageedit(), hostCommands(), {
-      // Utility
-      // Activity log (audit) — decode the JWT payload client-side (cosmetic only;
-      // the server enforces the 'audit' permission) to know whether to show it.
-      // Pick the disk(s) to open from what the host asked for AND what the token allows.
-      // Hosts and adapters (SDK, React, Vue) send disk 'local' / disks ['local'] when the
-      // integrator passes nothing, and `?token=` alone implied 'local' too, so a token
-      // scoped to e.g. ['r2'] opened on 'local' and got "Access denied to this storage
-      // disk". A requested disk the token does not grant would be refused by the server
-      // anyway, so fall back to the token's first disk. An opaque/claim-less token keeps
-      // the request as is (the server's default is ['local']).
-      _resolveDisks(requestedDisk, requestedList) {
-        const own = this._tokenPayload().disks;
-        const asked = Array.isArray(requestedList) ? requestedList.filter(Boolean) : [];
-        if (!Array.isArray(own) || !own.length) {
-          const list3 = asked.length ? asked : ["local"];
-          return { disk: requestedDisk || list3[0], disks: list3 };
-        }
-        let list2 = asked.filter((d) => own.includes(d));
-        if (!list2.length) list2 = own.slice();
-        const disk = requestedDisk && own.includes(requestedDisk) ? requestedDisk : list2[0];
-        if (!list2.includes(disk)) list2.unshift(disk);
-        return { disk, disks: list2 };
-      },
-      _tokenPayload() {
-        if (_tokenPayloadCache.token === this.token) return _tokenPayloadCache.payload;
-        const payload = Object.freeze(this._decodeTokenPayload());
-        _tokenPayloadCache.token = this.token;
-        _tokenPayloadCache.payload = payload;
-        return payload;
-      },
-      _decodeTokenPayload() {
-        try {
-          const seg = (this.token || "").split(".")[1] || "";
-          const b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
-          const pad = b64.length % 4 ? "=".repeat(4 - b64.length % 4) : "";
-          const bin = atob(b64 + pad);
-          const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-          return JSON.parse(new TextDecoder().decode(bytes)) || {};
-        } catch (_) {
-          return {};
-        }
-      }
-    }, tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), {
+  // src/core/usage.js
+  function usageAdmin() {
+    return {
       // Quota
       quotaInfo: null,
       quotaPercent: 0,
@@ -4250,7 +4195,13 @@
       },
       closeUsage() {
         this.showUsage = false;
-      },
+      }
+    };
+  }
+
+  // src/core/sharing.js
+  function sharing() {
+    return {
       // ══ Share links & Upload portals (paid modules: share / intake) ══════
       //
       // Paid-module UI gate — three states, discriminated by LICENSE, not only by claim.
@@ -4806,7 +4757,13 @@
         }
         this._usageRefreshAt = now;
         await this.loadUsage(true);
-      },
+      }
+    };
+  }
+
+  // src/core/usageview.js
+  function usageView() {
+    return {
       get usageRefreshReady() {
         return Date.now() - this._usageRefreshAt >= 6e4;
       },
@@ -4824,7 +4781,13 @@
       usageGoFolder(path) {
         this.closeUsage();
         this.navigate(path === "/" ? "" : path.replace(/^\//, ""));
-      },
+      }
+    };
+  }
+
+  // src/core/tools.js
+  function tools(FM_ASSETS_BASE2) {
+    return {
       // ── File permissions (chmod) — SFTP disks only ──────────────────────
       diskDriver: "",
       showChmod: false,
@@ -4871,7 +4834,7 @@
       // next to fm.js (tests/unit/test-notices-asset.php keeps it identical), so the link
       // matches the installed version without the UI ever knowing that version.
       get aboutNoticesUrl() {
-        return FM_ASSETS_BASE + "/THIRD-PARTY-NOTICES.txt";
+        return FM_ASSETS_BASE2 + "/THIRD-PARTY-NOTICES.txt";
       },
       // Product docs on the landing site, in the UI language (the landing's 16 languages
       // equal lang/*.json; English lives at the root). Unknown language -> English.
@@ -5105,7 +5068,68 @@
         } finally {
           this.chmodLoading = false;
         }
+      }
+    };
+  }
+
+  // src/main.js
+  var FM_ASSETS_BASE = (function() {
+    try {
+      const src = document.currentScript && document.currentScript.src;
+      if (src) {
+        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
+      }
+    } catch (e) {
+    }
+    return "../assets";
+  })();
+  var _cmStore = /* @__PURE__ */ new WeakMap();
+  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
+  var _tokenPayloadCache = { token: null, payload: {} };
+  function fluxFilesApp() {
+    const env = createEnv();
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), upload(), fileops(), imageedit(), hostCommands(), {
+      // Utility
+      // Pick the disk(s) to open from what the host asked for AND what the token allows.
+      // Hosts and adapters (SDK, React, Vue) send disk 'local' / disks ['local'] when the
+      // integrator passes nothing, and `?token=` alone implied 'local' too, so a token
+      // scoped to e.g. ['r2'] opened on 'local' and got "Access denied to this storage
+      // disk". A requested disk the token does not grant would be refused by the server
+      // anyway, so fall back to the token's first disk. An opaque/claim-less token keeps
+      // the request as is (the server's default is ['local']).
+      _resolveDisks(requestedDisk, requestedList) {
+        const own = this._tokenPayload().disks;
+        const asked = Array.isArray(requestedList) ? requestedList.filter(Boolean) : [];
+        if (!Array.isArray(own) || !own.length) {
+          const list3 = asked.length ? asked : ["local"];
+          return { disk: requestedDisk || list3[0], disks: list3 };
+        }
+        let list2 = asked.filter((d) => own.includes(d));
+        if (!list2.length) list2 = own.slice();
+        const disk = requestedDisk && own.includes(requestedDisk) ? requestedDisk : list2[0];
+        if (!list2.includes(disk)) list2.unshift(disk);
+        return { disk, disks: list2 };
       },
+      _tokenPayload() {
+        if (_tokenPayloadCache.token === this.token) return _tokenPayloadCache.payload;
+        const payload = Object.freeze(this._decodeTokenPayload());
+        _tokenPayloadCache.token = this.token;
+        _tokenPayloadCache.payload = payload;
+        return payload;
+      },
+      _decodeTokenPayload() {
+        try {
+          const seg = (this.token || "").split(".")[1] || "";
+          const b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
+          const pad = b64.length % 4 ? "=".repeat(4 - b64.length % 4) : "";
+          const bin = atob(b64 + pad);
+          const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+          return JSON.parse(new TextDecoder().decode(bytes)) || {};
+        } catch (_) {
+          return {};
+        }
+      }
+    }, tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(FM_ASSETS_BASE), {
       // ── Config / code editor — read/edit a file's text content ──────────
       showEditor: false,
       editorFile: null,

@@ -1,3 +1,8 @@
+// One collator for every name sort. `a.localeCompare(b, undefined, {numeric:true})`
+// builds a fresh collator per call, which made a 2,000-row sort ~15x slower.
+// Locale `undefined` = the browser default, exactly what localeCompare used.
+export const FM_COLLATOR = new Intl.Collator(undefined, { numeric: true });
+
 // Per-instance closure state shared by the component parts. Each fluxFilesApp() call
 // gets its own env, so two components on one page never share memo slots.
 export function createEnv() {
