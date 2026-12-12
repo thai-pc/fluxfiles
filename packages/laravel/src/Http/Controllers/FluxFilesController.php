@@ -2998,7 +2998,8 @@ class FluxFilesController
         // cannot pass the prefix test. `$file` may contain '/' (assets/vendor/…)
         // so this check, not the route pattern, is what bounds it.
         $realBase = realpath($basePath);
-        if (!$filePath || !$realBase || strncmp($filePath, $realBase . '/', strlen($realBase) + 1) !== 0) {
+        // is_file(): a directory (/assets/ui/, /assets/vendor) is not an asset: 404, not a 500 from file_get_contents().
+        if (!$filePath || !$realBase || strncmp($filePath, $realBase . '/', strlen($realBase) + 1) !== 0 || !is_file($filePath)) {
             abort(404);
         }
 
