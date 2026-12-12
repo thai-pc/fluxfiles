@@ -34,12 +34,6 @@ final class Zip
     /** Entries above this are treated as slow (inflate/scan/variants) and run outside the index lock; its single home is MetaSync. */
     private const BULK_SLOW_BYTES = MetaSync::BULK_SLOW_BYTES;
 
-    /**
-     * Largest entry `strip_exif` reads into memory to rewrite (the same limit
-     * FileManager::upload() applies); a bigger file is stored as-is.
-     */
-    private const STRIP_EXIF_MAX = 64 * 1024 * 1024;
-
     public function __construct(FileContext $ctx, AccessPolicy $access, NamePolicy $names, WriteGuard $guard, MetaSync $metaSync)
     {
         $this->ctx = $ctx;
@@ -49,137 +43,12 @@ final class Zip
         $this->metaSync = $metaSync;
     }
 
-    private function assertDisk(string $disk): void
-    {
-        $this->access->assertDisk($disk);
-    }
-
-    private function assertPerm(string $perm): void
-    {
-        $this->access->assertPerm($perm);
-    }
-
-    private function scopedPath(string $path): string
-    {
-        return $this->access->scopedPath($path);
-    }
-
-    private function outKey(string $key): string
-    {
-        return $this->access->outKey($key);
-    }
-
-    private function assertNotSystem(string $scopedPath, string $disk = ''): void
-    {
-        $this->access->assertNotSystem($scopedPath, $disk);
-    }
-
-    private function assertNotHidden(string $scopedPath): void
-    {
-        $this->access->assertNotHidden($scopedPath);
-    }
-
-    private function isHiddenForToken(string $scopedPath): bool
-    {
-        return $this->access->isHiddenForToken($scopedPath);
-    }
-
-    private function assertOwner(string $disk, string $scopedPath): void
-    {
-        $this->access->assertOwner($disk, $scopedPath);
-    }
-
-    private function assertOwnsTree(string $disk, string $scopedDir, bool $failClosed = false): void
-    {
-        $this->access->assertOwnsTree($disk, $scopedDir, $failClosed);
-    }
-
-    private function assertNoActiveHold(string $disk, string $scopedPath): void
-    {
-        $this->access->assertNoActiveHold($disk, $scopedPath);
-    }
-
-    private function assertExt(string $ext): void
-    {
-        $this->names->assertExt($ext);
-    }
-
-    private function assertSafeFilename(string $name): void
-    {
-        $this->names->assertSafeFilename($name);
-    }
-
-    private function assertValidName(string $name, bool $checkChars = true): void
-    {
-        $this->names->assertValidName($name, $checkChars);
-    }
-
-    private function uniqueName($fs, string $dirUser, string $name, array $planned = []): string
-    {
-        return $this->names->uniqueName($fs, $dirUser, $name, $planned);
-    }
-
-    private function quotaCheck(string $disk, int $bytes, int $files): void
-    {
-        $this->guard->quotaCheck($disk, $bytes, $files);
-    }
-
-    private function assertNoVirus(string $localPath, string $name): void
-    {
-        $this->guard->assertNoVirus($localPath, $name);
-    }
-
-    private function assertNoPii(string $localPath, string $name): void
-    {
-        $this->guard->assertNoPii($localPath, $name);
-    }
-
-    private function keepVersion(string $disk, string $scopedKey, $fs): void
-    {
-        $this->guard->keepVersion($disk, $scopedKey, $fs);
-    }
-
-    private function safeRel(string $rel): string
-    {
-        return $this->metaSync->safeRel($rel);
-    }
-
-    private function s3WriteConfigFor(string $disk, string $key, bool $exists): array
-    {
-        return $this->metaSync->s3WriteConfigFor($disk, $key, $exists);
-    }
-
-    private function bulkTick(string $disk, array &$b): void
-    {
-        $this->metaSync->bulkTick($disk, $b);
-    }
-
-    private function bulkPause(string $disk, array &$b): void
-    {
-        $this->metaSync->bulkPause($disk, $b);
-    }
-
-    private function bulkResume(string $disk, array &$b): void
-    {
-        $this->metaSync->bulkResume($disk, $b);
-    }
-
-    private function bulkClose(string $disk, array &$b): void
-    {
-        $this->metaSync->bulkClose($disk, $b);
-    }
-
     /** Default zip/extract limits (overridable per token via zip_max_mb / zip_max_files). */
     private const ZIP_DEFAULT_MAX_MB = 1024;
     private const ZIP_DEFAULT_MAX_FILES = 10000;
 
 
     /** True for FluxFiles-internal keys that must never be zipped/exposed. */
-    private function isSystemKey(string $key): bool
-    {
-        return ReservedPaths::isReserved($key);
-    }
-
     /**
      * Copy $in → $out, refusing to write more than $limit bytes. Returns the byte
      * count, or null when the source held more than $limit (output then partial).
@@ -215,8 +84,8 @@ final class Zip
      */
     public function zipManifest(string $disk, array $paths): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('read');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('read');
         if (!$this->ctx->claims->allowZip) {
             throw new ApiException('Zip download is not allowed', 403, 'zip_forbidden');
         }
@@ -259,12 +128,12 @@ final class Zip
         };
 
         foreach ($paths as $p) {
-            $scoped = $this->scopedPath($p);
-            $this->assertNotSystem($scoped);
-            $this->assertNotHidden($scoped);
+            $scoped = $this->access->scopedPath($p);
+            $this->access->assertNotSystem($scoped);
+            $this->access->assertNotHidden($scoped);
 
             if ($fs->directoryExists($scoped)) {
-                $this->assertOwnsTree($disk, $scoped);
+                $this->access->assertOwnsTree($disk, $scoped);
                 // Keep the selected folder itself as the top entry in the archive.
                 $parent = strpos($scoped, '/') !== false ? substr($scoped, 0, strrpos($scoped, '/') + 1) : '';
                 foreach ($fs->listContents($scoped, true) as $item) {
@@ -272,17 +141,17 @@ final class Zip
                         continue;
                     }
                     $key = $item->path();
-                    if ($this->isSystemKey($key) || $this->isHiddenForToken($key)) {
+                    if (ReservedPaths::isReserved($key) || $this->access->isHiddenForToken($key)) {
                         continue;
                     }
                     $rel = ($parent !== '' && str_starts_with($key, $parent)) ? substr($key, strlen($parent)) : $key;
                     $add($key, $rel, (int) ($item->fileSize() ?? 0));
                 }
             } elseif ($fs->fileExists($scoped)) {
-                if ($this->isSystemKey($scoped)) {
+                if (ReservedPaths::isReserved($scoped)) {
                     continue;
                 }
-                $this->assertOwner($disk, $scoped);
+                $this->access->assertOwner($disk, $scoped);
                 $add($scoped, basename($scoped), (int) $fs->fileSize($scoped));
             } else {
                 throw new ApiException('Path not found: ' . $p, 404, 'not_found');
@@ -341,8 +210,8 @@ final class Zip
      */
     public function extractZip(string $disk, string $path, ?string $dest = null): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
         if (!$this->ctx->claims->allowExtract) {
             throw new ApiException('Extracting archives is not allowed', 403, 'extract_forbidden');
         }
@@ -350,11 +219,11 @@ final class Zip
             throw new ApiException('Zip extraction is unavailable on this server', 501, 'zip_unavailable');
         }
 
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped);
-        $this->assertNotHidden($scoped);
-        $this->assertPerm('read');
-        $this->assertOwner($disk, $scoped);
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped);
+        $this->access->assertNotHidden($scoped);
+        $this->access->assertPerm('read');
+        $this->access->assertOwner($disk, $scoped);
         $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scoped)) {
             throw new ApiException('Archive not found', 404, 'not_found');
@@ -371,9 +240,9 @@ final class Zip
         } else {
             $destUser = trim($dest);
         }
-        $destScoped = $this->scopedPath($destUser);
-        $this->assertNotSystem($destScoped, $disk);
-        $this->assertNotHidden($destScoped);
+        $destScoped = $this->access->scopedPath($destUser);
+        $this->access->assertNotSystem($destScoped, $disk);
+        $this->access->assertNotHidden($destScoped);
         // A file at the destination can't hold the extracted entries (the writes
         // would fail one by one with a raw 500).
         if ($destScoped !== '' && $fs->fileExists($destScoped)) {
@@ -424,25 +293,25 @@ final class Zip
                 if ($norm[0] === '/' || preg_match('#(^|/)\.\.(/|$)#', $norm) || preg_match('#^[A-Za-z]:#', $norm)) {
                     throw new ApiException('Archive contains an unsafe path', 403, 'zip_slip', ['entry' => $name]);
                 }
-                $rel = $this->safeRel($norm);
+                $rel = $this->metaSync->safeRel($norm);
                 if ($rel === '') {
                     continue;
                 }
                 // show_hidden=false: dot-entries (`.ssh/authorized_keys`, macOS
                 // `__MACOSX/._x`) are skipped, mirroring zipManifest()'s skip on
                 // the way out — a token that can't see dotfiles can't plant them.
-                if ($this->isHiddenForToken($prefix . $rel) || HiddenNames::matches($rel)) {
+                if ($this->access->isHiddenForToken($prefix . $rel) || HiddenNames::matches($rel)) {
                     continue;
                 }
-                if ($this->isSystemKey($rel)) {
+                if (ReservedPaths::isReserved($rel)) {
                     throw new ApiException('Archive targets a system path', 403, 'system_path', ['entry' => $name]);
                 }
                 // Same policy as upload: block dangerous extensions + honour allowed_ext.
-                $this->assertSafeFilename(basename($rel));
-                $this->assertExt(strtolower(pathinfo($rel, PATHINFO_EXTENSION)));
+                $this->names->assertSafeFilename(basename($rel));
+                $this->names->assertExt(strtolower(pathinfo($rel, PATHINFO_EXTENSION)));
                 foreach (explode('/', $rel) as $segment) {
                     try {
-                        $this->assertValidName($segment);
+                        $this->names->assertValidName($segment);
                     } catch (ApiException $ex) {
                         throw new ApiException($ex->getMessage(), $ex->getHttpCode(), $ex->getErrorCode(), $ex->getErrorParams() + ['entry' => $name]);
                     }
@@ -451,20 +320,20 @@ final class Zip
                 // Collision with an existing destination file → honour owner_only +
                 // the upload_collision policy (extract no longer clobbers silently).
                 $target = $prefix . $rel;
-                // Per-entry, disk-aware: isSystemKey() above has no `.git` arm, so
+                // Per-entry, disk-aware: ReservedPaths::isReserved() above has no `.git` arm, so
                 // without this an archive carrying `.git/config` (or a whole planted
                 // repo) is the one write path that skips the SFTP git-internal block.
-                $this->assertNotSystem($target, $disk);
+                $this->access->assertNotSystem($target, $disk);
                 $overwrite = false;
                 $onDisk = $fs->fileExists($target);
                 if ($onDisk || isset($planned[mb_strtolower($target)])) {
                     if ($onDisk) {
-                        $this->assertOwner($disk, $target); // don't overwrite another user's file
+                        $this->access->assertOwner($disk, $target); // don't overwrite another user's file
                     }
                     if ($collision === 'overwrite' && !$onDisk) {
                         // Two entries of ONE archive spelling the same name: the later wins, as in unzip.
                     } elseif ($collision === 'overwrite') {
-                        $this->assertNoActiveHold($disk, $target);
+                        $this->access->assertNoActiveHold($disk, $target);
                         $overwrite = true;
                     }
                     if ($collision === 'reject') {
@@ -472,7 +341,7 @@ final class Zip
                     }
                     if ($collision !== 'overwrite') { // 'rename' → keep both
                         $dir = strpos($target, '/') !== false ? substr($target, 0, strrpos($target, '/')) : '';
-                        $target = ($dir !== '' ? $dir . '/' : '') . $this->uniqueName($fs, $dir, basename($target), $planned);
+                        $target = ($dir !== '' ? $dir . '/' : '') . $this->names->uniqueName($fs, $dir, basename($target), $planned);
                     }
                 }
                 $planned[mb_strtolower($target)] = true;
@@ -499,7 +368,7 @@ final class Zip
                         }
                     }
                 }
-                $this->quotaCheck($disk, $total, count($newTargets));
+                $this->guard->quotaCheck($disk, $total, count($newTargets));
             }
 
             // ── Pass 2: write each entry + register it in the same pipeline as an
@@ -514,13 +383,13 @@ final class Zip
             foreach ($plan as $e) {
                 $slow = $anyScanner || $this->ctx->claims->stripExif || $e['size'] > self::BULK_SLOW_BYTES;
                 if ($slow) {
-                    $this->bulkPause($disk, $bulk);
+                    $this->metaSync->bulkPause($disk, $bulk);
                 }
                 $stream = $za->getStream($e['orig']);
                 if (!is_resource($stream)) {
                     // Don't drop it silently: the caller sees which entries are missing.
                     $failed[] = $e['orig'];
-                    $this->bulkResume($disk, $bulk);
+                    $this->metaSync->bulkResume($disk, $bulk);
                     continue;
                 }
                 // Spool to a local temp so we can both write to $fs and feed the
@@ -548,7 +417,7 @@ final class Zip
                     // would destroy the user's own data over someone else's archive.
                     if ($this->ctx->virusScanner !== null) {
                         try {
-                            $this->assertNoVirus($entryTmp, basename($e['target']));
+                            $this->guard->assertNoVirus($entryTmp, basename($e['target']));
                         } catch (ApiException $ex) {
                             throw new ApiException(
                                 $ex->getMessage(),
@@ -564,7 +433,7 @@ final class Zip
                     // written stay written).
                     if ($this->ctx->dlpScanner !== null) {
                         try {
-                            $this->assertNoPii($entryTmp, basename($e['target']));
+                            $this->guard->assertNoPii($entryTmp, basename($e['target']));
                         } catch (ApiException $ex) {
                             throw new ApiException(
                                 $ex->getMessage(),
@@ -576,7 +445,7 @@ final class Zip
                     }
                     // Same privacy rule as upload(): an archive of phone photos must not
                     // be a way around `strip_exif`. Magic-byte detection, lossless.
-                    if ($this->ctx->claims->stripExif && (int) @filesize($entryTmp) <= self::STRIP_EXIF_MAX) {
+                    if ($this->ctx->claims->stripExif && (int) @filesize($entryTmp) <= Uploads::STRIP_EXIF_MAX) {
                         $raw = @file_get_contents($entryTmp);
                         $res = is_string($raw) ? ExifStripper::strip($raw) : null;
                         if ($res !== null && $res['removed']) {
@@ -588,28 +457,28 @@ final class Zip
                     // current bytes (Versioning module) first, like upload()/putContent()
                     // do — an overwrite by unzip must be as reversible as any other.
                     if ($e['overwrite']) {
-                        $this->keepVersion($disk, $e['target'], $fs);
+                        $this->guard->keepVersion($disk, $e['target'], $fs);
                     }
                     $in = fopen($entryTmp, 'rb');
-                    $fs->writeStream($e['target'], $in, $this->s3WriteConfigFor($disk, $e['target'], (bool) $e['overwrite']));
+                    $fs->writeStream($e['target'], $in, $this->metaSync->s3WriteConfigFor($disk, $e['target'], (bool) $e['overwrite']));
                     if (is_resource($in)) {
                         fclose($in);
                     }
-                    $this->bulkResume($disk, $bulk);
+                    $this->metaSync->bulkResume($disk, $bulk);
                     $this->registerExtractedFile($disk, $fs, $e['target'], $entryTmp, $bulk, $e['size'] > self::BULK_SLOW_BYTES);
                 } finally {
                     @unlink($entryTmp);
                 }
                 $written++;
-                $this->bulkTick($disk, $bulk);
+                $this->metaSync->bulkTick($disk, $bulk);
             }
             $za->close();
         } finally {
             @unlink($tmp);
-            $this->bulkClose($disk, $bulk);
+            $this->metaSync->bulkClose($disk, $bulk);
         }
 
-        $out = ['extracted' => $written, 'dest' => $this->outKey($destScoped), 'bytes' => $total];
+        $out = ['extracted' => $written, 'dest' => $this->access->outKey($destScoped), 'bytes' => $total];
         if ($failed !== []) {
             $out['failed'] = count($failed);
             $out['failed_entries'] = array_slice($failed, 0, 20);
@@ -659,7 +528,7 @@ final class Zip
         }
         if ($isImage) {
             if ($slow) {
-                $this->bulkPause($disk, $bulk); // variant generation of a big image: not under the index lock
+                $this->metaSync->bulkPause($disk, $bulk); // variant generation of a big image: not under the index lock
             }
             try {
                 $this->ctx->imageOptimizer->process($fs, $key, $localPath); // thumb/medium/large WebP

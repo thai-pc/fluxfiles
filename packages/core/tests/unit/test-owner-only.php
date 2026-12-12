@@ -125,12 +125,12 @@ class MockMetadataRepository implements MetadataRepositoryInterface
 }
 
 /**
- * Use reflection to call the private assertOwner method directly.
+ * Use reflection to reach the facade's private AccessPolicy and call assertOwner directly.
  */
 function callAssertOwner(FileManager $fm, string $disk, string $scopedPath): void
 {
-    $ref = new ReflectionMethod($fm, 'assertOwner');
-    $ref->invoke($fm, $disk, $scopedPath);
+    $access = (new ReflectionMethod($fm, 'access'))->invoke($fm);
+    $access->assertOwner($disk, $scopedPath);
 }
 
 /**

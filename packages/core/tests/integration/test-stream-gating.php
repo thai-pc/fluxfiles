@@ -85,15 +85,14 @@ test('non-private local → static URL even with a secret', function () {
 
 test('gated local has NO permanent URL (private → null)', function () {
     [$fm] = makeFM(true, true);
-    $m = new \ReflectionMethod($fm, 'permanentUrl');
-    $cfg = new \ReflectionMethod($fm, 'isGatedLocal');
-    assertEqual(null, $m->invoke($fm, 'local', 'album/clip.mp4'), 'gated → no permanent url');
+    $media = (new \ReflectionMethod($fm, 'media'))->invoke($fm);
+    assertEqual(null, $media->permanentUrl('local', 'album/clip.mp4'), 'gated → no permanent url');
 });
 
 test('non-gated local still has a permanent URL', function () {
     [$fm] = makeFM(false, true);
-    $m = new \ReflectionMethod($fm, 'permanentUrl');
-    assertEqual('/storage/uploads/album/clip.mp4', $m->invoke($fm, 'local', 'album/clip.mp4'));
+    $media = (new \ReflectionMethod($fm, 'media'))->invoke($fm);
+    assertEqual('/storage/uploads/album/clip.mp4', $media->permanentUrl('local', 'album/clip.mp4'));
 });
 
 // ── img_base minting (M3) ─────────────────────────────────────────────────
