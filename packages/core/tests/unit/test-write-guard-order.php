@@ -11,7 +11,7 @@ declare(strict_types=1);
  *
  * Two kinds of case:
  *   - "pin"        the current order is also the intended one; it must not move.
- *   - "KNOWN GAP"  the current order is a bug (P1, P4..P9 in the plan). The
+ *   - "KNOWN GAP"  the current order is a bug (none left: P1..P12 are fixed). The
  *                  expectation documents the CURRENT behaviour and carries a
  *                  `// FLIP:` comment naming the PR that fixes it. When that PR
  *                  lands, flip the assertion to the intended outcome.
@@ -235,6 +235,23 @@ foreach (['json', 'db'] as $backend) {
         check($snapshots === 0, 'P5: the preflight itself takes no snapshot');
     });
 
+    // FM-4 review follow-up: the tus finish (and url import) write through upload(); an
+    // overwrite of a versioned file is snapshotted there and scanned exactly once, with
+    // dedupe_uploads on as well.
+    test("$backend: upload overwrite of a versioned file snapshots and scans once (tus finish)", function () use ($backend) {
+        [$fm, $dm, $c] = fixture($backend);
+        $dm->disk('local')->write('a.txt', 'old');
+        $c->uploadCollision = 'overwrite';
+        $c->dedupeUploads = true;
+        $snapshots = 0; $scans = 0;
+        $fm->setVersionKeeper(function () use (&$snapshots) { $snapshots++; return null; });
+        $fm->setVirusScanner(function () use (&$scans) { $scans++; return ['clean' => true]; });
+        up($fm, '', 'a.txt', 'new');
+        check($snapshots === 1, "snapshot taken once, got $snapshots");
+        check($scans === 1, "scanned once, got $scans");
+        check($dm->disk('local')->read('a.txt') === 'new', 'bytes replaced');
+    });
+
     // ───────────────────────── presign: P4 ─────────────────────────
 
     // P4 (fixed in FM-4): presign used to count quotaCheck(bytes, files=0) and only when max_storage > 0,
@@ -369,30 +386,54 @@ foreach (['json', 'db'] as $backend) {
         $c->ownerOnly = true;
         expectCode(fn() => $fm->move('local', 'a.txt', '_fluxfiles/b.txt'), 'owner_only', 'O before the destination checks');
     });
-    // P11: copy checks target-exists before the extension; crossCopy/crossMove check the extension first.
-    test("$backend: P11 pin: copy vs crossCopy order target/extension differs", function () use ($backend) {
+    // P11 (fixed in FM-5): copy now checks the extension before target-exists, like crossCopy/crossMove.
+    test("$backend: P11: copy and crossCopy answer a double violation alike", function () use ($backend) {
         [$fm, $dm] = fixture($backend);
         $dm->disk('local')->write('a.txt', 'a'); $dm->disk('local')->write('taken.png', 't');
         $dm->disk('other')->write('taken.png', 't');
-        expectCode(fn() => $fm->copy('local', 'a.txt', 'taken.png'), 'name_exists');
+        expectCode(fn() => $fm->copy('local', 'a.txt', 'taken.png'), 'ext_changed');
         expectCode(fn() => $fm->crossCopy('local', 'a.txt', 'other', 'taken.png'), 'ext_changed');
         expectCode(fn() => $fm->crossMove('local', 'a.txt', 'other', 'taken.png'), 'ext_changed');
     });
-    // KNOWN GAP P6: the destination leaf never gets the name-character/length check.
-    test("$backend: KNOWN GAP P6: relocation destination skips name rules", function () use ($backend) {
+    // P6 (fixed in FM-5): the destination leaf gets the name-character/length check.
+    test("$backend: P6: relocation destination gets the name rules", function () use ($backend) {
         [$fm, $dm] = fixture($backend);
         $fs = $dm->disk('local');
         $fs->write('a.txt', 'a');
         expectCode(fn() => $fm->rename('local', 'a.txt', 'a<b.txt'), 'name_invalid', 'rename checks V');
         $long = str_repeat('n', 241) . '.txt';
         expectCode(fn() => $fm->rename('local', 'a.txt', $long), 'name_too_long', 'rename checks V');
-        // FLIP (FM-5): each of the four expects 'name_invalid' (and 'name_too_long' for $long).
-        expectCode(fn() => $fm->copy('local', 'a.txt', 'c<d.txt'), 'OK', 'P6 copy');
-        expectCode(fn() => $fm->copy('local', 'a.txt', $long), 'OK', 'P6 copy, too long');
-        expectCode(fn() => $fm->crossCopy('local', 'a.txt', 'other', 'c<d.txt'), 'OK', 'P6 crossCopy');
-        expectCode(fn() => $fm->crossMove('local', 'a.txt', 'other', 'e<f.txt'), 'OK', 'P6 crossMove');
+        expectCode(fn() => $fm->copy('local', 'a.txt', 'c<d.txt'), 'name_invalid', 'P6 copy');
+        expectCode(fn() => $fm->copy('local', 'a.txt', $long), 'name_too_long', 'P6 copy, too long');
+        expectCode(fn() => $fm->crossCopy('local', 'a.txt', 'other', 'c<d.txt'), 'name_invalid', 'P6 crossCopy');
+        expectCode(fn() => $fm->crossMove('local', 'a.txt', 'other', 'e<f.txt'), 'name_invalid', 'P6 crossMove');
         $fs->write('m.txt', 'm');
-        expectCode(fn() => $fm->move('local', 'm.txt', 'g<h.txt'), 'OK', 'P6 move');
+        expectCode(fn() => $fm->move('local', 'm.txt', 'g<h.txt'), 'name_invalid', 'P6 move');
+        check($fs->fileExists('m.txt') && !$fs->fileExists('g<h.txt'), 'P6: nothing was moved');
+    });
+
+    // P12 (fixed in FM-5): move() refuses a tenant root as source, like rename().
+    test("$backend: P12: move refuses the tenant root", function () use ($backend) {
+        [$fm, $dm, $c] = fixture($backend);
+        $c->pathPrefix = 'tenant/';
+        $dm->disk('local')->write('tenant/a.txt', 'a');
+        expectCode(fn() => $fm->rename('local', '', 'x'), 'root_forbidden', 'rename');
+        expectCode(fn() => $fm->move('local', '', 'x'), 'root_forbidden', 'P12 move');
+    });
+
+    // P16 (decided in FM-5): editing an EXISTING dangerous-extension file stays possible,
+    // but only behind allow_code_edit; the edit never creates a file; allowed_ext applies.
+    test("$backend: P16: editing an existing .php needs allow_code_edit", function () use ($backend) {
+        [$fm, $dm, $c] = fixture($backend);
+        $dm->disk('local')->write('x.php', '<?php // v1');
+        $c->allowCodeEdit = false;
+        expectCode(fn() => $fm->putContent('local', 'x.php', '<?php // v2'), 'edit_forbidden', 'flag off');
+        $c->allowCodeEdit = true;
+        expectCode(fn() => $fm->putContent('local', 'x.php', '<?php // v2'), 'OK', 'flag on');
+        check($dm->disk('local')->read('x.php') === '<?php // v2', 'P16: edit applied');
+        expectCode(fn() => $fm->putContent('local', 'new.php', 'x'), 'not_found', 'never creates a file');
+        $c->allowedExt = ['txt'];
+        expectCode(fn() => $fm->putContent('local', 'x.php', 'x'), 'ext_not_allowed', 'allowed_ext still applies');
     });
 
     test("$backend: mkdir: name rules before system path", function () use ($backend) {
@@ -403,11 +444,20 @@ foreach (['json', 'db'] as $backend) {
         expectCode(fn() => $fm->mkdir('local', '_fluxfiles/ok'), 'system_path');
     });
 
+    // P10 (fixed in FM-5): crop judges the destination before it decodes the image.
+    test("$backend: P10: crop refuses a taken save-as target before decoding", function () use ($backend) {
+        [$fm, $dm] = fixture($backend);
+        $dm->disk('local')->write('bad.png', 'not an image');   // would fail to decode
+        $dm->disk('local')->write('taken.png', 't');
+        expectCode(fn() => $fm->cropImage('local', 'bad.png', 0, 0, 1, 1, 'taken.png'), 'name_exists', 'P10');
+        expectCode(fn() => $fm->cropImage('local', 'bad.png', 0, 0, 1, 1, '_fluxfiles/x.png'), 'system_path', 'P10 Y');
+    });
+
     // ───────────────────────── watermark: P9 ─────────────────────────
 
-    // KNOWN GAP P9: an in-place burn writes its backup to _fluxfiles/originals/ BEFORE
-    // writeScopedFile()'s quota/scan, so a refused burn leaves an orphan backup no quota counts.
-    test("$backend: KNOWN GAP P9: refused watermark burn leaves an orphan backup", function () use ($backend) {
+    // P9 (fixed in FM-5): the in-place burn's backup is written only after the quota and
+    // scan checks, so a refused burn leaves no orphan backup.
+    test("$backend: P9: refused watermark burn leaves no backup", function () use ($backend) {
         if (!extension_loaded('gd')) { echo "SKIP GD unavailable\n"; return; }
         [$fm, $dm, $c, , $root] = fixture($backend);
         $dm->disk('local')->write('photo.png', pngBytes());
@@ -415,8 +465,7 @@ foreach (['json', 'db'] as $backend) {
         $wm = ['type' => 'text', 'text' => 'X', 'x' => 0.1, 'y' => 0.1, 'font_size' => 12, 'opacity' => 0.8, 'color' => '#ffffff'];
         expectCode(fn() => $fm->applyWatermark('local', 'photo.png', $wm), 'virus_detected');
         $orphans = array_filter(filesUnder($root . '/_fluxfiles/originals'), fn($f) => !str_ends_with($f, 'index.html') && !str_ends_with($f, '.htaccess'));
-        // FLIP (FM-5): expect no backup after a refused burn (count === 0).
-        check(count($orphans) === 1, 'P9: refused burn currently leaves ' . count($orphans) . ' backup file(s)');
+        check(count($orphans) === 0, 'P9: refused burn left ' . count($orphans) . ' backup file(s)');
     });
 }
 

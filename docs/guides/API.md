@@ -56,7 +56,7 @@ On error: `{ "data": null, "error": "Error message" }` with appropriate HTTP sta
 | `POST` | `/zip` | `{disk, paths[], name?}` | Stream a **zip** of the selected files/folders (read + `allow_download` + `allow_zip`; pre-flight size caps). Proxied by the Laravel and WordPress adapters too |
 | `POST` | `/extract` | `{disk, path, dest?}` | **Extract** a zip in place — zip-slip / zip-bomb / quota / dangerous-ext guarded, all checked before the first write (`allow_extract`). Not transactional: a per-entry scan or storage failure can leave earlier entries written |
 | `GET` | `/content?disk=&path=` | — | Read a text file's content (read perm; binary → 415, > 5 MB → 413) |
-| `PUT` | `/content` | `{disk, path, content}` | Overwrite a text/config file (`allow_code_edit`, default **false**; existing files only) |
+| `PUT` | `/content` | `{disk, path, content}` | Overwrite a text/config file (`allow_code_edit`, default **false**; existing files only, including an existing `.php`/`.sh`; `allowed_ext` still applies) |
 | `GET` | `/chmod?disk=&path=` | — | Read an SFTP file's octal mode (SFTP disks only) |
 | `POST` | `/chmod` | `{disk, path, mode}` | Set an SFTP file's mode (write + `allow_chmod`) |
 | `POST` | `/watermark` | `{disk, path, type, text?, logo_data?, x, y, scale, font_size?, opacity, color?, dest?}` | Burn-in watermark editor (logo/text), permanent (**free/core**). Non-destructive: snapshots the original on first burn so it can be undone |
@@ -159,7 +159,7 @@ Refused with `409 virus_unscannable` / `dlp_unscannable` while `allow_virus_scan
 |--------|------|------|-------------|
 | `POST` | `/chunk/init` | `{disk, path, size}` | Initiate → `{upload_id, key, chunk_size}`. With `upload_collision: overwrite`, replacing an existing key is `409 chunk_overwrite_versioned` while the Versioning module is active (the pre-overwrite snapshot cannot be taken for a direct-to-storage upload; use the standard upload). Quota and `max_files` count the new file |
 | `POST` | `/chunk/presign` | `{disk, key, upload_id, part_number, size?}` | Presign URL for part. Send the `size` declared at init: part numbers beyond `ceil(size / chunk_size)` are refused (`400 invalid_parts`) and the upload is aborted once its stored parts exceed it (`413 upload_too_large`); without `size` the bound is the token's `max_upload`. Refused with `403 chunk_upload_disabled` when `allow_chunk_upload` is false |
-| `POST` | `/chunk/complete` | `{disk, key, upload_id, parts}` | Complete upload (part sizes/ETags and collision/owner/quota/count policy validated first) |
+| `POST` | `/chunk/complete` | `{disk, key, upload_id, parts}` | Complete upload (part sizes/ETags and collision/owner/quota/count policy validated first; `409 chunk_overwrite_versioned` when `upload_collision: overwrite` would replace a versioned file) |
 | `POST` | `/chunk/abort` | `{disk, key, upload_id}` | Abort upload |
 
 ## Upload Response Example
