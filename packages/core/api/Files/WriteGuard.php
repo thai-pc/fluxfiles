@@ -54,11 +54,14 @@ final class WriteGuard
         $key = $this->access->validateScopedPath($intent->key, $intent->disk);     // 4 S + 6 Y
         $this->access->assertNotHidden($key);                                      // 7 H
         $this->names->assertFileLeaf($key);                                        // 8 FL, E, SF, HN
-        $this->names->assertValidName(NamePolicy::leafOf($key));                   // 8 V
+        if ($intent->strictName) {
+            $this->names->assertValidName(NamePolicy::leafOf($key));               // 8 V
+        }
         $this->access->assertOwner($intent->disk, $key);                           // 10 O
         $this->access->assertNoHoldIfExists($intent->disk, $key);                  // 11 L
         if ($intent->bytes !== null) {
-            $this->checkQuota($intent->disk, $key, $intent->bytes);                // 12 Q
+            $intent->existingBytes = $this->existingSize($this->ctx->disks->disk($intent->disk), $key);
+            $this->assertWriteFits($intent->disk, $intent->bytes, $intent->existingBytes); // 12 Q
         }
         return $key;
     }

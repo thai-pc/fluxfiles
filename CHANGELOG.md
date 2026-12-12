@@ -17,6 +17,7 @@ entry's `> Released:` line names the exact tags it shipped.
   - `owner_only`: a module that wrote over another user's file without calling `assertCanModifyScopedPath()` first now gets `403 owner_only` and nothing is written;
   - `show_hidden`: a write into a dotfile path the token may not see is refused with `403 path_denied`;
   - name rules: a leaf name with `<>:"|?*`, a control character or more than 240 bytes is refused with `400 name_invalid` / `400 name_too_long` (a too-long name used to die in the metadata sidecar with a raw filesystem error).
+  `writeScopedStream()` (Backup's copies of objects that already exist elsewhere) skips the name character/length rule only, so legacy names keep copying; all other checks apply. With `owner_only` on, a module write can now also answer `403 path_case_mismatch` (a different spelling of an existing local entry).
   Where a write violates several rules at once, the error returned now follows the documented order (a name error is reported before a legal-hold error). No new error codes, no claim changes.
 - **Core, internal:** the quota, virus/DLP scan and version-snapshot helpers moved from `FileManager` into `Files\WriteGuard` unchanged; `FileManager` keeps private forwarders.
 

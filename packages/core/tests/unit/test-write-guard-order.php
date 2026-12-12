@@ -275,9 +275,13 @@ foreach (['json', 'db'] as $backend) {
         expectCode(fn() => $fm->writeScopedFile('local', 'a<b.txt', 'x'), 'name_invalid', 'P7: invalid chars');
         expectCode(fn() => $fm->writeScopedFile('local', str_repeat('n', 300) . '.txt', 'x'), 'name_too_long', 'P7: length');
         $stream = fopen('php://memory', 'r+'); fwrite($stream, 'x'); rewind($stream);
-        expectCode(fn() => $fm->writeScopedStream('local', 'a<b.txt', $stream), 'name_invalid', 'P7: stream, invalid chars');
         expectCode(fn() => $fm->writeScopedStream('local', '.secret/a.txt', $stream), 'path_denied', 'P7: stream, hidden path');
         check(!$dm->disk('local')->fileExists('a<b.txt') && !$dm->disk('local')->fileExists('.secret/a.txt'), 'P7: nothing written');
+        // writeScopedStream copies existing objects (Backup): legacy names must keep working.
+        $s2 = fopen('php://memory', 'r+'); fwrite($s2, 'x'); rewind($s2);
+        $fm->writeScopedStream('local', 'legacy:name?.txt', $s2);
+        check($dm->disk('local')->fileExists('legacy:name?.txt'), 'stream with a legacy name is written');
+        expectCode(fn() => $fm->writeScopedFile('local', 'legacy:name2.txt', 'x'), 'name_invalid', 'file with ":" is refused');
         expectCode(fn() => $fm->mkdir('local', 'a<b'), 'name_invalid');
     });
     // P8 (fixed in FM-3): WriteGuard::check() always runs owner_only, so a module that
