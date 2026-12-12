@@ -167,9 +167,8 @@ class Claims
      *            .env, nginx.conf, deploy.sh) is powerful, so it's opt-in. */
     public bool $allowCodeEdit = false;
 
-    /** @var bool May this token use the (paid) Optimization module (/api/fm/optimize)?
-     *            Default FALSE — opt-in. Even when true, the module's code must be
-     *            installed and the license must cover it (the 3-layer gate). */
+    /** @var bool May this token use the free/core Optimization endpoint (/api/fm/optimize)?
+     *            Default FALSE — opt-in. Not a paid module: no licence or package gate. */
     public bool $allowOptimize = false;
 
     /** @var bool Paid module claims (3-layer gate — code installed + licensed + this
@@ -356,11 +355,11 @@ class Claims
     public bool $showHidden = false;
 
     /** @var bool Show the locked "Pro" affordance for a paid module this token may not
-     *            use? **UI-only — no endpoint behaviour depends on it.** The affordance
-     *            is already bounded to an *unlicensed* server viewed *unframed* (the
-     *            standalone/Docker evaluation), so the default TRUE cannot put an upsell
-     *            inside a paying operator's product. FALSE is the hard off switch, for
-     *            operators shipping the free core in production. */
+     *            use? **UI-only — no endpoint behaviour depends on it.** Opt-in (default
+     *            FALSE since core 1.8.2): the affordance renders only on an *unlicensed*
+     *            server viewed *unframed* (the standalone/Docker evaluation) AND when the
+     *            token sets this TRUE, so it can never put an upsell inside a paying
+     *            operator's product. */
     public bool $proHints = false;
 
     /** @var bool Block re-uploading identical CONTENT (SHA-256 dedup)? Default FALSE
@@ -947,8 +946,8 @@ class Claims
         $collision = strtolower((string) ($payload->upload_collision ?? 'rename'));
         $c->uploadCollision = in_array($collision, ['rename', 'overwrite', 'reject'], true) ? $collision : 'rename';
         $c->showHidden = (bool) ($payload->show_hidden ?? false);
-        // Default TRUE (opt-out): the UI only ever renders the affordance on an
-        // unlicensed, unframed server, so an absent claim can't upsell a paying tenant.
+        // Default FALSE (opt-in, since core 1.8.2): the UI renders the affordance only on
+        // an unlicensed, unframed server AND when the token sets this claim.
         $c->proHints = isset($payload->pro_hints) ? (bool) $payload->pro_hints : false;
         $c->dedupeUploads = (bool) ($payload->dedupe_uploads ?? false);
         $c->auditReads = (bool) ($payload->audit_reads ?? false);
