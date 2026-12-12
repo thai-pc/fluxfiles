@@ -393,10 +393,12 @@ try {
 
     // Quota, stream secret, optimizer, AI, versioning, virus/DLP (fail-closed — the
     // module gate lives inside the callbacks), all in one place.
-    \FluxFiles\FileManagerFactory::wire($fm, $claims, $diskManager, $metaRepo, $secret, $aiTagger);
+    // One RequestLicense per request: every gate below shares a single licence resolution.
+    $requestLicense = new \FluxFiles\RequestLicense();
+    \FluxFiles\FileManagerFactory::wire($fm, $claims, $diskManager, $metaRepo, $secret, $aiTagger, $requestLicense);
 
     // Webhooks (paid module): fires after the response; see FileManagerFactory.
-    $webhookDispatcher = \FluxFiles\FileManagerFactory::webhookDispatcher($claims, $secret);
+    $webhookDispatcher = \FluxFiles\FileManagerFactory::webhookDispatcher($claims, $secret, $requestLicense);
     $webhookEvent = null;
 
     // Rate limiting (JSON file). Per-tenant `rate_read`/`rate_write` claims override
@@ -479,7 +481,7 @@ try {
     }
 
     // Routing
-    $data = routeRequest($method, $uri, $fm, $metaRepo, $diskManager, $claims, $auditLog, $chunker, $quotaManager, $dbConn, $aiTagger);
+    $data = routeRequest($method, $uri, $fm, $metaRepo, $diskManager, $claims, $auditLog, $chunker, $quotaManager, $dbConn, $aiTagger, $requestLicense);
 
     // Log write actions
     if ($isWriteAction && $data !== null) {
@@ -575,7 +577,8 @@ function routeRequest(
     \FluxFiles\ChunkUploader $chunker,
     \FluxFiles\QuotaManager $quotaManager,
     ?\FluxFiles\Db\Connection $dbConn = null,
-    ?\FluxFiles\AiTagger $aiTagger = null
+    ?\FluxFiles\AiTagger $aiTagger = null,
+    ?\FluxFiles\RequestLicense $requestLicense = null
 ) {
     // Fail closed BEFORE any chunk route (or an unknown /chunk/ path) is looked up: S3
     // multipart bytes never reach this server, so they cannot be virus- or DLP-scanned.
@@ -588,7 +591,7 @@ function routeRequest(
     $handler = \FluxFiles\Http\Handlers\Registry::for($method, $uri);
     if ($handler !== null) {
         return $handler(new \FluxFiles\Http\Handlers\RouteContext(
-            $method, $uri, $fm, $metaRepo, $diskManager, $claims, $auditLog, $chunker, $quotaManager, $dbConn, $aiTagger
+            $method, $uri, $fm, $metaRepo, $diskManager, $claims, $auditLog, $chunker, $quotaManager, $dbConn, $aiTagger, $requestLicense
         ));
     }
 
@@ -638,7 +641,7 @@ function handleSsoLogin(): void
         }
         ff_sso_rate_limit('login');
         /** @var \FluxFiles\Sso\SsoModule $module */
-        $module = \FluxFiles\ModuleRegistry::requireServer('sso', \FluxFiles\ModuleRegistry::license());
+        $module = \FluxFiles\ModuleRegistry::requireServer('sso', (new \FluxFiles\RequestLicense())->get());
 
         // Open-redirect guard lives entirely in SsoModule::login() (via its
         // private sanitizeRedirect()) — passing the raw value through here
@@ -673,7 +676,7 @@ function handleSsoCallback(): void
         }
         ff_sso_rate_limit('callback');
         /** @var \FluxFiles\Sso\SsoModule $module */
-        $module = \FluxFiles\ModuleRegistry::requireServer('sso', \FluxFiles\ModuleRegistry::license());
+        $module = \FluxFiles\ModuleRegistry::requireServer('sso', (new \FluxFiles\RequestLicense())->get());
 
         $module->callback(ff_str_param($_GET, 'code'), ff_str_param($_GET, 'state'));
     } catch (ApiException $e) {
@@ -701,7 +704,7 @@ function handleSsoExchange(): void
         }
         ff_sso_rate_limit('exchange');
         /** @var \FluxFiles\Sso\SsoModule $module */
-        $module = \FluxFiles\ModuleRegistry::requireServer('sso', \FluxFiles\ModuleRegistry::license());
+        $module = \FluxFiles\ModuleRegistry::requireServer('sso', (new \FluxFiles\RequestLicense())->get());
 
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         $result = $module->exchange(ff_str_param($body, 'token'));

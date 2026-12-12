@@ -49,7 +49,7 @@ final class ModuleHandlers
         $claims = $c->claims;
         $why = null;
         $mailer = \FluxFiles\Mail\MailTransportFactory::fromEnv(null, null, $why);
-        return \FluxFiles\NotifyEndpoint::test($claims, $mailer, Input::optionalJson(), null, $why);
+        return \FluxFiles\NotifyEndpoint::test($claims, $mailer, Input::optionalJson(), $c->license->get(), $why);
     }
 
     // POST /api/fm/notify/run
@@ -65,7 +65,7 @@ final class ModuleHandlers
             } catch (\Throwable $ignored) {
             }
         };
-        return \FluxFiles\NotifyEndpoint::run($diskManager, $claims, \FluxFiles\Mail\MailTransportFactory::fromEnv(), Input::optionalJson(), null, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $notifyAudit);
+        return \FluxFiles\NotifyEndpoint::run($diskManager, $claims, \FluxFiles\Mail\MailTransportFactory::fromEnv(), Input::optionalJson(), $c->license->get(), (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $notifyAudit);
     }
 
     // POST /api/fm/notify/mute
@@ -104,7 +104,7 @@ final class ModuleHandlers
     {
         $fm = $c->fm;
         // Same scanPath signature at both levels, so the gate is all the dispatch needs.
-        $virus = \FluxFiles\ModuleRegistry::require('virus', \FluxFiles\ModuleRegistry::license(), $c->claims);
+        $virus = \FluxFiles\ModuleRegistry::require('virus', $c->license->get(), $c->claims);
         if (!$virus instanceof \FluxFiles\Module\VirusScanner && !is_callable([$virus, 'scanPath'])) { // level-1, remove in 2.0
             throw new \FluxFiles\ApiException("The 'virus' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => 'virus']);
         }

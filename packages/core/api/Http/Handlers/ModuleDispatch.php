@@ -40,7 +40,7 @@ final class ModuleDispatch
         callable $byName,
         ?callable $mailer = null
     ): mixed {
-        $module = ModuleRegistry::require($id, ModuleRegistry::license(), $c->claims);
+        $module = ModuleRegistry::require($id, $c->license->get(), $c->claims);
         $transport = $mailer === null ? null : $mailer();
         // The interface route needs a module that declares level 2; a level-1 class that happens
         // to implement the interface keeps the by-name path it was built for.
