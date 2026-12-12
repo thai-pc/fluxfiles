@@ -35,6 +35,8 @@
   ui.__define("editor", {
     state: {
       editorFile: null,
+      editorDisk: "",
+      // the disk the file was opened on; the save goes back to it
       editorContent: "",
       editorOriginal: "",
       editorLoading: false,
@@ -253,8 +255,9 @@
         });
         setTimeout(() => cm.refresh(), 0);
       },
-      async _openEditor(file) {
+      async _openEditor(file, disk) {
         this.editorFile = file;
+        this.editorDisk = disk;
         this.showEditor = true;
         this.editorError = "";
         this.editorContent = "";
@@ -263,7 +266,7 @@
         try {
           const data = await this.api(
             "GET",
-            "/api/fm/content?disk=" + encodeURIComponent(this.currentDisk) + "&path=" + encodeURIComponent(file.key)
+            "/api/fm/content?disk=" + encodeURIComponent(disk) + "&path=" + encodeURIComponent(file.key)
           );
           this.editorContent = data.content || "";
           this.editorOriginal = this.editorContent;
@@ -289,7 +292,7 @@
         this.editorError = "";
         try {
           const data = await this.api("PUT", "/api/fm/content", {
-            disk: this.currentDisk,
+            disk: this.editorDisk,
             path: this.editorFile.key,
             content: this.editorContent
           });

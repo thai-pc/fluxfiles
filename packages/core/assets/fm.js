@@ -5444,6 +5444,7 @@
       // assets/src/features/chmod; this stub loads it on first use.
       async openChmod(file) {
         if (!file || this._chmodOpening) return;
+        const disk = this.currentDisk;
         this._chmodOpening = true;
         let ok;
         try {
@@ -5451,7 +5452,7 @@
         } finally {
           this._chmodOpening = false;
         }
-        if (ok) await this._openChmod(file);
+        if (ok) await this._openChmod(file, disk);
       }
     };
   }
@@ -5613,6 +5614,7 @@
       },
       async openEditor(file) {
         if (!file || !this.canEditFile(file) || this._editorOpening) return;
+        const disk = this.currentDisk;
         this._editorOpening = true;
         let ok;
         try {
@@ -5620,7 +5622,7 @@
         } finally {
           this._editorOpening = false;
         }
-        if (ok) await this._openEditor(file);
+        if (ok) await this._openEditor(file, disk);
       }
     };
   }
@@ -6037,7 +6039,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "b8a2f45598", "editor": "7344f1a0b8" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "editor": "9c693519b9" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

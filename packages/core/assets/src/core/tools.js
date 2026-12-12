@@ -165,10 +165,11 @@ export function tools() {
         // assets/src/features/chmod; this stub loads it on first use.
         async openChmod(file) {
             if (!file || this._chmodOpening) return;
+            const disk = this.currentDisk;   // click-time disk (the chunk may take a moment to load)
             this._chmodOpening = true;
             let ok;
             try { ok = await this.ensureFeature('chmod', ['_openChmod']); } finally { this._chmodOpening = false; }
-            if (ok) await this._openChmod(file);
+            if (ok) await this._openChmod(file, disk);
         },
     };
 }

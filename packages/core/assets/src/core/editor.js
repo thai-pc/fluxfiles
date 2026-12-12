@@ -46,10 +46,12 @@ export function editor() {
 
         async openEditor(file) {
             if (!file || !this.canEditFile(file) || this._editorOpening) return;
+            // Read at click time, like the pre-chunk code did: the chunk may take a moment to load.
+            const disk = this.currentDisk;
             this._editorOpening = true;
             let ok;
             try { ok = await this.ensureFeature('editor', ['_openEditor']); } finally { this._editorOpening = false; }
-            if (ok) await this._openEditor(file);
+            if (ok) await this._openEditor(file, disk);
         },
     };
 }

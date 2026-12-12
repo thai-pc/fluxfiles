@@ -6,6 +6,7 @@ import template from './template.html';
 window.FluxFilesUI.__define('chmod', {
     state: {
         chmodFile: null,
+        chmodDisk: '',   // the disk the file was opened on; Apply goes back to it
         chmodBits: 0,          // 0-511 (octal 000-777)
         chmodLoading: false,
         chmodError: '',
@@ -14,14 +15,15 @@ window.FluxFilesUI.__define('chmod', {
         chmodPresets: ['600', '640', '644', '700', '750', '755'],
     },
     methods: {
-        async _openChmod(file) {
+        async _openChmod(file, disk) {
             this.chmodFile = file;
+            this.chmodDisk = disk;
             this.showChmod = true;
             this.chmodError = '';
             this.chmodLoading = true;
             try {
                 const data = await this.api('GET',
-                    '/api/fm/chmod?disk=' + encodeURIComponent(this.currentDisk) +
+                    '/api/fm/chmod?disk=' + encodeURIComponent(disk) +
                     '&path=' + encodeURIComponent(file.key));
                 this.chmodBits = parseInt(data.mode, 8) || 0;
                 this.chmodText = this.chmodOctal;
@@ -60,7 +62,7 @@ window.FluxFilesUI.__define('chmod', {
             this.chmodError = '';
             try {
                 await this.api('POST', '/api/fm/chmod', {
-                    disk: this.currentDisk, path: this.chmodFile.key, mode: this.chmodOctal,
+                    disk: this.chmodDisk, path: this.chmodFile.key, mode: this.chmodOctal,
                 });
                 this.showToast(this.t('chmod.applied') || 'Permissions updated');
                 this.closeChmod();
