@@ -45,10 +45,11 @@ final class Uploads
     public const MAX_EDIT_BYTES = 5 * 1024 * 1024;
 
     /**
-     * Largest upload `strip_exif` reads into memory to rewrite. Photos are far
-     * below this; a bigger file is stored as-is rather than risk the memory limit.
+     * Largest file `strip_exif` reads into memory to rewrite (uploads and zip
+     * entries alike). Photos are far below this; a bigger file is stored as-is
+     * rather than risk the memory limit.
      */
-    private const STRIP_EXIF_MAX = 64 * 1024 * 1024;
+    public const STRIP_EXIF_MAX = 64 * 1024 * 1024;
 
     /** Tighter ceiling for PUT presigns specifically — see presign()'s use of it. */
     private const MAX_PUT_PRESIGN_TTL = 900; // 15 minutes
@@ -68,192 +69,22 @@ final class Uploads
         $this->media = $media;
     }
 
-    private function assertDisk(string $disk): void
-    {
-        $this->access->assertDisk($disk);
-    }
-
-    private function assertExt(string $ext): void
-    {
-        $this->names->assertExt($ext);
-    }
-
-    private function assertNoActiveHold(string $disk, string $scopedPath): void
-    {
-        $this->access->assertNoActiveHold($disk, $scopedPath);
-    }
-
-    private function assertNoPii(string $localPath, string $name): void
-    {
-        $this->guard->assertNoPii($localPath, $name);
-    }
-
-    private function assertNoVirus(string $localPath, string $name): void
-    {
-        $this->guard->assertNoVirus($localPath, $name);
-    }
-
-    private function assertNotHidden(string $scopedPath): void
-    {
-        $this->access->assertNotHidden($scopedPath);
-    }
-
-    private function assertNotSystem(string $scopedPath, string $disk = ''): void
-    {
-        $this->access->assertNotSystem($scopedPath, $disk);
-    }
-
-    private function assertOwner(string $disk, string $scopedPath): void
-    {
-        $this->access->assertOwner($disk, $scopedPath);
-    }
-
-    private function assertPerm(string $perm): void
-    {
-        $this->access->assertPerm($perm);
-    }
-
-    private function assertSafeFilename(string $name): void
-    {
-        $this->names->assertSafeFilename($name);
-    }
-
-    private function assertUploadSize(float $sizeMb): void
-    {
-        $this->names->assertUploadSize($sizeMb);
-    }
-
-    private function assertValidName(string $name, bool $checkChars = true): void
-    {
-        $this->names->assertValidName($name, $checkChars);
-    }
-
-    private function beginIndexBatch(string $disk): void
-    {
-        $this->metaSync->beginIndexBatch($disk);
-    }
-
-    private function copyMetadata(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $sameBytes = true, ?array $srcMeta = null, bool $fresh = false, bool $moved = false): void
-    {
-        $this->metaSync->copyMetadata($srcDisk, $srcKey, $dstDisk, $dstKey, $sameBytes, $srcMeta, $fresh, $moved);
-    }
-
-    private function downloadUrl(string $disk, string $key, ?string $version = null): ?string
-    {
-        return $this->media->downloadUrl($disk, $key, $version);
-    }
-
-    private function downloadVariants(string $disk, string $key, array $known = []): ?array
-    {
-        return $this->media->downloadVariants($disk, $key, $known);
-    }
-
-    private function endIndexBatch(string $disk): void
-    {
-        $this->metaSync->endIndexBatch($disk);
-    }
-
-    private function fileUrl(string $disk, string $path, ?string $version = null): string
-    {
-        return $this->media->fileUrl($disk, $path, $version);
-    }
-
-    private function gatedLocalUrl(string $disk, string $path): string
-    {
-        return $this->media->gatedLocalUrl($disk, $path);
-    }
-
-    private function isGatedLocal(array $config): bool
-    {
-        return $this->media->isGatedLocal($config);
-    }
-
-    private function keepVersion(string $disk, string $scopedKey, $fs): void
-    {
-        $this->guard->keepVersion($disk, $scopedKey, $fs);
-    }
-
-    private function outKey(string $key): string
-    {
-        return $this->access->outKey($key);
-    }
-
-    private function presignDisposition(string $path): string
-    {
-        return $this->media->presignDisposition($path);
-    }
-
-    private function quotaCheck(string $disk, int $bytes, int $files): void
-    {
-        $this->guard->quotaCheck($disk, $bytes, $files);
-    }
-
-    private function recordModuleWrite(string $disk, string $key, bool $isNew, int $size, ?string $hash, ?string $mime, ?array $dims): void
-    {
-        $this->metaSync->recordModuleWrite($disk, $key, $isNew, $size, $hash, $mime, $dims);
-    }
-
-    private function s3WriteConfig(string $disk, string $key, array $data): array
-    {
-        return $this->metaSync->s3WriteConfig($disk, $key, $data);
-    }
-
-    private function s3WriteConfigFor(string $disk, string $key, bool $exists): array
-    {
-        return $this->metaSync->s3WriteConfigFor($disk, $key, $exists);
-    }
-
-    private function scopedPath(string $path): string
-    {
-        return $this->access->scopedPath($path);
-    }
-
-    private function uniqueName($fs, string $dirUser, string $name, array $planned = []): string
-    {
-        return $this->names->uniqueName($fs, $dirUser, $name, $planned);
-    }
-
-    private function unscopeItems(array $items): array
-    {
-        return $this->access->unscopeItems($items);
-    }
-
-    private function validateScopedPath(string $scopedPath, string $disk = ''): string
-    {
-        return $this->access->validateScopedPath($scopedPath, $disk);
-    }
-
-    private function validateUploadName(string $name, int $sizeBytes = 0): void
-    {
-        $this->names->validateUploadName($name, $sizeBytes);
-    }
-
-    private function variantUrls(string $disk, array $processed): ?array
-    {
-        return $this->media->variantUrls($disk, $processed);
-    }
-
-    private static function presignContentType(string $path): string
-    {
-        return MediaUrl::presignContentType($path);
-    }
-
     public function upload(string $disk, string $path, array $file, bool $forceUpload = false): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
 
         $name = $file['name'] ?? '';
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-        $this->assertExt($ext);
-        $this->assertSafeFilename($name);
+        $this->names->assertExt($ext);
+        $this->names->assertSafeFilename($name);
         // Same name rule as rename()/mkdir() — assertSafeFilename() only blocks
         // dangerous EXTENSIONS, so without this an uploaded name could still carry
         // <>:"|?* or control chars (or be too long for its sidecar) into storage.
-        $this->assertValidName($name);
+        $this->names->assertValidName($name);
 
         $sizeMb = ($file['size'] ?? 0) / (1024 * 1024);
-        $this->assertUploadSize($sizeMb);
+        $this->names->assertUploadSize($sizeMb);
 
         // Where the bytes will land, judged BEFORE anything reads or scans them: scope,
         // system path, final leaf, hidden names (WriteGuard::uploadTarget).
@@ -268,11 +99,11 @@ final class Uploads
         // bytes, so an infected upload costs only the cheap guards above and no
         // infected byte ever reaches storage. Scans the ORIGINAL upload: optimize
         // below derives from it, so scanning the original covers both.
-        $this->assertNoVirus($file['tmp_name'], $name);
+        $this->guard->assertNoVirus($file['tmp_name'], $name);
 
         // PII scan (paid DLP module), same "before anything reads or rewrites the
         // bytes" placement as the virus scan above. Scans the ORIGINAL upload.
-        $this->assertNoPii($file['tmp_name'], $name);
+        $this->guard->assertNoPii($file['tmp_name'], $name);
 
         // Privacy: drop EXIF/GPS/XMP before the bytes are hashed, measured, given
         // variants or written — so nothing downstream ever sees the location.
@@ -307,8 +138,8 @@ final class Uploads
                     $newName = preg_replace('/\.[^.\/]+$/', '', $name) . '.' . ($opt['ext'] ?? 'webp');
                     // Re-apply the same upload guards to the new name (allowed_ext / dangerous-ext).
                     $newExt = strtolower(pathinfo($newName, PATHINFO_EXTENSION));
-                    $this->assertExt($newExt);
-                    $this->assertSafeFilename($newName);
+                    $this->names->assertExt($newExt);
+                    $this->names->assertSafeFilename($newName);
                     // ...and the rest of the name rules (characters, length, leaf, hidden, system path).
                     $newScoped = $this->guard->uploadTarget($disk, $path, $newName);
                     if (@file_put_contents($file['tmp_name'], $opt['data']) !== false) {
@@ -335,13 +166,13 @@ final class Uploads
                 $existingKey = $existing['file_key'];
                 $isSystem = ReservedPaths::isReservedKey($existingKey);
                 if (!$isSystem && $fs->fileExists($existingKey)) {
-                    return $this->unscopeItems([[
+                    return $this->access->unscopeItems([[
                         'key'       => $existingKey,
-                        'url'       => $this->downloadUrl($disk, $existingKey),
+                        'url'       => $this->media->downloadUrl($disk, $existingKey),
                         'name'      => basename($existingKey),
                         'duplicate' => true,
                         'message'   => 'File already exists. Use force_upload to override.',
-                        'variants'  => $this->downloadVariants($disk, $existingKey),
+                        'variants'  => $this->media->downloadVariants($disk, $existingKey),
                     ]])[0];
                 }
                 // Stale / invalid hash entry — purge so it doesn't keep blocking uploads.
@@ -361,7 +192,7 @@ final class Uploads
                 throw new ApiException('A file with this name already exists', 409, 'name_conflict', ['name' => $name]);
             }
             // 'rename' → append -1, -2, … to the base name (extension preserved).
-            $name   = $this->uniqueName($fs, rtrim($path, '/'), $name);
+            $name   = $this->names->uniqueName($fs, rtrim($path, '/'), $name);
             // uniqueName() can push a long name past the length limit: judge the new key by every name rule.
             $scoped = $this->guard->uploadTarget($disk, $path, $name);
         }
@@ -373,9 +204,9 @@ final class Uploads
         // module) before replacing it.
         $existedBefore = $fs->fileExists($scoped);
         if ($existedBefore) {
-            $this->assertOwner($disk, $scoped);
-            $this->assertNoActiveHold($disk, $scoped);
-            $this->keepVersion($disk, $scoped, $fs);
+            $this->access->assertOwner($disk, $scoped);
+            $this->access->assertNoActiveHold($disk, $scoped);
+            $this->guard->keepVersion($disk, $scoped, $fs);
         }
 
         $stream = fopen($file['tmp_name'], 'r');
@@ -384,7 +215,7 @@ final class Uploads
         }
 
         try {
-            $fs->writeStream($scoped, $stream, $this->s3WriteConfig($disk, $scoped, ['uploaded_by' => $this->ctx->claims->userId]));
+            $fs->writeStream($scoped, $stream, $this->metaSync->s3WriteConfig($disk, $scoped, ['uploaded_by' => $this->ctx->claims->userId]));
         } finally {
             if (is_resource($stream)) {
                 fclose($stream);
@@ -395,7 +226,7 @@ final class Uploads
         // bookkeeping fails the bytes are already on disk: remove a NEW object rather
         // than leave an ownerless orphan (assertOwner allows ownerless files).
         try {
-            $this->beginIndexBatch($disk);
+            $this->metaSync->beginIndexBatch($disk);
             try {
                 // Track parent directories for global folder search — only now that the
                 // write happened, so a refused upload leaves no folder-index entry.
@@ -429,7 +260,7 @@ final class Uploads
                 }
                 $this->ctx->meta->save($disk, $scoped, $attrs);
             } finally {
-                $this->endIndexBatch($disk);
+                $this->metaSync->endIndexBatch($disk);
             }
         } catch (\Throwable $e) {
             if (!$existedBefore) {
@@ -443,7 +274,7 @@ final class Uploads
         // surface them on the upload result so the UI can toast "saved N".
         $result = [
             'key'      => $scoped,
-            'url'      => $this->downloadUrl($disk, $scoped),
+            'url'      => $this->media->downloadUrl($disk, $scoped),
             'size'     => $file['size'],
             'name'     => $name,
             'variants' => null,
@@ -466,7 +297,7 @@ final class Uploads
         if ($this->ctx->imageOptimizer->isImage($name)) {
             try {
                 $variants = $this->ctx->imageOptimizer->process($fs, $scoped, $file['tmp_name']);
-                $result['variants'] = $this->variantUrls($disk, $variants);
+                $result['variants'] = $this->media->variantUrls($disk, $variants);
             } catch (\Throwable $e) {
                 \FluxFiles\Log::warn('FluxFiles: Image optimization failed — ' . $e->getMessage());
             }
@@ -477,7 +308,7 @@ final class Uploads
             $raster = MediaPoster::render($file['tmp_name'], $name);
             $poster = $raster !== null ? $this->ctx->imageOptimizer->writePosterThumb($fs, $scoped, $raster) : null;
             if ($poster !== null && $this->ctx->claims->allowDownload) {
-                $result['poster'] = $this->fileUrl($disk, $poster['key']);
+                $result['poster'] = $this->media->fileUrl($disk, $poster['key']);
             }
         }
 
@@ -512,7 +343,7 @@ final class Uploads
         }
 
         $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
-        return $this->unscopeItems([$result])[0];
+        return $this->access->unscopeItems([$result])[0];
     }
 
     /**
@@ -522,10 +353,10 @@ final class Uploads
      */
     public function validateChunkUpload(string $disk, string $key, int $size, bool $resolveCollision = false, bool $snapshotOnFinish = false): string
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
-        $key = $this->validateScopedPath($key, $disk);
-        $this->validateUploadName(basename($key), $size);
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
+        $key = $this->access->validateScopedPath($key, $disk);
+        $this->names->validateUploadName(basename($key), $size);
         $fs = $this->ctx->disks->disk($disk);
         if ($fs->fileExists($key) && $this->ctx->claims->uploadCollision !== 'overwrite') {
             if (!$resolveCollision || $this->ctx->claims->uploadCollision === 'reject') {
@@ -533,12 +364,12 @@ final class Uploads
             }
             $dir = dirname($key);
             $dir = $dir === '.' ? '' : $dir;
-            $key = ($dir === '' ? '' : $dir . '/') . $this->uniqueName($fs, $dir, basename($key));
+            $key = ($dir === '' ? '' : $dir . '/') . $this->names->uniqueName($fs, $dir, basename($key));
         }
         $exists = $fs->fileExists($key);
         if ($exists) {
-            $this->assertOwner($disk, $key);
-            $this->assertNoActiveHold($disk, $key);
+            $this->access->assertOwner($disk, $key);
+            $this->access->assertNoActiveHold($disk, $key);
             // S3 multipart bytes never pass through this server, so the pre-overwrite
             // snapshot can't be taken (the tus finish goes through upload(), which can).
             if (!$snapshotOnFinish) {
@@ -550,7 +381,7 @@ final class Uploads
         }
         if ($this->ctx->quotaManager !== null) {
             $delta = $size - ($exists ? (int) $fs->fileSize($key) : 0);
-            $this->quotaCheck($disk, $delta, $exists ? 0 : 1);
+            $this->guard->quotaCheck($disk, $delta, $exists ? 0 : 1);
         }
         return $key;
     }
@@ -568,7 +399,7 @@ final class Uploads
         if (!($this->ctx->meta instanceof Metadata\OwnerInObjectHeaders)) {
             return [];
         }
-        return $this->s3WriteConfig($disk, $key, ['uploaded_by' => $this->ctx->claims->userId])['Metadata'] ?? [];
+        return $this->metaSync->s3WriteConfig($disk, $key, ['uploaded_by' => $this->ctx->claims->userId])['Metadata'] ?? [];
     }
 
     /**
@@ -583,9 +414,9 @@ final class Uploads
      */
     public function putContent(string $disk, string $path, string $content): array
     {
-        $this->assertDisk($disk);
+        $this->access->assertDisk($disk);
         $this->guard->assertCodeEditAllowed();
-        $this->assertPerm('write');
+        $this->access->assertPerm('write');
         $scoped = $this->guard->checkEdit($disk, $path);
 
         if (strlen($content) > self::MAX_EDIT_BYTES) {
@@ -606,8 +437,8 @@ final class Uploads
 
         // Snapshot the current content before overwriting it (Versioning module) —
         // the editor's repeated saves are the prime "give me the old one back" case.
-        $this->keepVersion($disk, $scoped, $fs);
-        $fs->write($scoped, $content, $this->s3WriteConfigFor($disk, $scoped, true));
+        $this->guard->keepVersion($disk, $scoped, $fs);
+        $fs->write($scoped, $content, $this->metaSync->s3WriteConfigFor($disk, $scoped, true));
         $this->ctx->meta->save($disk, $scoped, ['size' => strlen($content), 'modified' => time()]);
         $this->ctx->meta->saveHash($disk, $scoped, hash('sha256', $content));
         $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
@@ -616,7 +447,7 @@ final class Uploads
 
     public function presign(string $disk, string $path, string $method, int $ttl, int $sizeBytes = 0): array
     {
-        $this->assertDisk($disk);
+        $this->access->assertDisk($disk);
 
         if (!in_array($method, ['GET', 'PUT', 'POST'], true)) {
             throw new ApiException('Invalid presign method: must be GET, PUT or POST', 400);
@@ -632,7 +463,7 @@ final class Uploads
             throw new ApiException('Downloading the original is not allowed', 403, 'download_forbidden');
         }
 
-        $this->assertPerm($method === 'GET' ? 'read' : 'write');
+        $this->access->assertPerm($method === 'GET' ? 'read' : 'write');
 
         if ($ttl < 1) {
             $ttl = 3600;
@@ -650,9 +481,9 @@ final class Uploads
             $ttl = self::MAX_PUT_PRESIGN_TTL;
         }
 
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped);
-        $this->assertNotHidden($scoped);
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped);
+        $this->access->assertNotHidden($scoped);
         $config = $this->ctx->disks->config($disk);
 
         if (($config['driver'] ?? '') !== 's3') {
@@ -660,10 +491,10 @@ final class Uploads
             // tokened /api/fm/stream URL instead so a <video>/<audio> element on
             // these disks can also recover from an expired stream token (the same
             // /api/fm/presign call the S3 branch below serves).
-            if ($method === 'GET' && ($this->isGatedLocal($config) || (($config['driver'] ?? '') === 'sftp' && $this->ctx->streamSecret !== ''))) {
+            if ($method === 'GET' && ($this->media->isGatedLocal($config) || (($config['driver'] ?? '') === 'sftp' && $this->ctx->streamSecret !== ''))) {
                 $streamTtl = $this->ctx->claims->streamTokenTtl > 0 ? $this->ctx->claims->streamTokenTtl : 3600;
                 return [
-                    'url'        => $this->gatedLocalUrl($disk, $scoped),
+                    'url'        => $this->media->gatedLocalUrl($disk, $scoped),
                     'expires_at' => time() + $streamTtl,
                 ];
             }
@@ -675,7 +506,7 @@ final class Uploads
             if ($sizeBytes <= 0) {
                 throw new ApiException('Missing required field: size', 400, 'missing_param');
             }
-            $this->validateUploadName(basename($scoped), $sizeBytes);
+            $this->names->validateUploadName(basename($scoped), $sizeBytes);
 
             $fs = $this->ctx->disks->disk($disk);
             $exists = false;
@@ -691,14 +522,14 @@ final class Uploads
                     throw new ApiException('A file with this name already exists', 409, 'name_conflict', ['name' => basename($scoped)]);
                 }
                 $dirUser = dirname($path) === '.' ? '' : trim(str_replace('\\', '/', dirname($path)), '/');
-                $name    = $this->uniqueName($fs, $dirUser, basename($scoped));
+                $name    = $this->names->uniqueName($fs, $dirUser, basename($scoped));
                 // uniqueName() can push a long name past the length limit: judge the new key by every name rule.
                 $scoped  = $this->guard->uploadTarget($disk, $dirUser, $name);
                 $exists = false;
             }
             if ($exists) {
-                $this->assertOwner($disk, $scoped);
-                $this->assertNoActiveHold($disk, $scoped);
+                $this->access->assertOwner($disk, $scoped);
+                $this->access->assertNoActiveHold($disk, $scoped);
                 // The bytes never pass through this server, so the pre-overwrite snapshot
                 // (Versioning) cannot be taken at the moment of replacement. Taking it at
                 // mint time would miss any edit made during the URL's lifetime, so refuse.
@@ -716,7 +547,7 @@ final class Uploads
         $bucket = $config['bucket'] ?? '';
 
         if ($method === 'POST') {
-            return $this->presignPost($client, $config, $bucket, $scoped, $ttl, $sizeBytes, $metadata) + ['path' => $this->outKey($scoped)];
+            return $this->presignPost($client, $config, $bucket, $scoped, $ttl, $sizeBytes, $metadata) + ['path' => $this->access->outKey($scoped)];
         }
 
         $params = [
@@ -735,15 +566,15 @@ final class Uploads
             // is the disposition: every PUT-uploaded object is stored as an attachment,
             // so a `.png` sent as text/html still never renders as a page from a public
             // bucket. (<img>/<video> ignore the disposition; POST pins the type itself.)
-            $typeHeaders = ['ContentType' => self::presignContentType($scoped), 'ContentDisposition' => 'attachment'];
+            $typeHeaders = ['ContentType' => MediaUrl::presignContentType($scoped), 'ContentDisposition' => 'attachment'];
             $params['ContentDisposition'] = 'attachment';
         }
         // Same reasoning as fileUrl()'s presign path: an inline .svg/.html executes in
         // the bucket's origin, so sign the disposition in rather than letting R2/S3
         // serve it with whatever Content-Type it stored.
         if ($method === 'GET') {
-            $params['ResponseContentDisposition'] = $this->presignDisposition($scoped);
-            $params['ResponseContentType'] = self::presignContentType($scoped);
+            $params['ResponseContentDisposition'] = $this->media->presignDisposition($scoped);
+            $params['ResponseContentType'] = MediaUrl::presignContentType($scoped);
         }
         // NOT signing the declared size into the URL — `ContentLength` cannot be:
         // the AWS SDK's SignatureV4::getHeaderBlacklist() drops `content-length`
@@ -775,7 +606,7 @@ final class Uploads
             'expires_at' => time() + $ttl,
         ];
         if ($method === 'PUT') {
-            $out['path']    = $this->outKey($scoped);
+            $out['path']    = $this->access->outKey($scoped);
             $out['headers'] = ['Content-Type' => $typeHeaders['ContentType'], 'Content-Disposition' => 'attachment'];
             foreach ($metadata as $k => $v) {
                 $out['headers']['x-amz-meta-' . $k] = $v;
@@ -794,7 +625,7 @@ final class Uploads
      */
     private function presignMetadata(string $disk, string $scoped, bool $exists): array
     {
-        $m = $this->s3WriteConfigFor($disk, $scoped, $exists)['Metadata'] ?? [];
+        $m = $this->metaSync->s3WriteConfigFor($disk, $scoped, $exists)['Metadata'] ?? [];
         return array_filter(
             array_map('strval', $m),
             static fn ($v) => $v !== '' && preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/', $v) === 1
@@ -827,7 +658,7 @@ final class Uploads
                 'presign_post_unsupported'
             );
         }
-        $contentType = self::presignContentType($scoped);
+        $contentType = MediaUrl::presignContentType($scoped);
         $fields = ['key' => $scoped, 'Content-Type' => $contentType];
         $conditions = [
             ['bucket' => $bucket],
@@ -895,9 +726,9 @@ final class Uploads
         // In-place overwrite (AI/C2PA output onto its source, version restore,
         // in-place crop/watermark) → snapshot first, like upload()/putContent().
         if ($existing !== null) {
-            $this->keepVersion($disk, $scopedPath, $fs);
+            $this->guard->keepVersion($disk, $scopedPath, $fs);
         }
-        $fs->write($scopedPath, $content, $this->s3WriteConfigFor($disk, $scopedPath, $existing !== null));
+        $fs->write($scopedPath, $content, $this->metaSync->s3WriteConfigFor($disk, $scopedPath, $existing !== null));
 
         $mime = null;
         if (class_exists(\finfo::class)) {
@@ -905,7 +736,7 @@ final class Uploads
             $mime = is_string($m) && $m !== '' ? $m : null;
         }
         $dims = $this->ctx->imageOptimizer->isImage($scopedPath) ? @getimagesizefromstring($content) : false;
-        $this->recordModuleWrite($disk, $scopedPath, $existing === null, strlen($content),
+        $this->metaSync->recordModuleWrite($disk, $scopedPath, $existing === null, strlen($content),
             hash('sha256', $content), $mime, is_array($dims) ? $dims : null);
     }
 
@@ -954,7 +785,7 @@ final class Uploads
         if ($srcDisk === $dstDisk && $srcScopedPath === $dstScopedPath) {
             return;
         }
-        $this->copyMetadata($srcDisk, $srcScopedPath, $dstDisk, $dstScopedPath);
+        $this->metaSync->copyMetadata($srcDisk, $srcScopedPath, $dstDisk, $dstScopedPath);
         $this->ctx->meta->trackParents($dstDisk, $dstScopedPath);
     }
 
@@ -995,10 +826,10 @@ final class Uploads
             $this->guard->checkQuota($disk, $scopedPath, (int) filesize($tmp));
 
             if ($this->ctx->virusScanner !== null) {
-                $this->assertNoVirus($tmp, basename($scopedPath));
+                $this->guard->assertNoVirus($tmp, basename($scopedPath));
             }
             if ($this->ctx->dlpScanner !== null) {
-                $this->assertNoPii($tmp, basename($scopedPath));
+                $this->guard->assertNoPii($tmp, basename($scopedPath));
             }
             $in = fopen($tmp, 'rb');
             if ($in === false) {
@@ -1008,16 +839,16 @@ final class Uploads
             // module) — same as upload()'s overwrite path. owner_only was already
             // enforced by WriteGuard::check() above.
             if ($fs->fileExists($scopedPath)) {
-                $this->keepVersion($disk, $scopedPath, $fs);
+                $this->guard->keepVersion($disk, $scopedPath, $fs);
             }
             $isNew = !$fs->fileExists($scopedPath);
-            $fs->writeStream($scopedPath, $in, $this->s3WriteConfigFor($disk, $scopedPath, !$isNew));
+            $fs->writeStream($scopedPath, $in, $this->metaSync->s3WriteConfigFor($disk, $scopedPath, !$isNew));
             if (is_resource($in)) { fclose($in); }
 
             $mime = @mime_content_type($tmp);
             $dims = $this->ctx->imageOptimizer->isImage($scopedPath) ? @getimagesize($tmp) : false;
             $hash = hash_file('sha256', $tmp);
-            $this->recordModuleWrite($disk, $scopedPath, $isNew, (int) filesize($tmp),
+            $this->metaSync->recordModuleWrite($disk, $scopedPath, $isNew, (int) filesize($tmp),
                 $hash === false ? null : $hash, is_string($mime) && $mime !== '' ? $mime : null,
                 is_array($dims) ? $dims : null);
         } finally {

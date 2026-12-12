@@ -35,10 +35,6 @@ final class MediaUrl
         $this->metaSync = $metaSync;
     }
 
-    private function variantKey(string $key, string $size): string
-    {
-        return $this->metaSync->variantKey($key, $size);
-    }
     /**
      * @param array<string,array<string,string>> $known existingVariants() result; a
      *        folder missing from it falls back to a per-file fileExists()
@@ -52,7 +48,7 @@ final class MediaUrl
         $variants = [];
 
         foreach (['thumb', 'medium', 'large'] as $size) {
-            $vk = $this->variantKey($key, $size);
+            $vk = $this->metaSync->variantKey($key, $size);
             if ($this->variantExists($disk, $vk, $known)) {
                 $variants[$size] = [
                     'url' => $this->fileUrl($disk, $vk, $known[dirname($vk)][$vk] ?? null),
@@ -109,7 +105,7 @@ final class MediaUrl
             }
             $key = (string) $it['key'];
             if ($this->ctx->imageOptimizer->isImage($key) || MediaPoster::kindFor($key) !== null) {
-                $dir = dirname($this->variantKey($key, 'thumb'));
+                $dir = dirname($this->metaSync->variantKey($key, 'thumb'));
                 $count[$dir] = ($count[$dir] ?? 0) + 1;
             }
         }
@@ -437,6 +433,22 @@ final class MediaUrl
             \FluxFiles\Log::warn('FluxFiles: presign GET URL failed — ' . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * Content-Type (by extension) and, for a type not safe to render inline, an
+     * attachment Content-Disposition, for any write that creates an S3 object.
+     *
+     * @return array{ContentType:string,ContentDisposition?:string}
+     */
+    public static function s3TypeHeaders(string $key): array
+    {
+        $type = self::presignContentType($key);
+        $out = ['ContentType' => $type];
+        if (!preg_match('#^(video/|audio/|image/(?!svg))|^application/pdf$#', $type)) {
+            $out['ContentDisposition'] = 'attachment';
+        }
+        return $out;
     }
 
     /**

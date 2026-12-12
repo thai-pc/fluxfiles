@@ -94,7 +94,7 @@ test('MED-2: extractZip checks every entry target with the disk (source guard)',
     // (other Files\* parts carry the same call, so scan Zip.php and the extractZip body only).
     $src = (string) file_get_contents(__DIR__ . '/../../api/Files/Zip.php');
     $src = substr($src, (int) strpos($src, 'function extractZip('));
-    assertTrue(strpos($src, '$this->assertNotSystem($target, $disk);') !== false, 'per-entry disk-aware guard present');
+    assertTrue(strpos($src, '$this->access->assertNotSystem($target, $disk);') !== false, 'per-entry disk-aware guard present');
     $guard = (string) file_get_contents(__DIR__ . '/../../api/Files/WriteGuard.php');
     assertTrue(strpos($guard, '$this->access->validateScopedPath($intent->key, $intent->disk)') !== false, 'module write helpers re-validate');
 });

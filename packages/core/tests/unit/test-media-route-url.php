@@ -33,9 +33,8 @@ $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root]]);
 $fm = new FileManager($dm, new Claims('u', ['read'], ['local'], '', 10, null, 0), new StorageMetadataHandler($dm));
 $url = function (string $base, string $route) use ($fm): string {
     $fm->setApiBasePath($base);
-    $m = new ReflectionMethod(FileManager::class, 'mediaRouteUrl');
-    $m->setAccessible(true);
-    return $m->invoke($fm, $route, 'a+b/c=');
+    $media = (new ReflectionMethod(FileManager::class, 'media'))->invoke($fm);
+    return $media->mediaRouteUrl($route, 'a+b/c=');
 };
 
 echo "\n══ media route URL ══\n\n";
