@@ -2260,7 +2260,7 @@ test('lazy UI chunks (assets/ui, FM_CHUNK_VER) are reachable through the WP asse
     $re = '#^(?:' . str_replace('#', '\\#', $rm[1]) . ')$#';
     $main = (string) file_get_contents(__DIR__ . '/../../core/assets/src/main.js');
     assertTrue(preg_match('/^const FM_CHUNK_VER = \\{(.*)\\}; \\/\\/ chunk-ver$/m', $main, $cm) === 1, 'FM_CHUNK_VER found');
-    assertTrue(preg_match_all("/([a-z0-9-]+): '[0-9a-f]{10}'/", $cm[1], $names) > 0, 'at least one chunk');
+    assertTrue(preg_match_all("/'([a-z0-9-]+)': '[0-9a-f]{10}'/", $cm[1], $names) > 0, 'at least one chunk');
     foreach ($names[1] as $n) {
         assertTrue(preg_match($re, "ui/$n.min.js") === 1 && preg_match($re, "ui/$n.js") === 1, "route admits ui/{$n}[.min].js");
     }

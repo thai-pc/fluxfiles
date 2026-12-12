@@ -5367,7 +5367,7 @@
       async openAbout(ev) {
         if (!this.aboutEnabled) return;
         this._aboutOpener = ev && ev.currentTarget || document.activeElement;
-        if (await this.ensureFeature("about")) this._openAbout();
+        if (await this.ensureFeature("about", ["_openAbout"])) this._openAbout();
       },
       // Optional self-hosted PDF-tools URL (Stirling-PDF) from the token. When set, a
       // "PDF tools" button embeds it — merge/split/OCR/convert on the operator's own
@@ -6260,9 +6260,12 @@
     return {
       // Resolves true once the chunk is loaded and mixed in, false (after a toast) when it
       // could not be fetched. A failure is not cached, so the next attempt retries.
-      async ensureFeature(name) {
+      // `need` names the members the caller is about to use: a chunk that lacks one (an old
+      // cached chunk next to a newer fm.js, or the reverse) fails the same way a 404 does.
+      async ensureFeature(name, need = []) {
         try {
           loader.apply(this, name, await loader.load(name));
+          for (const m of need) if (this[m] === void 0) throw new Error("UI chunk " + name + " lacks " + m);
           return true;
         } catch (e) {
           console.warn("[FluxFiles]", e);
@@ -6368,7 +6371,7 @@
   })();
   var _cmStore = /* @__PURE__ */ new WeakMap();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { about: "1229efea91" };
+  var FM_CHUNK_VER = { "about": "1229efea91" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

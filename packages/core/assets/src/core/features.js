@@ -6,9 +6,12 @@ export function features(loader) {
     return {
         // Resolves true once the chunk is loaded and mixed in, false (after a toast) when it
         // could not be fetched. A failure is not cached, so the next attempt retries.
-        async ensureFeature(name) {
+        // `need` names the members the caller is about to use: a chunk that lacks one (an old
+        // cached chunk next to a newer fm.js, or the reverse) fails the same way a 404 does.
+        async ensureFeature(name, need = []) {
             try {
                 loader.apply(this, name, await loader.load(name));
+                for (const m of need) if (this[m] === undefined) throw new Error('UI chunk ' + name + ' lacks ' + m);
                 return true;
             } catch (e) {
                 console.warn('[FluxFiles]', e);

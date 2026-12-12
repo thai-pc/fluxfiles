@@ -11,7 +11,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from '
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const assets = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'core', 'assets');
+// An optional argv[2] points at another assets dir (tests/unit/test-ui-chunks.php stamps a synthetic one).
+const assets = process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'core', 'assets');
 
 function files(dir, rel = '') {
     let out = [];
@@ -37,7 +38,7 @@ function chunkVers() {
     const out = [];
     for (const f of existsSync(dir) ? readdirSync(dir).sort() : []) {
         const m = /^([a-z0-9-]+)\.min\.js$/.exec(f);
-        if (m) out.push(`${m[1]}: '${createHash('md5').update(readFileSync(join(dir, f))).digest('hex').slice(0, 10)}'`);
+        if (m) out.push(`'${m[1]}': '${createHash('md5').update(readFileSync(join(dir, f))).digest('hex').slice(0, 10)}'`);
     }
     return out;
 }

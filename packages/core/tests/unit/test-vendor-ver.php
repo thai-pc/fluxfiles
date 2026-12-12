@@ -49,7 +49,7 @@ check('no leftover FM_ASSETS_VER', !str_contains($js, 'FM_ASSETS_VER'));
 echo "\nFM_CHUNK_VER matches assets/ui/*.min.js\n";
 check('src/main.js declares FM_CHUNK_VER', preg_match("/^const FM_CHUNK_VER = \\{ (.*) \\}; \\/\\/ chunk-ver\$/m", $js, $cm) === 1);
 $stamped = [];
-preg_match_all("/([a-z0-9-]+): '([0-9a-f]{10})'/", $cm[1] ?? '', $pairs, PREG_SET_ORDER);
+preg_match_all("/'([a-z0-9-]+)': '([0-9a-f]{10})'/", $cm[1] ?? '', $pairs, PREG_SET_ORDER);
 foreach ($pairs as [, $n, $h]) {
     $stamped[$n] = $h;
 }

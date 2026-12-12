@@ -114,7 +114,7 @@ if (isset($files['assets/fm.js'])) {
     if (preg_match('/\bFM_CHUNK_VER = \{([^}]*)\}/', $fm, $cm) !== 1) {
         $fail('assets/fm.js: FM_CHUNK_VER not found (is it stamped?)');
     } else {
-        preg_match_all("/([a-z0-9-]+): \"([0-9a-f]{10})\"/", $cm[1], $chunks, PREG_SET_ORDER);
+        preg_match_all("/[\"']?([a-z0-9-]+)[\"']?: \"([0-9a-f]{10})\"/", $cm[1], $chunks, PREG_SET_ORDER);
         if ($chunks === []) {
             $fail('assets/fm.js: FM_CHUNK_VER lists no chunk');
         }

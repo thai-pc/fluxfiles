@@ -18,26 +18,60 @@ function trackChunks(page: Page): string[] {
 
 test('no chunk loads at boot; About fetches exactly one chunk, once, even on a double click', async ({ page }) => {
   const chunks = trackChunks(page);
+  // Chromium merges two in-flight requests for one URL, so count the DOM side too: <script>
+  // elements added for a chunk, and renders into a host element.
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__chunkScripts = 0;
+    w.__hostRenders = 0;
+    new MutationObserver((recs) => {
+      for (const r of recs) {
+        if ((r.target as any).dataset && (r.target as any).dataset.ffHost && r.addedNodes.length) w.__hostRenders++;
+        for (const n of Array.from(r.addedNodes) as any[]) {
+          if (n.tagName === 'SCRIPT' && /\/ui\//.test(n.src || '')) w.__chunkScripts++;
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
   await openManager(page, mintToken());
   await page.waitForLoadState('networkidle');
   expect(chunks).toEqual([]);
   // the host element is reserved but empty until the chunk renders into it
   expect(await page.locator('[data-ff-host="about"]').evaluate((e) => e.children.length)).toBe(0);
 
-  await page.locator('.ff-about-link').dblclick();
+  // Hold the chunk for 300 ms so the second click lands while the first load is in flight:
+  // without the in-flight de-dup that is two requests, without the per-root guard in apply()
+  // it is two rendered dialogs.
+  await page.route('**/ui/about.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+  const link = page.locator('.ff-about-link');
+  await link.click();
+  await link.click({ noWaitAfter: true });
   const dlg = page.getByRole('dialog', { name: 'FluxFiles' });
   await expect(dlg).toBeVisible();
   expect(chunks).toHaveLength(1);
   expect(chunks[0]).toMatch(/\/assets\/ui\/about\.min\.js\?v=[0-9a-f]{10}$/);
-  // double-click must not render the template twice
   expect(await page.locator('.ff-about-modal').count()).toBe(1);
+  expect(await page.evaluate(() => (window as any).__chunkScripts)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__hostRenders)).toBe(1);
 
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();
-  await page.locator('.ff-about-link').click();
+  await link.click();
   await expect(dlg).toBeVisible();
   expect(chunks).toHaveLength(1);
   expect(await page.locator('.ff-about-modal').count()).toBe(1);
+  expect(await page.evaluate(() => (window as any).__chunkScripts)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__hostRenders)).toBe(1);
+});
+
+test('a stale chunk that lacks the expected member fails like a 404 (toast, no dialog)', async ({ page }) => {
+  await openManager(page, mintToken());
+  // An old/odd chunk: defines itself, but not _openAbout.
+  await page.route('**/ui/about.min.js*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/javascript', body: "window.FluxFilesUI.__define('about', { methods: { closeAbout() {} }, template: '<i></i>' });" }));
+  await page.locator('.ff-about-link').click();
+  await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
+  await expect(page.getByRole('dialog', { name: 'FluxFiles' })).toHaveCount(0);
 });
 
 test('a chunk that 404s (or the network drops) shows a toast and loads on retry', async ({ page }) => {
@@ -147,13 +181,19 @@ test('works inside the iframe embed (postMessage handshake), one chunk per frame
   await expect(frame.getByRole('dialog', { name: 'FluxFiles' })).toBeHidden();
 });
 
-test('an unlisted chunk name is refused without a request', async ({ page }) => {
+test('an unlisted chunk name is refused and loads nothing', async ({ page }) => {
   const chunks = trackChunks(page);
   await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  const scripts: string[] = [];
+  page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(r.url()); });
+  const before = await page.evaluate(() => document.scripts.length);
   const ok = await page.evaluate(async () => {
     const vm = (window as any).Alpine.$data(document.querySelector('.ff-app'));
-    return [await vm.ensureFeature('../../x'), await vm.ensureFeature('constructor')];
+    return [await vm.ensureFeature('../../x'), await vm.ensureFeature('constructor'), await vm.ensureFeature('__proto__'), await vm.ensureFeature('')];
   });
-  expect(ok).toEqual([false, false]);
+  expect(ok).toEqual([false, false, false, false]);
   expect(chunks).toEqual([]);
+  expect(scripts).toEqual([]);
+  expect(await page.evaluate(() => document.scripts.length)).toBe(before);
 });

@@ -2919,7 +2919,7 @@ class FluxFilesController
      * hex) of the file's md5 (fm.js / fm.css / Alpine, as the page links them), or
      * - for the lazily loaded vendor/codemirror files - of that
      * vendor tree's content hash (fm.js's FM_VENDOR_VER; same algorithm as
-     * scripts/vendor-ver.mjs).
+     * scripts/stamp-ver.mjs).
      */
     public static function assetVersionMatches(string $filePath, string $assetsDir, string $v): bool
     {

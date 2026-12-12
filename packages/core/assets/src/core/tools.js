@@ -86,7 +86,7 @@ export function tools() {
         async openAbout(ev) {
             if (!this.aboutEnabled) return;
             this._aboutOpener = (ev && ev.currentTarget) || document.activeElement;
-            if (await this.ensureFeature('about')) this._openAbout();
+            if (await this.ensureFeature('about', ['_openAbout'])) this._openAbout();
         },
 
         // Optional self-hosted PDF-tools URL (Stirling-PDF) from the token. When set, a
