@@ -514,6 +514,7 @@ test('nothing precedes the gate: the mailer is built only after the licence/clai
     assertEqual(0, $built, 'not built when unlicensed');
     ModuleRegistry::reset();
     useModule('share', L1Share::class);
+    $c = ctx($dm, $meta, $secret); // the licence is cached per request context
     ModuleDispatch::call($c, 'share', M\ShareProvider::class, 'listShares', fn () => 1, fn () => 1, $thunk);
     assertEqual(1, $built, 'built once the gate passed');
 });
