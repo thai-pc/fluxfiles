@@ -14,7 +14,12 @@ export function state(env) {
         currentPath: '',
         files: [],
         folders: [],
-        selected: [],
+        _sel: [],                   // backing array of the `selected` accessor (see _setSelected)
+        // { key: true } for every selected item. Cards bind `selectedMap[file.key]`, so a click
+        // wakes the one or two cards whose state changed instead of every card in the grid.
+        selectedMap: {},
+        get selected() { return this._sel; },
+        set selected(v) { this._setSelected(v); },
         view: 'grid',
         loading: false,
         loadError: null,            // string|null — set when loadFiles() fails (persistent, vs the transient toast)
@@ -24,6 +29,7 @@ export function state(env) {
         treeLoading: {},            // { dirKey: true } — children being fetched
         // Drag-to-move
         dragItem: null,             // the file/folder being dragged (internal move)
+        dragKey: null,              // dragItem.key, read by the cards so only the dragged one re-renders
         dropTarget: null,           // dir key currently hovered as a drop target
         token: '',
         endpoint: '',
@@ -35,6 +41,7 @@ export function state(env) {
         sortBy: 'date',     // 'name' | 'date' | 'size' | 'type'
         sortDir: 'desc',    // 'asc' | 'desc'
         _listRev: 0,        // bumped when a listed row's sort key changes in place (see _memoSorted)
+        metaRev: 0,         // bumped whenever a listed row's `meta` is replaced in place (search reads it)
         typeFilter: 'all',  // 'all' | 'image' | 'video' | 'audio' | 'document' | 'other'
         sortMenuOpen: false,
         filterMenuOpen: false,
@@ -65,6 +72,7 @@ export function state(env) {
         // shift-range, counts, drag of the selection) work on filteredFiles, not the DOM.
         RENDER_CHUNK: 300,
         fileRenderCap: 300,
+        folderRenderCap: 300,   // same cap for the folder cards (a 10k-folder listing was uncapped)
         _renderObserver: null,
         showBackToTop: false,
         _scrollTicking: false,

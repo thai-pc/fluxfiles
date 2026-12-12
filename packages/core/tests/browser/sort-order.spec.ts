@@ -87,16 +87,18 @@ test('sorted lists match the reference comparator for every sortBy/sortDir', asy
   expect(result.full).toBe(result.total);
 });
 
-test('isSelected tracks push / splice / replacement of `selected`', async ({ page }) => {
+test('isSelected tracks every change of `selected` (the setter feeds selectedMap)', async ({ page }) => {
   await page.goto('/public/index.html');
   const r = await page.evaluate(() => {
     const app: any = (window as any).fluxFilesApp();
     const a = { key: 'a' }, b = { key: 'b' }, c = { key: 'c' };
     const seen: boolean[] = [];
     seen.push(app.isSelected(a));
-    app.selected.push(a); seen.push(app.isSelected(a), app.isSelected(b));
-    app.selected.push(b); seen.push(app.isSelected(b));
-    app.selected.splice(0, 1); seen.push(app.isSelected(a), app.isSelected(b));
+    // Mutations go through the accessor (or _setSelected): an in-place push/splice no longer
+    // reaches the per-key selectedMap, so no code in the UI does that any more.
+    app.selected = [...app.selected, a]; seen.push(app.isSelected(a), app.isSelected(b));
+    app.selected = [...app.selected, b]; seen.push(app.isSelected(b));
+    app._setSelected(app.selected.filter((s: any) => s.key !== 'a')); seen.push(app.isSelected(a), app.isSelected(b));
     app.selected = [c]; seen.push(app.isSelected(b), app.isSelected(c));
     app.selected = []; seen.push(app.isSelected(c));
     return seen;
@@ -125,4 +127,41 @@ test('an in-place size change (editor save) re-sorts a size-sorted list', async 
   expect(r.before).toEqual(['a.txt', 'b.txt', 'c.txt']);
   expect(r.size).toBe(5);
   expect(r.after).toEqual(['c.txt', 'a.txt', 'b.txt']);
+});
+
+test('filteredFiles memo: an in-place meta edit (metaRev) is found by search', async ({ page }) => {
+  await page.goto('/public/index.html');
+  const r = await page.evaluate(() => {
+    const app: any = (window as any).fluxFilesApp();
+    app.files = [
+      { name: 'a.txt', key: 'a.txt', type: 'file', size: 1, modified: 1, meta: { title: 'alpha' } },
+      { name: 'b.txt', key: 'b.txt', type: 'file', size: 2, modified: 2 },
+    ];
+    app._listOrderLocal = true;
+    app.searchQuery = 'zeta';
+    const before = app.filteredFiles.map((f: any) => f.key);
+    const same = app.filteredFiles === app.filteredFiles;   // a second read is a memo hit
+    // What saveMetadata does: replace meta on the row, then bump the revision.
+    app.files[1].meta = { title: 'Zeta Report' };
+    app.metaRev++;
+    return { before, same, after: app.filteredFiles.map((f: any) => f.key) };
+  });
+  expect(r.before).toEqual([]);
+  expect(r.same).toBe(true);
+  expect(r.after).toEqual(['b.txt']);
+});
+
+test('folder cards are capped like file cards and the cap resets on a new list view', async ({ page }) => {
+  await page.goto('/public/index.html');
+  const r = await page.evaluate(() => {
+    const app: any = (window as any).fluxFilesApp();
+    app.folders = Array.from({ length: 700 }, (_, i) => ({ name: `d${i}`, key: `d${i}`, type: 'dir', modified: i }));
+    app._listOrderLocal = true;
+    const capped = app.visibleFolders.length;
+    app.folderRenderCap += app.RENDER_CHUNK;
+    const grown = app.visibleFolders.length;
+    app._resetRenderCaps();
+    return { capped, grown, reset: app.visibleFolders.length, total: app.filteredFolders.length };
+  });
+  expect(r).toEqual({ capped: 300, grown: 600, reset: 300, total: 700 });
 });

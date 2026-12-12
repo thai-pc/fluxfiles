@@ -765,9 +765,9 @@
                                 <span x-text="t('sidebar.folders')"></span>
                             </div>
                             <div class="file-grid" :class="{ 'list-view': view === 'list' }">
-                                <template x-for="folder in filteredFolders" :key="folder.key">
+                                <template x-for="folder in visibleFolders" :key="folder.key">
                                     <div class="file-card"
-                                         :class="{ selected: isSelected(folder), 'drop-target': dropTarget === folder.key, dragging: dragItem && dragItem.key === folder.key }"
+                                         :class="{ selected: selectedMap[folder.key], 'drop-target': dropTarget === folder.key, dragging: dragKey === folder.key }"
                                          draggable="true"
                                          @dragstart="onItemDragStart(folder, $event)"
                                          @dragend="onItemDragEnd()"
@@ -811,7 +811,7 @@
                                 <template x-for="(file, idx) in visibleFiles" :key="file.key">
                                     <div class="file-card"
                                          :style="'--ff-i:' + (idx % 12)"
-                                         :class="{ selected: isSelected(file), dragging: dragItem && dragItem.key === file.key }"
+                                         :class="{ selected: selectedMap[file.key], dragging: dragKey === file.key }"
                                          draggable="true"
                                          @dragstart="onItemDragStart(file, $event)"
                                          @dragend="onItemDragEnd()"
@@ -873,8 +873,8 @@
                                     </div>
                                 </template>
                             </div>
-                            <!-- Renders the next chunk of cards when scrolled near (see visibleFiles). -->
-                            <div x-show="filteredFiles.length > fileRenderCap" x-init="observeRenderSentinel($el)" style="height:1px;" aria-hidden="true"></div>
+                            <!-- Renders the next chunk of cards when scrolled near (see visibleFiles / visibleFolders). -->
+                            <div x-show="filteredFiles.length > fileRenderCap || filteredFolders.length > folderRenderCap" x-init="observeRenderSentinel($el)" style="height:1px;" aria-hidden="true"></div>
                         </div>
                     </template>
 

@@ -62,7 +62,7 @@ export function list(env) {
             this.listCursor = null;
             if (!keepView) {
                 this.listTotal = 0;
-                this.fileRenderCap = this.RENDER_CHUNK;
+                this._resetRenderCaps();
             }
             try {
                 const res = await this.api('GET', this._listQuery(view));
@@ -201,6 +201,17 @@ export function list(env) {
             return (!this.autoLoadSupported || all.length <= this.fileRenderCap) ? all : all.slice(0, this.fileRenderCap);
         },
 
+        get visibleFolders() {
+            const all = this.filteredFolders;
+            return (!this.autoLoadSupported || all.length <= this.folderRenderCap) ? all : all.slice(0, this.folderRenderCap);
+        },
+
+        // Back to the first chunk of cards (a new search, filter or sort starts a new list).
+        _resetRenderCaps() {
+            this.fileRenderCap = this.RENDER_CHUNK;
+            this.folderRenderCap = this.RENDER_CHUNK;
+        },
+
         observeRenderSentinel(el) {
             if (!this.autoLoadSupported) return;
             if (this._renderObserver) this._renderObserver.disconnect();
@@ -213,8 +224,11 @@ export function list(env) {
         // Render one more chunk; the observer only fires on a change of visibility, so
         // re-check by hand after the DOM updated (a tall screen can still show the sentinel).
         _growRender(el) {
-            if (this.fileRenderCap >= this.filteredFiles.length) return;
-            this.fileRenderCap += this.RENDER_CHUNK;
+            const moreFiles = this.fileRenderCap < this.filteredFiles.length;
+            const moreFolders = this.folderRenderCap < this.filteredFolders.length;
+            if (!moreFiles && !moreFolders) return;
+            if (moreFiles) this.fileRenderCap += this.RENDER_CHUNK;
+            if (moreFolders) this.folderRenderCap += this.RENDER_CHUNK;
             this.$nextTick(() => {
                 const root = el.closest('.ff-content');
                 if (root && el.isConnected && el.offsetParent !== null

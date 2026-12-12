@@ -33,6 +33,12 @@ export function boot(env) {
             this.$watch('sortDir', (v) => { try { localStorage.setItem('fluxfiles_sort_dir', v); } catch (_) {} });
             this.$watch('typeFilter', (v) => { try { localStorage.setItem('fluxfiles_type_filter', v); } catch (_) {} });
 
+            // A new search, filter or sort starts again at the first chunk of cards
+            // (the cap only ever grows while scrolling, so a long scroll would leave it high).
+            for (const k of ['searchQuery', 'typeFilter', 'sortBy', 'sortDir']) {
+                this.$watch(k, () => this._resetRenderCaps());
+            }
+
             // White-label: title + accent follow the token (also on refresh).
             this.applyBranding();
             this.$watch('token', () => this.applyBranding());

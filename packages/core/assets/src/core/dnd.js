@@ -6,12 +6,13 @@ export function dnd() {
         // ── Drag a file/folder onto a folder (sidebar or grid) to move it ────
         onItemDragStart(item, ev) {
             this.dragItem = item;
+            this.dragKey = item.key;
             try {
                 ev.dataTransfer.effectAllowed = 'move';
                 ev.dataTransfer.setData('application/x-fluxfiles', item.key);
             } catch (e) { /* some browsers restrict setData */ }
         },
-        onItemDragEnd() { this.dragItem = null; this.dropTarget = null; },
+        onItemDragEnd() { this.dragItem = null; this.dragKey = null; this.dropTarget = null; },
 
         // Only react to OUR internal drags — an OS file drag (upload) has no dragItem.
         onFolderDragOver(key, ev) {
@@ -27,6 +28,7 @@ export function dnd() {
             if (ev) ev.preventDefault();
             const dragged = this.dragItem;
             this.dragItem = null;
+            this.dragKey = null;
             this.dropTarget = null;
             // Move the whole selection if the dragged item is part of a multi-select.
             const items = (this.selected.some(s => s.key === dragged.key) && this.selected.length > 1)

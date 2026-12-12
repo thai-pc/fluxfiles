@@ -10,9 +10,12 @@ export function createEnv() {
         // Memo slots for the sorted list getters (kept out of the reactive state on
         // purpose: writing them from a getter would re-trigger the effects reading it).
         _sortMemo: { files: { src: null, sig: '', out: null }, folders: { src: null, sig: '', out: null } },
-        // Set of selected keys behind isSelected(), rebuilt when `selected` changes
-        // identity or length (every mutation site replaces it or push/splices it).
-        _selMemo: { arr: null, len: -1, keys: null },
+        // Output of the filter pass behind filteredFiles / filteredFolders, keyed on every input
+        // it reads (see listview.js). Plain slots for the same reason as _sortMemo.
+        _filterMemo: { files: { key: null, out: null }, folders: { key: null, out: null } },
+        // Keys currently set in the reactive `selectedMap`, so _setSelected() can apply just the
+        // difference (a key that did not change must not wake the card that renders it).
+        _selKeys: new Set(),
         LOCALE: window.__FM_LOCALE__ || { locale: 'en', dir: 'ltr', messages: {} },
     };
 }

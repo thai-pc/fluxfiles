@@ -186,6 +186,7 @@ export function moduleDialogs() {
                     title: m.title ?? null, alt_text: m.alt_text ?? null, tags: m.tags ?? null, caption,
                 });
                 this.ocrTarget.meta = { ...m, caption };
+                this.metaRev++;
                 if (this.detailFile && this.detailFile.key === this.ocrTarget.key) {
                     this.detailFile.meta = { ...m, caption };
                     this.metaForm = { ...this.metaForm, caption };
