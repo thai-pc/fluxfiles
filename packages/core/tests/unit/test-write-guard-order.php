@@ -412,6 +412,28 @@ foreach (['json', 'db'] as $backend) {
         check($fs->fileExists('m.txt') && !$fs->fileExists('g<h.txt'), 'P6: nothing was moved');
     });
 
+    // A legacy name (written out-of-band) must stay relocatable when the leaf is kept; a NEW bad leaf is refused.
+    test("$backend: P6: legacy leaf survives a relocation that keeps it", function () use ($backend) {
+        [$fm, $dm] = fixture($backend);
+        $fs = $dm->disk('local');
+        foreach (['a:b.txt', 'dir:x/f.txt'] as $k) { $fs->write($k, 'x'); }
+        $fs->createDirectory('dest'); $fs->createDirectory('dest2');
+        expectCode(fn() => $fm->copy('local', 'a:b.txt', 'dest/a:b.txt'), 'OK', 'copy keeps leaf');
+        expectCode(fn() => $fm->crossCopy('local', 'a:b.txt', 'other', 'dest/a:b.txt'), 'OK', 'crossCopy keeps leaf');
+        expectCode(fn() => $fm->copy('local', 'a:b.txt', 'dest/c:d.txt'), 'name_invalid', 'copy new bad leaf');
+        expectCode(fn() => $fm->crossCopy('local', 'a:b.txt', 'other', 'dest/c:d.txt'), 'name_invalid', 'crossCopy new bad leaf');
+        expectCode(fn() => $fm->crossMove('local', 'a:b.txt', 'other', 'dest2/c:d.txt'), 'name_invalid', 'crossMove new bad leaf');
+        expectCode(fn() => $fm->move('local', 'a:b.txt', 'dest/c:d.txt'), 'name_invalid', 'move new bad leaf');
+        expectCode(fn() => $fm->rename('local', 'a:b.txt', 'c:d.txt'), 'name_invalid', 'rename new bad leaf');
+        expectCode(fn() => $fm->crossMove('local', 'a:b.txt', 'other', 'dest2/a:b.txt'), 'OK', 'crossMove keeps leaf');
+        $fs->write('m:n.txt', 'x');
+        expectCode(fn() => $fm->move('local', 'm:n.txt', 'dest2/m:n.txt'), 'OK', 'move keeps leaf');
+        expectCode(fn() => $fm->move('local', 'dir:x', 'dest2/dir:x'), 'OK', 'legacy folder keeps leaf');
+        $fs->write('dir:y/f.txt', 'x');
+        expectCode(fn() => $fm->move('local', 'dir:y', 'dest2/dir:z'), 'name_invalid', 'folder new bad leaf');
+        expectCode(fn() => $fm->move('local', 'dest2/m:n.txt', 'dest/' . str_repeat('n', 241) . '.txt'), 'name_too_long', 'length always applies');
+    });
+
     // P12 (fixed in FM-5): move() refuses a tenant root as source, like rename().
     test("$backend: P12: move refuses the tenant root", function () use ($backend) {
         [$fm, $dm, $c] = fixture($backend);

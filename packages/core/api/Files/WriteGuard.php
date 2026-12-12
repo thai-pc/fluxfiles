@@ -72,16 +72,22 @@ final class WriteGuard
 
     /**
      * Steps 6-8 for the destination of a relocation (move, copy, cross-disk copy and
-     * move): system path, reserved/hidden name, show_hidden and the name character/length
-     * rule (V, which move/copy/cross* never applied to the destination: P6). Everything
-     * is judged on the scoped destination key, so every relocation answers alike.
+     * move): system path, show_hidden, reserved/hidden name and the name rules (V, which
+     * move/copy/cross* never applied to the destination: P6). Judged on the scoped
+     * destination key, so every relocation answers alike.
+     *
+     * $checkChars = false (the destination keeps the source's leaf) skips only the
+     * character rule, so a file written out-of-band under a legacy name (`a:b.txt`)
+     * can still be moved to another folder; the 240-byte length rule always applies,
+     * as it does for a restore. Callers pass leaf(from) !== leaf(to).
      */
-    public function relocationTarget(string $disk, string $scopedTo): void
+    public function relocationTarget(string $disk, string $scopedTo, bool $checkChars = true): void
     {
+        $leaf = NamePolicy::leafOf($scopedTo);
         $this->access->assertNotSystem($scopedTo, $disk);                          // 6 Y
-        $this->names->assertNameNotHidden(NamePolicy::leafOf($scopedTo));          // 8 HN
         $this->access->assertNotHidden($scopedTo);                                 // 7 H
-        $this->names->assertValidName(NamePolicy::leafOf($scopedTo));              // 8 V
+        $this->names->assertNameNotHidden($leaf);                                  // 8 HN
+        $this->names->assertValidName($leaf, $checkChars);                         // 8 V
     }
 
     /**

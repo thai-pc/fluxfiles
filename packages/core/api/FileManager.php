@@ -2011,7 +2011,7 @@ class FileManager
         $this->assertNotTenantRoot($scopedFrom);
         $this->assertNoActiveHold($disk, $scopedFrom);
         $scopedTo   = $this->scopedPath($to);
-        $this->guard()->relocationTarget($disk, $scopedTo);
+        $this->guard()->relocationTarget($disk, $scopedTo, self::leafOf($scopedFrom) !== self::leafOf($scopedTo));
         $fs = $this->ctx->disks->disk($disk);
         $this->assertTargetAvailable($fs, $scopedTo);
         $isDir = false;
@@ -2060,7 +2060,7 @@ class FileManager
         $this->assertNotHidden($scopedFrom);
         $this->assertOwner($disk, $scopedFrom);
         $scopedTo   = $this->scopedPath($to);
-        $this->guard()->relocationTarget($disk, $scopedTo);
+        $this->guard()->relocationTarget($disk, $scopedTo, self::leafOf($scopedFrom) !== self::leafOf($scopedTo));
         $fs = $this->ctx->disks->disk($disk);
 
         // Recursive folder copy isn't supported; without this guard the adapter
@@ -2146,7 +2146,7 @@ class FileManager
         $this->assertNotHidden($scopedSrc);
         $this->assertOwner($srcDisk, $scopedSrc);
         $scopedDst = $this->scopedPath($dstPath);
-        $this->guard()->relocationTarget($dstDisk, $scopedDst);
+        $this->guard()->relocationTarget($dstDisk, $scopedDst, self::leafOf($scopedSrc) !== self::leafOf($scopedDst));
         $this->assertRelocationExt($scopedSrc, $scopedDst);
 
         $srcFs = $this->ctx->disks->disk($srcDisk);
@@ -2207,7 +2207,7 @@ class FileManager
         $this->assertNotDiskRoot($scopedSrc);
         $this->assertNoActiveHold($srcDisk, $scopedSrc);
         $scopedDst = $this->scopedPath($dstPath);
-        $this->guard()->relocationTarget($dstDisk, $scopedDst);
+        $this->guard()->relocationTarget($dstDisk, $scopedDst, self::leafOf($scopedSrc) !== self::leafOf($scopedDst));
         $this->assertRelocationExt($scopedSrc, $scopedDst);
 
         $srcFs = $this->ctx->disks->disk($srcDisk);
@@ -2906,7 +2906,14 @@ class FileManager
             // which would publish the un-watermarked original next to the watermarked file.
             ? fn() => $fs->write($backupKey, $sourceBytes, StorageMetadataHandler::INTERNAL_WRITE)
             : null;
-        $this->writeScopedContent($disk, $scopedDst, $result['data'], $makeBackup);
+        try {
+            $this->writeScopedContent($disk, $scopedDst, $result['data'], $makeBackup);
+        } catch (\Throwable $e) {
+            if ($makeBackup !== null) {
+                $this->deleteWatermarkBackup($disk, $scopedSrc, $fs); // a failed write must not strand the snapshot it just took
+            }
+            throw $e;
+        }
         if ($inPlace) {
             // Flag so the UI can offer "Remove watermark" (restore from backup).
             $this->ctx->meta->save($disk, $scopedDst, ['watermarked' => true]);
