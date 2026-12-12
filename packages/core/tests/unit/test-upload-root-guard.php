@@ -221,6 +221,9 @@ test('delete failure: detail is logged, the client gets a generic message', func
 
 test('no thrown ApiException in FileManager concatenates a raw exception message', function () {
     $src = (string) file_get_contents(__DIR__ . '/../../api/FileManager.php');
+    foreach (glob(__DIR__ . '/../../api/Files/*.php') ?: [] as $part) {
+        $src .= (string) file_get_contents($part);
+    }
     assertTrue(preg_match("/new ApiException\\([^;]*\\.\\s*\\\$e2?->getMessage\\(\\)/", $src) !== 1, 'raw getMessage() still returned to the client');
 });
 
