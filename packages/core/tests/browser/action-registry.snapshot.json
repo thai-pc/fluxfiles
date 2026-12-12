@@ -507,7 +507,7 @@
    "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
    "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
    "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
-   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "Delete [disabled] title=On legal hold since 11/14/2023 10:13 PM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
    "divider=1"
   ],
   "held-dir": [
@@ -727,7 +727,7 @@
    "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
    "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
    "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
-   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "Delete [disabled] title=On legal hold since 11/14/2023 10:13 PM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
    "divider=1"
   ],
   "held-dir": [
@@ -1102,7 +1102,7 @@
    "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
    "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
    "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
-   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "Delete [disabled] title=On legal hold since 11/14/2023 10:13 PM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
    "divider=1"
   ],
   "held-dir": [
@@ -1209,7 +1209,7 @@
    "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
    "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
    "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
-   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "Delete [disabled] title=On legal hold since 11/14/2023 10:13 PM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
    "divider=1"
   ],
   "held-dir": [
@@ -1308,7 +1308,7 @@
    "Copy URL => copyUrl(h.png) sel= detail=null tab=none closed=true",
    "Download => downloadFile(h.png) sel= detail=null tab=none closed=true",
    "Move => openBulkMove(undefined) sel=h.png detail=null tab=none closed=true",
-   "Delete [disabled] title=On legal hold since 11/15/2023 05:13 AM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
+   "Delete [disabled] title=On legal hold since 11/14/2023 10:13 PM — placed by admin [danger] => - sel= detail=null tab=none closed=false",
    "divider=1"
   ],
   "held-dir": [

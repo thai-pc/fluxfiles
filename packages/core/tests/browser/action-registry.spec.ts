@@ -15,6 +15,9 @@ import { mintTokenWithClaims, openManager } from './helpers';
  * `FF_WRITE_SNAPSHOT=1 npx playwright test action-registry` when the menu changes on purpose.
  */
 
+// The legal-hold tooltip formats a date: pin the zone so the snapshot is machine-independent.
+test.use({ timezoneId: 'UTC', locale: 'en-US' });
+
 const SNAPSHOT = join(dirname(fileURLToPath(import.meta.url)), 'action-registry.snapshot.json');
 
 const PAID = {
