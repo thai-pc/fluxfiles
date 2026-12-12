@@ -2889,67 +2889,9 @@
     };
   }
 
-  // src/main.js
-  var FM_ASSETS_BASE = (function() {
-    try {
-      const src = document.currentScript && document.currentScript.src;
-      if (src) {
-        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
-      }
-    } catch (e) {
-    }
-    return "../assets";
-  })();
-  var _cmStore = /* @__PURE__ */ new WeakMap();
-  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_COLLATOR = new Intl.Collator(void 0, { numeric: true });
-  var _tokenPayloadCache = { token: null, payload: {} };
-  function fluxFilesApp() {
-    const env = createEnv();
-    const { _sortMemo } = env;
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), upload(), fileops(), imageedit(), hostCommands(), {
-      // Utility
-      // Activity log (audit) — decode the JWT payload client-side (cosmetic only;
-      // the server enforces the 'audit' permission) to know whether to show it.
-      // Pick the disk(s) to open from what the host asked for AND what the token allows.
-      // Hosts and adapters (SDK, React, Vue) send disk 'local' / disks ['local'] when the
-      // integrator passes nothing, and `?token=` alone implied 'local' too, so a token
-      // scoped to e.g. ['r2'] opened on 'local' and got "Access denied to this storage
-      // disk". A requested disk the token does not grant would be refused by the server
-      // anyway, so fall back to the token's first disk. An opaque/claim-less token keeps
-      // the request as is (the server's default is ['local']).
-      _resolveDisks(requestedDisk, requestedList) {
-        const own = this._tokenPayload().disks;
-        const asked = Array.isArray(requestedList) ? requestedList.filter(Boolean) : [];
-        if (!Array.isArray(own) || !own.length) {
-          const list3 = asked.length ? asked : ["local"];
-          return { disk: requestedDisk || list3[0], disks: list3 };
-        }
-        let list2 = asked.filter((d) => own.includes(d));
-        if (!list2.length) list2 = own.slice();
-        const disk = requestedDisk && own.includes(requestedDisk) ? requestedDisk : list2[0];
-        if (!list2.includes(disk)) list2.unshift(disk);
-        return { disk, disks: list2 };
-      },
-      _tokenPayload() {
-        if (_tokenPayloadCache.token === this.token) return _tokenPayloadCache.payload;
-        const payload = Object.freeze(this._decodeTokenPayload());
-        _tokenPayloadCache.token = this.token;
-        _tokenPayloadCache.payload = payload;
-        return payload;
-      },
-      _decodeTokenPayload() {
-        try {
-          const seg = (this.token || "").split(".")[1] || "";
-          const b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
-          const pad = b64.length % 4 ? "=".repeat(4 - b64.length % 4) : "";
-          const bin = atob(b64 + pad);
-          const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-          return JSON.parse(new TextDecoder().decode(bytes)) || {};
-        } catch (_) {
-          return {};
-        }
-      },
+  // src/core/token.js
+  function tokenGetters() {
+    return {
       get canAudit() {
         const perms = this._tokenPayload().perms;
         return Array.isArray(perms) && perms.includes("audit");
@@ -2975,7 +2917,13 @@
       mediaTooLarge(file) {
         if (!file || !file.size) return false;
         return file.size > this.maxPreviewMb * 1024 * 1024;
-      },
+      }
+    };
+  }
+
+  // src/core/diagnostics.js
+  function diagnostics() {
+    return {
       async openActivity() {
         this.showActivity = true;
         this.activityError = "";
@@ -3136,7 +3084,13 @@
           document.body.removeChild(ta);
         }
         this.showToast(this.t("copy.copied"), "success");
-      },
+      }
+    };
+  }
+
+  // src/core/trash.js
+  function trashImport() {
+    return {
       // Trash (soft-delete) — gated by the 'delete' permission.
       get canManageTrash() {
         const perms = this._tokenPayload().perms;
@@ -3246,7 +3200,13 @@
         } catch (e) {
           this.showToast(e.message || this.t("error.generic"), "error", 4e3);
         }
-      },
+      }
+    };
+  }
+
+  // src/core/moddialogs.js
+  function moduleDialogs() {
+    return {
       // ── Version history (paid `versioning` module) ────────────────────────
       showVersions: false,
       versionTarget: null,
@@ -3668,7 +3628,14 @@
       },
       get legalHoldErrorIsInstall() {
         return this._isInstallError(this.legalHoldErrorCode);
-      },
+      }
+    };
+  }
+
+  // src/core/listview.js
+  function listview(env, FM_COLLATOR2) {
+    const { _sortMemo } = env;
+    return {
       formatSize(bytes) {
         if (!bytes) return "0 B";
         const units = ["B", "KB", "MB", "GB"];
@@ -3732,10 +3699,10 @@
           keyed.sort((x, y) => {
             if (x.k < y.k) return -1 * dir;
             if (x.k > y.k) return 1 * dir;
-            return FM_COLLATOR.compare(x.n, y.n);
+            return FM_COLLATOR2.compare(x.n, y.n);
           });
         } else {
-          keyed.sort((x, y) => FM_COLLATOR.compare(x.n, y.n) * dir);
+          keyed.sort((x, y) => FM_COLLATOR2.compare(x.n, y.n) * dir);
         }
         return keyed.map((o) => o.f);
       },
@@ -3869,7 +3836,7 @@
         }));
         keyed.sort((x, y) => {
           if (byDate && x.t !== y.t) return (x.t < y.t ? -1 : 1) * dir;
-          return FM_COLLATOR.compare(x.n, y.n) * dir;
+          return FM_COLLATOR2.compare(x.n, y.n) * dir;
         });
         return keyed.map((o) => o.f);
       },
@@ -3891,15 +3858,15 @@
             const av = val(a), bv = val(b);
             if (av < bv) return -1 * dir;
             if (av > bv) return 1 * dir;
-            return FM_COLLATOR.compare(this._searchName(a), this._searchName(b));
+            return FM_COLLATOR2.compare(this._searchName(a), this._searchName(b));
           }
-          return FM_COLLATOR.compare(this._searchName(a), this._searchName(b)) * dir;
+          return FM_COLLATOR2.compare(this._searchName(a), this._searchName(b)) * dir;
         });
       },
       get sortedSearchFolders() {
         const rows = Array.isArray(this.searchFolderResults) ? this.searchFolderResults.slice() : [];
         const dir = this.sortDir === "desc" ? -1 : 1;
-        return rows.sort((a, b) => FM_COLLATOR.compare(this._searchName(a), this._searchName(b)) * dir);
+        return rows.sort((a, b) => FM_COLLATOR2.compare(this._searchName(a), this._searchName(b)) * dir);
       },
       // Toggle sort: if choosing same key, flip direction; otherwise set new key with asc.
       setSort(by) {
@@ -3973,7 +3940,71 @@
         if (fc > 0) parts.push(this.tp("statusbar.folders_one", "statusbar.folders_other", fc));
         if (fi > 0) parts.push(this.tp("statusbar.files_one", "statusbar.files_other", fi));
         return parts.join(" \xB7 ");
+      }
+    };
+  }
+
+  // src/main.js
+  var FM_ASSETS_BASE = (function() {
+    try {
+      const src = document.currentScript && document.currentScript.src;
+      if (src) {
+        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
+      }
+    } catch (e) {
+    }
+    return "../assets";
+  })();
+  var _cmStore = /* @__PURE__ */ new WeakMap();
+  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
+  var FM_COLLATOR = new Intl.Collator(void 0, { numeric: true });
+  var _tokenPayloadCache = { token: null, payload: {} };
+  function fluxFilesApp() {
+    const env = createEnv();
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), upload(), fileops(), imageedit(), hostCommands(), {
+      // Utility
+      // Activity log (audit) — decode the JWT payload client-side (cosmetic only;
+      // the server enforces the 'audit' permission) to know whether to show it.
+      // Pick the disk(s) to open from what the host asked for AND what the token allows.
+      // Hosts and adapters (SDK, React, Vue) send disk 'local' / disks ['local'] when the
+      // integrator passes nothing, and `?token=` alone implied 'local' too, so a token
+      // scoped to e.g. ['r2'] opened on 'local' and got "Access denied to this storage
+      // disk". A requested disk the token does not grant would be refused by the server
+      // anyway, so fall back to the token's first disk. An opaque/claim-less token keeps
+      // the request as is (the server's default is ['local']).
+      _resolveDisks(requestedDisk, requestedList) {
+        const own = this._tokenPayload().disks;
+        const asked = Array.isArray(requestedList) ? requestedList.filter(Boolean) : [];
+        if (!Array.isArray(own) || !own.length) {
+          const list3 = asked.length ? asked : ["local"];
+          return { disk: requestedDisk || list3[0], disks: list3 };
+        }
+        let list2 = asked.filter((d) => own.includes(d));
+        if (!list2.length) list2 = own.slice();
+        const disk = requestedDisk && own.includes(requestedDisk) ? requestedDisk : list2[0];
+        if (!list2.includes(disk)) list2.unshift(disk);
+        return { disk, disks: list2 };
       },
+      _tokenPayload() {
+        if (_tokenPayloadCache.token === this.token) return _tokenPayloadCache.payload;
+        const payload = Object.freeze(this._decodeTokenPayload());
+        _tokenPayloadCache.token = this.token;
+        _tokenPayloadCache.payload = payload;
+        return payload;
+      },
+      _decodeTokenPayload() {
+        try {
+          const seg = (this.token || "").split(".")[1] || "";
+          const b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
+          const pad = b64.length % 4 ? "=".repeat(4 - b64.length % 4) : "";
+          const bin = atob(b64 + pad);
+          const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+          return JSON.parse(new TextDecoder().decode(bytes)) || {};
+        } catch (_) {
+          return {};
+        }
+      }
+    }, tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), {
       // Quota
       quotaInfo: null,
       quotaPercent: 0,
