@@ -1121,25 +1121,9 @@
     };
   }
 
-  // src/main.js
-  var FM_ASSETS_BASE = (function() {
-    try {
-      const src = document.currentScript && document.currentScript.src;
-      if (src) {
-        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
-      }
-    } catch (e) {
-    }
-    return "../assets";
-  })();
-  var _cmStore = /* @__PURE__ */ new WeakMap();
-  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_COLLATOR = new Intl.Collator(void 0, { numeric: true });
-  var _tokenPayloadCache = { token: null, payload: {} };
-  function fluxFilesApp() {
-    const env = createEnv();
-    const { _sortMemo, _selMemo } = env;
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), {
+  // src/core/tree.js
+  function tree() {
+    return {
       // ── Sidebar folder tree (lazy expand/collapse) ──────────────────────
       // Fetch a directory's child folders once and cache them ('' = root).
       async loadDirChildren(key) {
@@ -1199,7 +1183,13 @@
         };
         walk("", 0);
         return rows;
-      },
+      }
+    };
+  }
+
+  // src/core/dnd.js
+  function dnd() {
+    return {
       // ── Drag a file/folder onto a folder (sidebar or grid) to move it ────
       onItemDragStart(item, ev) {
         this.dragItem = item;
@@ -1266,7 +1256,13 @@
         this.detailFile = null;
         this.dirChildren = {};
         this.loadFiles();
-      },
+      }
+    };
+  }
+
+  // src/core/nav.js
+  function nav() {
+    return {
       get breadcrumbs() {
         const parts = this.currentPath.split("/").filter(Boolean);
         const crumbs = [{ name: this.t("common.root") || "All files", path: "" }];
@@ -1285,7 +1281,13 @@
         this.loadFiles();
         this.loadQuota();
         this.sidebarOpen = false;
-      },
+      }
+    };
+  }
+
+  // src/core/urls.js
+  function urls() {
+    return {
       // Make a URL absolute the way the browser would for this document
       // (document.baseURI), so root-relative '/storage/...' resolves against the
       // origin serving this iframe: core, or the Laravel/WordPress app that
@@ -1449,7 +1451,13 @@
         const names = files.map((f) => f.name || "").filter(Boolean);
         const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ", \u2026" : "");
         this.showToast(this.t("error.type_not_allowed_many", { names: shown }), "error", 5e3);
-      },
+      }
+    };
+  }
+
+  // src/core/picker.js
+  function picker() {
+    return {
       // Build FM_SELECT payload from file/folder
       _toSelectPayload(item) {
         return {
@@ -1595,7 +1603,14 @@
         }
         this.postMessage("FM_SELECT", payload);
         this.showToast(this.t("variants.selected", { size: size === "original" ? this.t("variants.original") : this.t("variants." + size) }), "success");
-      },
+      }
+    };
+  }
+
+  // src/core/selection.js
+  function selection(env) {
+    const { _selMemo } = env;
+    return {
       // Multi-select: send selected items as array (when config.multiple)
       selectMultiple() {
         if (this.selected.length === 0) return;
@@ -1699,7 +1714,13 @@
           this.detailFile = folder;
           this.activeTab = "info";
         }
-      },
+      }
+    };
+  }
+
+  // src/core/menu.js
+  function menu() {
+    return {
       // Right-click on a file or folder card: mobile gets the action sheet
       // (bottom drawer), desktop gets a small menu positioned at the cursor.
       itemContextMenu(item, event) {
@@ -1784,7 +1805,29 @@
           this.downloadFile(file);
           await new Promise((r) => setTimeout(r, 300));
         }
-      },
+      }
+    };
+  }
+
+  // src/main.js
+  var FM_ASSETS_BASE = (function() {
+    try {
+      const src = document.currentScript && document.currentScript.src;
+      if (src) {
+        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
+      }
+    } catch (e) {
+    }
+    return "../assets";
+  })();
+  var _cmStore = /* @__PURE__ */ new WeakMap();
+  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
+  var FM_COLLATOR = new Intl.Collator(void 0, { numeric: true });
+  var _tokenPayloadCache = { token: null, payload: {} };
+  function fluxFilesApp() {
+    const env = createEnv();
+    const { _sortMemo } = env;
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), {
       // Upload
       // Run one upload request, waiting out the server's per-minute write limit.
       // Only that request is repeated, so a multipart upload keeps its parts.
