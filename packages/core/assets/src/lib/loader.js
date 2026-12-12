@@ -39,7 +39,7 @@ export function chunkUrl(name, scriptSrc, ver) {
 // keeps inherited names such as "constructor" out).
 const known = (ver, name) => typeof ver[name] === 'string';
 
-export function createLoader({ scriptSrc, assetsBase, ver }) {
+export function createLoader({ scriptSrc, assetsBase, ver, vendorVer }) {
     const defs = Object.create(null);     // name -> definition handed to __define
     const pending = Object.create(null);  // name -> in-flight load (de-dup)
     const applied = new WeakMap();        // root element -> Set of chunk names mixed in
@@ -53,6 +53,8 @@ export function createLoader({ scriptSrc, assetsBase, ver }) {
     });
     // Base URL of assets/, for chunk getters that link to a sibling asset.
     Object.defineProperty(ui, 'assetsBase', { get: () => assetsBase });
+    // Content hashes of the vendored trees (?v= of their files), for a chunk that loads one (editor: CodeMirror).
+    Object.defineProperty(ui, 'vendorVer', { get: () => vendorVer });
 
     function load(name) {
         if (!known(ver, name)) return Promise.reject(new Error('unknown UI chunk ' + name));

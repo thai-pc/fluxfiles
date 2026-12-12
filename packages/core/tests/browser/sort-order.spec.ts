@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { mintTokenWithClaims, openManager } from './helpers';
 
 // The sort/filter getters (filteredFiles / filteredFolders) were rewritten to use one
 // cached Intl.Collator + precomputed keys + a memo. This pins their ordering to the
@@ -107,24 +108,38 @@ test('isSelected tracks every change of `selected` (the setter feeds selectedMap
 });
 
 test('an in-place size change (editor save) re-sorts a size-sorted list', async ({ page }) => {
-  await page.goto('/public/index.html');
-  const r = await page.evaluate(async () => {
-    const app: any = (window as any).fluxFilesApp();
+  // The editor is a lazy chunk: open it through the real path (openEditor), edit, press the real Save.
+  await page.route('**/vendor/codemirror/**', (route) => route.abort());
+  await page.route('**/api/fm/content*', async (route) => {
+    if (route.request().method() === 'PUT') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { path: 'c.txt', size: 5 } }) });
+    } else {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { path: 'c.txt', content: 'start', size: 5 } }) });
+    }
+  });
+  await openManager(page, mintTokenWithClaims({ allow_code_edit: true }));
+  const before = await page.evaluate(() => {
+    const app: any = (window as any).Alpine.$data(document.querySelector('.ff-app'));
     app.files = [
       { name: 'a.txt', key: 'a.txt', type: 'file', size: 10, modified: 1 },
       { name: 'b.txt', key: 'b.txt', type: 'file', size: 20, modified: 1 },
       { name: 'c.txt', key: 'c.txt', type: 'file', size: 30, modified: 1 },
     ];
     app._listOrderLocal = true; app.sortBy = 'size'; app.sortDir = 'asc';
-    const before = app.filteredFiles.map((f: any) => f.key);
     // The editor shares the row object with `files`; a save only changes .size on it.
     app.detailFile = app.files[2];
-    app.editorFile = { key: 'c.txt' }; app.editorContent = 'x'; app.editorOriginal = '';
-    app.api = async () => ({ size: 5 });
-    await app.saveEditor();
-    return { before, after: app.filteredFiles.map((f: any) => f.key), size: app.files[2].size };
+    return app.filteredFiles.map((f: any) => f.key);
   });
-  expect(r.before).toEqual(['a.txt', 'b.txt', 'c.txt']);
+  await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).openEditor((window as any).Alpine.$data(document.querySelector('.ff-app')).files[2]));
+  await expect(page.locator('.ff-editor-modal')).toBeVisible();
+  await page.locator('#ff-editor-ta').fill('x');
+  await page.locator('.ff-editor-modal .ff-btn-primary').click();
+  await expect(page.locator('.ff-editor-status')).toHaveText('');
+  const r = await page.evaluate(() => {
+    const app: any = (window as any).Alpine.$data(document.querySelector('.ff-app'));
+    return { after: app.filteredFiles.map((f: any) => f.key), size: app.files[2].size };
+  });
+  expect(before).toEqual(['a.txt', 'b.txt', 'c.txt']);
   expect(r.size).toBe(5);
   expect(r.after).toEqual(['c.txt', 'a.txt', 'b.txt']);
 });
