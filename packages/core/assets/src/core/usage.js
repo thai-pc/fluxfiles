@@ -1,4 +1,5 @@
-// Quota, usage dashboard, licence status, integrity tools, retention rules and duplicate finder.
+// Quota state, the usage dashboard's stub (the dashboard and duplicate finder are the lazy chunk
+// features/usage), licence status, integrity tools and retention rules.
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 export function usageAdmin() {
@@ -9,12 +10,10 @@ export function usageAdmin() {
         quotaLabel: '',
         quotaSupported: true, // false on SFTP (no cheap recursive usage scan)
 
-        // Usage dashboard
+        // Usage dashboard (template, data, duplicate finder: the lazy chunk features/usage; this
+        // flag and the stub below stay here so the toolbar and menu can open it)
         showUsage: false,
-        usageInfo: null,
-        usageLoading: false,
-        usageError: '',
-        _usageRefreshAt: 0,
+        _usageOpening: false,   // a chunk load is in flight: a second click must not open twice
 
         // Commercial edition / license status (server-wide; free core → edition:free)
         licenseInfo: null,
@@ -112,80 +111,23 @@ export function usageAdmin() {
         },
         get retentionErrorIsInstall() { return this._isInstallError(this.retentionErrorCode); },
 
-        // ── Duplicate finder (usage dashboard) ─────────────────────────────────
-        dupes: null,            // { groups, total_wasted, scanned_files, truncated }
-        dupesBusy: false,
-        dupesError: '',
-
-        async findDuplicates() {
-            if (this.dupesBusy) return;
-            this.dupesBusy = true;
-            this.dupesError = '';
-            try {
-                this.dupes = await this.api('GET', '/api/fm/duplicates?disk=' + encodeURIComponent(this.currentDisk));
-            } catch (e) {
-                this.dupesError = e.message || this.t('error.generic');
-            } finally {
-                this.dupesBusy = false;
-            }
-        },
-
-        // Soft-delete one copy (restorable from Trash). The last copy of a group is
-        // never offered — the button hides once a group is down to one file.
-        async trashDuplicate(group, file) {
-            if (!group || group.files.length < 2) return;
-            try {
-                await this.api('POST', '/api/fm/trash', { disk: this.currentDisk, path: file.key });
-                group.files = group.files.filter(f => f.key !== file.key);
-                group.count = group.files.length;
-                this.dupes.total_wasted = Math.max(0, this.dupes.total_wasted - group.size);
-                if (group.files.length < 2) {
-                    this.dupes.groups = this.dupes.groups.filter(g => g !== group);
-                }
-                this.showToast(this.t('usage.dupes_trashed'), 'success');
-                this.postMessage('FM_EVENT', { event: 'trash:done', key: file.key });
-                this.loadFiles();
-            } catch (e) {
-                this.showToast(e.message || this.t('error.generic'), 'error', 4000);
-            }
-        },
-
+        // The disk and the licence-panel gate are read at click time: the chunk may take a moment to
+        // load, and neither may change what the dashboard shows by then.
         async openUsage() {
-            this.showUsage = true;
-            this.dupes = null;          // per-disk result; recomputed on demand
-            this.dupesError = '';
-            // License status is standalone-admin-only (see licenseBadgeVisible below) —
-            // an embedded end-customer must never trigger the license fetch just by
-            // opening the usage dashboard, or the badge would leak into their session.
-            const tasks = [this.loadUsage()];
-            if (window.parent === window) tasks.push(this.loadLicense());
-            if (this.canSeeLicensePanel) tasks.push(this.loadLicenseStatus());
-            await Promise.all(tasks);
+            if (this._usageOpening) return;
+            const disk = this.currentDisk;
+            const licensePanel = this.canSeeLicensePanel;
+            this._usageOpening = true;
+            let ok;
+            try { ok = await this.ensureFeature('usage', ['_openUsage', 'findDuplicates']); } finally { this._usageOpening = false; }
+            if (ok) await this._openUsage(disk, licensePanel);
         },
 
         // Operator licence panel (GET /license/status): per paid module, the step still
         // missing. The server only answers the `audit` permission with an unscoped token,
         // and the UI asks only then, so a tenant or embedded end user never sees it.
-        licenseStatus: null,
         get canSeeLicensePanel() {
             return this.canAudit && String(this._tokenPayload().prefix || '').replace(/\//g, '') === '';
-        },
-        async loadLicenseStatus() {
-            if (!this.canSeeLicensePanel) return;
-            try {
-                const data = await this.api('GET', '/api/fm/license/status');
-                this.licenseStatus = data && Array.isArray(data.modules) ? data : null;
-            } catch (_) {
-                this.licenseStatus = null;   // WordPress has no such route; an older proxy neither
-            }
-        },
-        licenseHint(m) {
-            if (m.next === 'key') return 'fluxfiles activate';
-            if (m.next === 'install') return this.t('license.panel.hint.install', { module: m.id });
-            if (m.next === 'token') return this.t('license.panel.hint.token', { claim: m.claim || '' });
-            if (m.next === 'update') return this.t('license.panel.hint.update', { module: m.id });
-            if (m.next === 'core') return this.t('license.panel.hint.core');
-            return '';
         },
 
         _licenseFetched: false,   // a DEFINITIVE answer arrived (not the error fallback)
@@ -252,6 +194,5 @@ export function usageAdmin() {
                 || (this.licenseInfo && this.licenseInfo.status === 'active'
                     && this.licenseInfo.days_left != null && this.licenseInfo.days_left <= 30);
         },
-        closeUsage() { this.showUsage = false; },
     };
 }

@@ -1,0 +1,138 @@
+// Chunk "usage": the storage usage dashboard, its licence banner / operator licence panel and
+// the duplicate finder (template.html). Loaded the first time the dashboard opens (core/usage.js
+// openUsage()). Built by scripts/build-ui.sh into assets/ui/usage.min.js; core keeps showUsage,
+// the licence status the toolbar dot reads (licenseInfo, loadLicense, licenseBadgeVisible) and the stub.
+// The dashboard is bound to the disk it was opened on (usageDisk): a disk switch while the chunk
+// loads, or while it is open, never changes what it fetches, scans or moves to the trash.
+import template from './template.html';
+
+window.FluxFilesUI.__define('usage', {
+    state: {
+        usageDisk: '',
+        usageInfo: null,
+        usageLoading: false,
+        usageError: '',
+        _usageRefreshAt: 0,
+
+        // Operator licence panel (GET /license/status)
+        licenseStatus: null,
+
+        // Duplicate finder: { groups, total_wasted, scanned_files, truncated }
+        dupes: null,
+        dupesBusy: false,
+        dupesError: '',
+    },
+    methods: {
+        // disk / licensePanel were read at click time (the stub), not after the chunk loaded.
+        async _openUsage(disk, licensePanel) {
+            this.usageDisk = disk;
+            this.showUsage = true;
+            this.dupes = null;          // per-disk result; recomputed on demand
+            this.dupesError = '';
+            // License status is standalone-admin-only (see licenseBadgeVisible) —
+            // an embedded end-customer must never trigger the license fetch just by
+            // opening the usage dashboard, or the badge would leak into their session.
+            const tasks = [this.loadUsage()];
+            if (window.parent === window) tasks.push(this.loadLicense());
+            if (licensePanel) tasks.push(this.loadLicenseStatus());
+            await Promise.all(tasks);
+        },
+        closeUsage() { this.showUsage = false; },
+
+        async loadUsage(refresh) {
+            this.usageLoading = true;
+            this.usageError = '';
+            try {
+                let path = '/api/fm/usage?disk=' + encodeURIComponent(this.usageDisk);
+                if (refresh) { path += '&refresh=true'; }
+                this.usageInfo = await this.api('GET', path);
+            } catch (e) {
+                this.usageError = e.message || 'Failed to load usage';
+            } finally {
+                this.usageLoading = false;
+            }
+        },
+
+        // Refresh button: force a recompute, debounced to 60s (the server also
+        // rate-limits ?refresh=true to 2/min as a backstop).
+        async refreshUsage() {
+            const now = Date.now();
+            if (now - this._usageRefreshAt < 60000) { return; }
+            this._usageRefreshAt = now;
+            await this.loadUsage(true);
+        },
+
+        // Localised label for a type-group key (image/video/.../other).
+        usageTypeLabel(type) {
+            const k = this.t('usage.' + type);
+            return k === 'usage.' + type ? type : k;
+        },
+
+        // Jump from a top-folder row into that folder (of the disk the dashboard shows).
+        usageGoFolder(path) {
+            this.closeUsage();
+            if (this.usageDisk && this.usageDisk !== this.currentDisk) this.switchDisk(this.usageDisk);
+            this.navigate(path === '/' ? '' : path.replace(/^\//, ''));
+        },
+
+        async loadLicenseStatus() {
+            try {
+                const data = await this.api('GET', '/api/fm/license/status');
+                this.licenseStatus = data && Array.isArray(data.modules) ? data : null;
+            } catch (_) {
+                this.licenseStatus = null;   // WordPress has no such route; an older proxy neither
+            }
+        },
+        licenseHint(m) {
+            if (m.next === 'key') return 'fluxfiles activate';
+            if (m.next === 'install') return this.t('license.panel.hint.install', { module: m.id });
+            if (m.next === 'token') return this.t('license.panel.hint.token', { claim: m.claim || '' });
+            if (m.next === 'update') return this.t('license.panel.hint.update', { module: m.id });
+            if (m.next === 'core') return this.t('license.panel.hint.core');
+            return '';
+        },
+
+        async findDuplicates() {
+            if (this.dupesBusy) return;
+            this.dupesBusy = true;
+            this.dupesError = '';
+            try {
+                this.dupes = await this.api('GET', '/api/fm/duplicates?disk=' + encodeURIComponent(this.usageDisk));
+            } catch (e) {
+                this.dupesError = e.message || this.t('error.generic');
+            } finally {
+                this.dupesBusy = false;
+            }
+        },
+
+        // Soft-delete one copy (restorable from Trash). The last copy of a group is
+        // never offered — the button hides once a group is down to one file.
+        async trashDuplicate(group, file) {
+            if (!group || group.files.length < 2) return;
+            try {
+                await this.api('POST', '/api/fm/trash', { disk: this.usageDisk, path: file.key });
+                group.files = group.files.filter(f => f.key !== file.key);
+                group.count = group.files.length;
+                this.dupes.total_wasted = Math.max(0, this.dupes.total_wasted - group.size);
+                if (group.files.length < 2) {
+                    this.dupes.groups = this.dupes.groups.filter(g => g !== group);
+                }
+                this.showToast(this.t('usage.dupes_trashed'), 'success');
+                this.postMessage('FM_EVENT', { event: 'trash:done', key: file.key });
+                this.loadFiles();
+            } catch (e) {
+                this.showToast(e.message || this.t('error.generic'), 'error', 4000);
+            }
+        },
+    },
+    getters: {
+        get usageRefreshReady() { return Date.now() - this._usageRefreshAt >= 60000; },
+
+        // Quota status → meter colour class.
+        get usageStatusClass() {
+            const s = this.usageInfo && this.usageInfo.quota && this.usageInfo.quota.status;
+            return s === 'critical' ? 'is-critical' : (s === 'warning' ? 'is-warning' : 'is-ok');
+        },
+    },
+    template,
+});

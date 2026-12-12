@@ -186,11 +186,8 @@
       complianceError: "",
       // Bucket Doctor panel
       showDoctor: false,
-      doctorReport: null,
-      doctorLoading: false,
-      doctorError: "",
-      aiTestResult: null,
-      aiTesting: false,
+      _doctorOpening: false,
+      // a chunk load is in flight: a second click must not open twice
       // Trash panel
       showTrash: false,
       trashEntries: [],
@@ -3470,20 +3467,19 @@
         const perms = this._tokenPayload().perms;
         return Array.isArray(perms) && perms.includes("write");
       },
+      // The panel itself (checks, snippets, AI test) is the lazy chunk assets/src/features/doctor;
+      // this stub loads it on first use. The disk is read at click time, not after the load.
       async openDoctor() {
-        this.showDoctor = true;
-        this.doctorReport = null;
-        this.doctorError = "";
-        this.aiTestResult = null;
-        await this.loadDoctor();
-      },
-      // Localised label for a doctor check id (reachability/write/…); the raw id
-      // is the fallback when a translation is missing. The check `message`/`fix`
-      // stay in English (they carry the provider's own technical/AWS detail).
-      doctorLabel(id) {
-        const k = "doctor.check." + id;
-        const v = this.t(k);
-        return v === k ? id : v;
+        if (this._doctorOpening) return;
+        const disk = this.currentDisk;
+        this._doctorOpening = true;
+        let ok;
+        try {
+          ok = await this.ensureFeature("doctor", ["_openDoctor", "runAiTest"]);
+        } finally {
+          this._doctorOpening = false;
+        }
+        if (ok) await this._openDoctor(disk);
       },
       // Localised label for an audit action code (upload/rename/chmod/…). Falls
       // back to the raw code so a new server action never shows blank.
@@ -3492,53 +3488,6 @@
         const k = "audit.action." + action;
         const v = this.t(k);
         return v === k ? action : v;
-      },
-      async loadDoctor() {
-        this.doctorLoading = true;
-        this.doctorError = "";
-        try {
-          const data = await this.api("GET", "/api/fm/disk/doctor?disk=" + encodeURIComponent(this.currentDisk));
-          this.doctorReport = data || null;
-        } catch (e) {
-          this.doctorError = e.message || this.t("error.generic");
-          this.doctorReport = null;
-        } finally {
-          this.doctorLoading = false;
-        }
-      },
-      // Manual AI connection test (one tiny real vision call, 2/min server-side).
-      // A failed test is HTTP 200 with ok:false; only the gate itself throws.
-      async runAiTest() {
-        if (this.aiTesting) return;
-        this.aiTesting = true;
-        this.aiTestResult = null;
-        try {
-          this.aiTestResult = await this.api("POST", "/api/fm/ai/test", { disk: this.currentDisk });
-        } catch (e) {
-          this.aiTestResult = { ok: false, code: null, message: e.message || this.t("error.generic") };
-        } finally {
-          this.aiTesting = false;
-        }
-      },
-      // Localised line for an AI test failure: the error.<code> headline.
-      aiTestMessage(r) {
-        if (!r || r.ok) return "";
-        const k = "error." + r.code;
-        const v = r.code ? this.t(k, r.params || {}) : "";
-        return v && v !== k ? v : r.message || this.t("error.generic");
-      },
-      // Localised fix hint by code. The "model not found" hint that depends on the
-      // default model (none, or the failing one) is server-written English: keep it.
-      aiTestHint(r) {
-        if (!r || r.ok || !r.code) return "";
-        const p = r.params || {};
-        const generic = r.code === "ai_model_not_found" && (p.reason === "api_version" || !p.default_model || p.model === p.default_model);
-        const k = "ai_test.hint." + r.code;
-        const v = generic ? k : this.t(k, p);
-        return v !== k ? v : r.hint || "";
-      },
-      closeDoctor() {
-        this.showDoctor = false;
       },
       async _copyText(text) {
         try {
@@ -4452,12 +4401,11 @@
       quotaLabel: "",
       quotaSupported: true,
       // false on SFTP (no cheap recursive usage scan)
-      // Usage dashboard
+      // Usage dashboard (template, data, duplicate finder: the lazy chunk features/usage; this
+      // flag and the stub below stay here so the toolbar and menu can open it)
       showUsage: false,
-      usageInfo: null,
-      usageLoading: false,
-      usageError: "",
-      _usageRefreshAt: 0,
+      _usageOpening: false,
+      // a chunk load is in flight: a second click must not open twice
       // Commercial edition / license status (server-wide; free core → edition:free)
       licenseInfo: null,
       // ── Integrity tools (audit-export module) ──────────────────────────────
@@ -4551,74 +4499,26 @@
       get retentionErrorIsInstall() {
         return this._isInstallError(this.retentionErrorCode);
       },
-      // ── Duplicate finder (usage dashboard) ─────────────────────────────────
-      dupes: null,
-      // { groups, total_wasted, scanned_files, truncated }
-      dupesBusy: false,
-      dupesError: "",
-      async findDuplicates() {
-        if (this.dupesBusy) return;
-        this.dupesBusy = true;
-        this.dupesError = "";
-        try {
-          this.dupes = await this.api("GET", "/api/fm/duplicates?disk=" + encodeURIComponent(this.currentDisk));
-        } catch (e) {
-          this.dupesError = e.message || this.t("error.generic");
-        } finally {
-          this.dupesBusy = false;
-        }
-      },
-      // Soft-delete one copy (restorable from Trash). The last copy of a group is
-      // never offered — the button hides once a group is down to one file.
-      async trashDuplicate(group, file) {
-        if (!group || group.files.length < 2) return;
-        try {
-          await this.api("POST", "/api/fm/trash", { disk: this.currentDisk, path: file.key });
-          group.files = group.files.filter((f) => f.key !== file.key);
-          group.count = group.files.length;
-          this.dupes.total_wasted = Math.max(0, this.dupes.total_wasted - group.size);
-          if (group.files.length < 2) {
-            this.dupes.groups = this.dupes.groups.filter((g) => g !== group);
-          }
-          this.showToast(this.t("usage.dupes_trashed"), "success");
-          this.postMessage("FM_EVENT", { event: "trash:done", key: file.key });
-          this.loadFiles();
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        }
-      },
+      // The disk and the licence-panel gate are read at click time: the chunk may take a moment to
+      // load, and neither may change what the dashboard shows by then.
       async openUsage() {
-        this.showUsage = true;
-        this.dupes = null;
-        this.dupesError = "";
-        const tasks = [this.loadUsage()];
-        if (window.parent === window) tasks.push(this.loadLicense());
-        if (this.canSeeLicensePanel) tasks.push(this.loadLicenseStatus());
-        await Promise.all(tasks);
+        if (this._usageOpening) return;
+        const disk = this.currentDisk;
+        const licensePanel = this.canSeeLicensePanel;
+        this._usageOpening = true;
+        let ok;
+        try {
+          ok = await this.ensureFeature("usage", ["_openUsage", "findDuplicates"]);
+        } finally {
+          this._usageOpening = false;
+        }
+        if (ok) await this._openUsage(disk, licensePanel);
       },
       // Operator licence panel (GET /license/status): per paid module, the step still
       // missing. The server only answers the `audit` permission with an unscoped token,
       // and the UI asks only then, so a tenant or embedded end user never sees it.
-      licenseStatus: null,
       get canSeeLicensePanel() {
         return this.canAudit && String(this._tokenPayload().prefix || "").replace(/\//g, "") === "";
-      },
-      async loadLicenseStatus() {
-        if (!this.canSeeLicensePanel) return;
-        try {
-          const data = await this.api("GET", "/api/fm/license/status");
-          this.licenseStatus = data && Array.isArray(data.modules) ? data : null;
-        } catch (_) {
-          this.licenseStatus = null;
-        }
-      },
-      licenseHint(m) {
-        if (m.next === "key") return "fluxfiles activate";
-        if (m.next === "install") return this.t("license.panel.hint.install", { module: m.id });
-        if (m.next === "token") return this.t("license.panel.hint.token", { claim: m.claim || "" });
-        if (m.next === "update") return this.t("license.panel.hint.update", { module: m.id });
-        if (m.next === "core") return this.t("license.panel.hint.core");
-        return "";
       },
       _licenseFetched: false,
       // a DEFINITIVE answer arrived (not the error fallback)
@@ -4688,9 +4588,6 @@
       get licenseBadgeVisible() {
         if (window.parent !== window) return false;
         return this.licenseNeedsAttention || this.licenseInfo && this.licenseInfo.status === "active" && this.licenseInfo.days_left != null && this.licenseInfo.days_left <= 30;
-      },
-      closeUsage() {
-        this.showUsage = false;
       }
     };
   }
@@ -5228,55 +5125,6 @@
       // An entry past its expiry still lists (revoking it is harmless and clears it).
       isLinkExpired(row) {
         return !!(row && row.expires && row.expires * 1e3 < Date.now());
-      },
-      async loadUsage(refresh) {
-        this.usageLoading = true;
-        this.usageError = "";
-        try {
-          let path = "/api/fm/usage?disk=" + encodeURIComponent(this.currentDisk);
-          if (refresh) {
-            path += "&refresh=true";
-          }
-          this.usageInfo = await this.api("GET", path);
-        } catch (e) {
-          this.usageError = e.message || "Failed to load usage";
-        } finally {
-          this.usageLoading = false;
-        }
-      },
-      // Refresh button: force a recompute, debounced to 60s (the server also
-      // rate-limits ?refresh=true to 2/min as a backstop).
-      async refreshUsage() {
-        const now = Date.now();
-        if (now - this._usageRefreshAt < 6e4) {
-          return;
-        }
-        this._usageRefreshAt = now;
-        await this.loadUsage(true);
-      }
-    };
-  }
-
-  // src/core/usageview.js
-  function usageView() {
-    return {
-      get usageRefreshReady() {
-        return Date.now() - this._usageRefreshAt >= 6e4;
-      },
-      // Quota status → meter colour class.
-      get usageStatusClass() {
-        const s = this.usageInfo && this.usageInfo.quota && this.usageInfo.quota.status;
-        return s === "critical" ? "is-critical" : s === "warning" ? "is-warning" : "is-ok";
-      },
-      // Localised label for a type-group key (image/video/.../other).
-      usageTypeLabel(type) {
-        const k = this.t("usage." + type);
-        return k === "usage." + type ? type : k;
-      },
-      // Jump from a top-folder row into that folder in the manager.
-      usageGoFolder(path) {
-        this.closeUsage();
-        this.navigate(path === "/" ? "" : path.replace(/^\//, ""));
       }
     };
   }
@@ -6018,7 +5866,8 @@
       return p;
     }
     function apply(vm, name, def) {
-      const root = vm.$root;
+      let root = vm.$root;
+      for (let up = root.parentElement && root.parentElement.closest("[x-data]"); up; up = root.parentElement && root.parentElement.closest("[x-data]")) root = up;
       let done = applied.get(root);
       if (!done) applied.set(root, done = /* @__PURE__ */ new Set());
       if (done.has(name)) return;
@@ -6056,12 +5905,12 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "editor": "9c693519b9", "embeds": "378ab87ad4" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "doctor": "350c1e8045", "editor": "9c693519b9", "embeds": "378ab87ad4", "usage": "293755816a" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {
     const env = createEnv();
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER));
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER));
   }
   window.fluxFilesApp = fluxFilesApp;
 })();

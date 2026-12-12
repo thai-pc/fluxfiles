@@ -412,3 +412,187 @@ test('embeds: _openOffice / _openEsign refuse a src that is not http(s) (defence
   expect(r.bad).toEqual([false, false, '', '']);
   expect(r.ok).toBe(true);
 });
+
+// ── usage (dashboard + duplicate finder) and doctor (connection tests) ─────────────────────────
+const USAGE_BODY = { data: {
+  quota: { used_bytes: 10, limit_bytes: 0, percent: 0, status: 'ok' }, file_count: 1, content_bytes: 10,
+  by_type: [{ type: 'image', size_bytes: 10, count: 1, percent: 100 }], top_folders: [{ path: '/album', size_bytes: 10, count: 1 }],
+} };
+const DUPES_BODY = { data: { scanned_files: 2, truncated: false, total_wasted: 5, groups: [{ hash: 'h', size: 5, count: 2,
+  files: [{ key: 'a.txt', name: 'a.txt', modified: 1 }, { key: 'b.txt', name: 'b.txt', modified: 2 }] }] } };
+const DOCTOR_BODY = { data: { summary: 'ok', checks: [{ id: 'write', status: 'ok', message: 'Writable', fix: null }],
+  ai: { configured: true, provider: 'claude', model: 'claude-sonnet-5-5' } } };
+const json = (b: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
+const vmEval = (page: Page, js: string) => page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); ${js} })()`);
+
+test('usage: no chunk at boot, one chunk + one data fetch for a double open, a later open reuses the chunk', async ({ page }) => {
+  const chunks = trackChunks(page);
+  const gets: string[] = [];
+  page.on('request', (r) => { if (/\/api\/fm\/usage\?/.test(r.url())) gets.push(r.url()); });
+  await page.route('**/api/fm/usage*', (r) => r.fulfill(json(USAGE_BODY)));
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  expect(chunks).toEqual([]);
+  expect(await page.locator('[data-ff-host="usage"]').evaluate((e) => e.children.length)).toBe(0);
+  await vmEval(page, 'window.__ensure = 0; const o = vm.ensureFeature; vm.ensureFeature = function (...a) { window.__ensure++; return o.apply(this, a); };');
+
+  await page.route('**/ui/usage.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+  const modal = page.locator('.ff-usage-modal');
+  await page.getByRole('button', { name: 'Storage usage' }).first().click();
+  await page.getByRole('button', { name: 'Storage usage' }).first().click({ noWaitAfter: true, force: true });
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('.ff-usage-row')).toHaveCount(1);
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatch(/\/assets\/ui\/usage\.min\.js\?v=[0-9a-f]{10}$/);
+  expect(gets).toHaveLength(1);
+  expect(await page.evaluate(() => (window as any).__ensure)).toBe(1);
+  expect(await page.locator('.ff-usage-modal').count()).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await page.getByRole('button', { name: 'Storage usage' }).first().click();
+  await expect(modal).toBeVisible();
+  expect(chunks).toHaveLength(1);
+  await expect.poll(() => gets.length).toBe(2);   // each open re-reads, as before
+});
+
+test('doctor: no chunk at boot, one chunk + one report fetch for a double open, a later open reuses the chunk', async ({ page }) => {
+  const chunks = trackChunks(page);
+  const gets: string[] = [];
+  page.on('request', (r) => { if (/\/api\/fm\/disk\/doctor\?/.test(r.url())) gets.push(r.url()); });
+  await page.route('**/api/fm/disk/doctor*', (r) => r.fulfill(json(DOCTOR_BODY)));
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  expect(chunks).toEqual([]);
+  expect(await page.locator('[data-ff-host="doctor"]').evaluate((e) => e.children.length)).toBe(0);
+  await vmEval(page, 'window.__ensure = 0; const o = vm.ensureFeature; vm.ensureFeature = function (...a) { window.__ensure++; return o.apply(this, a); };');
+
+  await page.route('**/ui/doctor.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+  await vmEval(page, 'vm.openDoctor(); await vm.openDoctor();');
+  const modal = page.locator('.ff-doctor-modal');
+  await expect(modal.locator('.ff-doctor-check')).toHaveCount(1);
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatch(/\/assets\/ui\/doctor\.min\.js\?v=[0-9a-f]{10}$/);
+  expect(gets).toHaveLength(1);
+  expect(await page.evaluate(() => (window as any).__ensure)).toBe(1);
+  expect(await page.locator('.ff-doctor-modal').count()).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await vmEval(page, 'await vm.openDoctor();');
+  await expect(modal).toBeVisible();
+  expect(chunks).toHaveLength(1);
+  await expect.poll(() => gets.length).toBe(2);
+});
+
+for (const c of [
+  { name: 'usage', open: 'openUsage', modal: '.ff-usage-modal', flag: 'showUsage', api: 'usage', body: USAGE_BODY, stale: "methods: { closeUsage() {} }" },
+  { name: 'doctor', open: 'openDoctor', modal: '.ff-doctor-modal', flag: 'showDoctor', api: 'disk/doctor', body: DOCTOR_BODY, stale: "methods: { closeDoctor() {} }" },
+]) {
+  test(`${c.name}: a 404 chunk toasts and fetches nothing; the next open loads it`, async ({ page }) => {
+    let hits = 0;
+    await page.route(`**/api/fm/${c.api}*`, (r) => { hits++; return r.fulfill(json(c.body)); });
+    await openManager(page, mintToken());
+    await page.waitForLoadState('networkidle');
+    await page.route(`**/ui/${c.name}.min.js*`, (r) => r.fulfill({ status: 404, body: 'nope' }));
+    await vmEval(page, `await vm.${c.open}();`);
+    await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
+    await expect(page.locator(c.modal)).toHaveCount(0);
+    expect(hits).toBe(0);
+    await page.unroute(`**/ui/${c.name}.min.js*`);
+    await vmEval(page, `await vm.${c.open}();`);
+    await expect(page.locator(c.modal)).toBeVisible();
+    expect(hits).toBe(1);
+  });
+
+  test(`${c.name}: a stale chunk that lacks the expected member fails like a 404 (no panel, no request)`, async ({ page }) => {
+    let hits = 0;
+    await page.route(`**/api/fm/${c.api}*`, (r) => { hits++; return r.fulfill(json(c.body)); });
+    await openManager(page, mintToken());
+    await page.route(`**/ui/${c.name}.min.js*`, (r) =>
+      r.fulfill({ status: 200, contentType: 'application/javascript', body: `window.FluxFilesUI.__define('${c.name}', { ${c.stale}, template: '<i></i>' });` }));
+    await vmEval(page, `await vm.${c.open}();`);
+    await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
+    expect(await page.evaluate(`window.Alpine.$data(document.querySelector('.ff-app')).${c.flag}`)).toBe(false);
+    expect(hits).toBe(0);
+  });
+}
+
+// The disk is read at click time, not after the chunk arrives: switching disks while the chunk loads
+// (or while the dashboard is open) must not redirect the read, the duplicate scan or the trash move.
+test('usage: a disk switch while the chunk loads keeps every request, the scan and "move to trash" on the original disk', async ({ page }) => {
+  const calls: { method: string; url: string; disk: string | null; body: any }[] = [];
+  await page.route(/\/api\/fm\/(usage|duplicates|trash)(\?|$)/, async (r) => {
+    const req = r.request();
+    const u = new URL(req.url());
+    calls.push({ method: req.method(), url: u.pathname, disk: u.searchParams.get('disk'), body: req.method() === 'POST' ? req.postDataJSON() : null });
+    await r.fulfill(json(u.pathname.endsWith('/duplicates') ? DUPES_BODY : (u.pathname.endsWith('/trash') ? { data: { ok: true } } : USAGE_BODY)));
+  });
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  await page.route('**/ui/usage.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
+  await vmEval(page, "vm.currentDisk = 'orig'; vm.openUsage(); setTimeout(() => { vm.currentDisk = 'other'; }, 100);");
+  const modal = page.locator('.ff-usage-modal');
+  await expect(modal).toBeVisible();
+  await expect.poll(() => calls.filter((c) => c.url.endsWith('/usage')).length).toBe(1);
+  expect(calls.find((c) => c.url.endsWith('/usage'))!.disk).toBe('orig');
+
+  await modal.getByRole('button', { name: 'Find duplicates' }).click();
+  await expect(modal.locator('.ff-dupe-group')).toHaveCount(1);
+  expect(calls.find((c) => c.url.endsWith('/duplicates'))!.disk).toBe('orig');
+  await modal.locator('.ff-dupe-row').nth(1).getByRole('button', { name: 'Move to trash' }).click();
+  await expect.poll(() => calls.some((c) => c.url.endsWith('/trash'))).toBe(true);
+  const trash = calls.find((c) => c.url.endsWith('/trash'))!;
+  expect(trash.body).toEqual({ disk: 'orig', path: 'b.txt' });
+
+  // A top-folder jump goes back to the disk the dashboard shows.
+  await page.locator('.ff-usage-folder', { hasText: '/album' }).click();
+  await expect(modal).toBeHidden();
+  expect(await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).currentDisk)).toBe('orig');
+});
+
+test('doctor: a disk switch while the chunk loads keeps the report, "Re-run" and the AI test on the original disk', async ({ page }) => {
+  const calls: { url: string; disk: string | null; body: any }[] = [];
+  await page.route(/\/api\/fm\/(disk\/doctor|ai\/test)(\?|$)/, async (r) => {
+    const req = r.request();
+    const u = new URL(req.url());
+    calls.push({ url: u.pathname, disk: u.searchParams.get('disk'), body: req.method() === 'POST' ? req.postDataJSON() : null });
+    await r.fulfill(json(u.pathname.endsWith('/test') ? { data: { ok: true, latency_ms: 3 }, error: null } : DOCTOR_BODY));
+  });
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  await page.route('**/ui/doctor.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
+  await vmEval(page, "vm.currentDisk = 'orig'; vm.openDoctor(); setTimeout(() => { vm.currentDisk = 'other'; }, 100);");
+  const modal = page.locator('.ff-doctor-modal');
+  await expect(modal.locator('.ff-doctor-check')).toHaveCount(1);
+  expect(calls[0].disk).toBe('orig');
+  await expect(modal.locator('h3')).toContainText('· orig');
+
+  await modal.getByRole('button', { name: 'Re-run' }).click();
+  await expect.poll(() => calls.filter((c) => c.url.endsWith('/doctor')).length).toBe(2);
+  expect(calls[1].disk).toBe('orig');
+  await modal.locator('.ff-doctor-ai').getByRole('button').click();
+  await expect.poll(() => calls.filter((c) => c.url.endsWith('/test')).length).toBe(1);
+  expect(calls.find((c) => c.url.endsWith('/test'))!.body).toEqual({ disk: 'orig' });
+});
+
+// A stub called from a nested x-data scope (the mobile "More" menu) still mixes the chunk into the
+// component and renders into ITS host element, not into a host looked up from the menu's own root.
+test.describe('phone: the More menu', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('opens Storage usage and the Doctor through the chunks (hosts of the app root)', async ({ page }) => {
+    await page.route('**/api/fm/usage*', (r) => r.fulfill(json(USAGE_BODY)));
+    await page.route('**/api/fm/disk/doctor*', (r) => r.fulfill(json(DOCTOR_BODY)));
+    await openManager(page, mintToken());
+    const more = page.locator('.ff-mobile-more .ff-more-btn');
+    await more.click();
+    await page.locator('.ff-more-menu').getByRole('button', { name: 'Storage usage' }).click();
+    await expect(page.locator('.ff-usage-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await more.click();
+    await page.locator('.ff-more-menu').getByRole('button', { name: 'Bucket health' }).click();
+    await expect(page.locator('.ff-doctor-modal')).toBeVisible();
+    expect(await page.locator('.ff-app > [data-ff-host="usage"] .ff-usage-modal, [data-ff-host="usage"] .ff-usage-modal').count()).toBe(1);
+    expect(await page.locator('.ff-mobile-more .ff-usage-modal, .ff-mobile-more .ff-doctor-modal').count()).toBe(0);
+  });
+});

@@ -29,7 +29,6 @@ import { moduleDialogs } from './core/moddialogs.js';
 import { listview } from './core/listview.js';
 import { usageAdmin } from './core/usage.js';
 import { sharing } from './core/sharing.js';
-import { usageView } from './core/usageview.js';
 import { tools } from './core/tools.js';
 import { tokenPayload } from './core/tokenpayload.js';
 import { editorState, editor } from './core/editor.js';
@@ -67,7 +66,7 @@ const FM_VENDOR_VER = { codemirror: 'c85a77bda6' }; // vendor-ver
 // Content hashes of the lazy UI chunks (assets/ui/<name>.min.js), the ?v= of their URL and
 // the allow-list of chunk names. Rewritten by scripts/build-ui.sh (stamp-ver.mjs);
 // tests/unit/test-vendor-ver.php fails when they no longer match the files.
-const FM_CHUNK_VER = { 'about': '1229efea91', 'chmod': '9642b29ace', 'editor': '9c693519b9', 'embeds': '378ab87ad4' }; // chunk-ver
+const FM_CHUNK_VER = { 'about': '1229efea91', 'chmod': '9642b29ace', 'doctor': '350c1e8045', 'editor': '9c693519b9', 'embeds': '378ab87ad4', 'usage': '293755816a' }; // chunk-ver
 const FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
 
 // Decoded JWT payload, memoised per token string. Read by tokenAllows() and every
@@ -80,7 +79,7 @@ function fluxFilesApp() {
 
     // Parts keep the order the members had in the old single object literal. compose()
     // copies descriptors, so getters stay getters (see lib/compose.js).
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER));
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER));
 }
 
 // The bundle is an IIFE, so expose the component factory that index.html

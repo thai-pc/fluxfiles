@@ -140,11 +140,7 @@ export function state(env) {
 
         // Bucket Doctor panel
         showDoctor: false,
-        doctorReport: null,
-        doctorLoading: false,
-        doctorError: '',
-        aiTestResult: null,
-        aiTesting: false,
+        _doctorOpening: false,   // a chunk load is in flight: a second click must not open twice
 
         // Trash panel
         showTrash: false,
