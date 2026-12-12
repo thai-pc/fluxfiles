@@ -263,6 +263,12 @@ class FileManager
         return $this->claims === $claims;
     }
 
+    /** @internal Were $disks and $meta the instances this FileManager was built with? (ModuleHost::for()) */
+    public function usesStores(DiskManager $disks, MetadataRepositoryInterface $meta): bool
+    {
+        return $this->ctx->disks === $disks && $this->ctx->meta === $meta;
+    }
+
     /**
      * Override the base path minted stream/img URLs are prefixed with. Only WordPress
      * needs this — its REST API only ever resolves under `/wp-json/{namespace}/…`,

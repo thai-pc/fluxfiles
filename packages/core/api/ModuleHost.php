@@ -70,8 +70,8 @@ final class ModuleHost
     /**
      * The host for one request. $fm must come from FileManagerFactory::wire() and enforce
      * this exact $claims instance: a hand-built FileManager has no quota and no
-     * fail-closed scanners, so a module writing through it would fail OPEN. Either
-     * mistake is a LogicException (a host bug, never a request error).
+     * fail-closed scanners, so a module writing through it would fail OPEN. Any of
+     * these mistakes (also a DiskManager/metadata repository that is not the FileManager's own) is a LogicException (a host bug, never a request error).
      *
      * @param (callable(Claims $actor, string $action, string $disk, string $key, string $detail):void)|null $audit
      *        writes one audit line as $actor (the host's claims: the owner on a
@@ -91,6 +91,9 @@ final class ModuleHost
         }
         if (!$fm->enforces($claims)) {
             throw new \LogicException('ModuleHost::for() was given Claims other than the ones its FileManager enforces');
+        }
+        if (!$fm->usesStores($disks, $meta)) {
+            throw new \LogicException('ModuleHost::for() was given a DiskManager or metadata repository other than the ones its FileManager was built with');
         }
         return new self($fm, $claims, $disks, $meta, $audit, $mailer, $streamSecret);
     }

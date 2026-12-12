@@ -547,18 +547,37 @@ test('ModuleHost: public signatures are pinned (module-facing contract)', functi
     assertEqual('(string $disk, callable $fn)', $sig['withIndexBatch']);
 });
 
-/** A FileManager that records which service accessor ModuleHost asks for. */
+/** A FileManager whose every facade method ModuleHost used to call throws: ModuleHost must reach the services, not these. */
 class TrapFm extends FileManager {
     /** @var string[] */
     public array $touched = [];
+    private function bypass(string $m): never { throw new \LogicException("facade bypass: {$m}()"); }
     public function access(): \FluxFiles\Files\AccessPolicy { $this->touched[] = 'access'; return parent::access(); }
     public function uploads(): \FluxFiles\Files\Uploads { $this->touched[] = 'uploads'; return parent::uploads(); }
     public function listing(): \FluxFiles\Files\Listing { $this->touched[] = 'listing'; return parent::listing(); }
     public function trashService(): \FluxFiles\Files\Trash { $this->touched[] = 'trashService'; return parent::trashService(); }
     public function metaSync(): \FluxFiles\Files\MetaSync { $this->touched[] = 'metaSync'; return parent::metaSync(); }
+    public function validateUserPath(string $path, string $disk = ''): string { $this->bypass(__FUNCTION__); }
+    public function assertCanUseScopedPath(string $disk, string $scopedPath): string { $this->bypass(__FUNCTION__); }
+    public function assertCanModifyScopedPath(string $disk, string $scopedPath): string { $this->bypass(__FUNCTION__); }
+    public function assertCanReadTree(string $disk, string $scopedDir): void { $this->bypass(__FUNCTION__); }
+    public function scopedKey(string $rel): string { $this->bypass(__FUNCTION__); }
+    public function relativeKey(string $key): string { $this->bypass(__FUNCTION__); }
+    public function isVisibleKey(string $key): bool { $this->bypass(__FUNCTION__); }
+    public function isHeld(string $disk, string $key): bool { $this->bypass(__FUNCTION__); }
+    public function filesystemFor(string $disk, string $perm = 'read'): \League\Flysystem\FilesystemOperator { $this->bypass(__FUNCTION__); }
+    public function visibleFiles(string $disk, string $relRoot = '', string $perm = 'read'): iterable { $this->bypass(__FUNCTION__); }
+    public function upload(string $disk, string $path, array $file, bool $forceUpload = false): array { $this->bypass(__FUNCTION__); }
+    public function writeScopedFile(string $disk, string $scopedPath, string $content): void { $this->bypass(__FUNCTION__); }
+    public function writeScopedStream(string $disk, string $scopedPath, $stream): void { $this->bypass(__FUNCTION__); }
+    public function attachDerivedFile(string $disk, string $srcScopedPath, string $dstScopedPath): void { $this->bypass(__FUNCTION__); }
+    public function attachCopiedFile(string $srcDisk, string $srcScopedPath, string $dstDisk, string $dstScopedPath): void { $this->bypass(__FUNCTION__); }
+    public function removeKeys(string $disk, array $keys, string $mode, callable $each): void { $this->bypass(__FUNCTION__); }
+    public function withIndexBatch(string $disk, callable $fn) { $this->bypass(__FUNCTION__); }
+    public function retentionRules(): array { $this->bypass(__FUNCTION__); }
 }
 
-test('ModuleHost reaches the owning Files service for every method (delegation targets)', function () use ($dm, $meta, $secret) {
+test('ModuleHost reaches the owning Files service for every method (trap: any facade call throws)', function () use ($dm, $meta, $secret) {
     $c = mhClaims();
     $fm = FileManagerFactory::wire(new TrapFm($dm, $c, $meta), $c, $dm, $meta, $secret);
     $host = ModuleHost::for($fm, $c, $dm, $meta, null, null, $secret);
@@ -592,15 +611,111 @@ test('ModuleHost reaches the owning Files service for every method (delegation t
         $got = $used($fn);
         assertTrue(in_array($svc, $got, true), "{$name} must reach {$svc}, touched " . json_encode($got));
     }
+    assertEqual([], $used(fn () => $host->retentionRules()), 'retentionRules reads the claims, no service');
 });
 
-test('ModuleHost no longer calls the FileManager facade methods (bypass guard)', function () {
+test('ModuleHost source never calls a FileManager facade method (reflection-derived, alias-proof)', function () {
     $src = file_get_contents(__DIR__ . '/../../api/ModuleHost.php');
-    foreach (['validateUserPath', 'assertCanUseScopedPath', 'assertCanModifyScopedPath', 'assertCanReadTree', 'scopedKey', 'relativeKey',
-        'isVisibleKey', 'isHeld', 'filesystemFor', 'visibleFiles', 'upload', 'writeScopedFile', 'writeScopedStream', 'attachDerivedFile',
-        'attachCopiedFile', 'removeKeys', 'withIndexBatch', 'retentionRules'] as $m) {
-        assertTrue(!preg_match('/\$this->fm->' . $m . '\(/', $src), "ModuleHost still calls facade ->{$m}()");
+    // Tokens only: drop comments so a docblock mentioning a method does not count.
+    $code = '';
+    foreach (token_get_all($src) as $t) {
+        if (is_array($t) && in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+            continue;
+        }
+        $code .= is_array($t) ? $t[1] : $t;
     }
+    $allowed = ['access', 'uploads', 'listing', 'trashService', 'metaSync', 'isFactoryWired', 'enforces', 'usesStores', '__construct'];
+    $facade = [];
+    foreach ((new ReflectionClass(FileManager::class))->getMethods(ReflectionMethod::IS_PUBLIC) as $m) {
+        if (!$m->isStatic() && !in_array($m->getName(), $allowed, true)) {
+            $facade[] = $m->getName();
+        }
+    }
+    assertTrue(count($facade) > 30, 'reflection found the facade methods');
+    // A call on anything that is not itself a call result: $this->fm->x(), $fm->x(), $alias->x().
+    foreach ($facade as $name) {
+        assertTrue(!preg_match('/(?<!\))->' . preg_quote($name, '/') . '\s*\(/', $code), "ModuleHost calls facade ->{$name}()");
+    }
+    // No alias of the facade: $this->fm may only be followed by an allowed accessor call, or assigned in __construct.
+    $n = preg_match_all('/\$this->fm\b(?!\s*->\s*(?:access|uploads|listing|trashService|metaSync)\s*\()/', $code, $mm);
+    assertEqual(1, $n, 'only the constructor assignment may mention $this->fm besides accessor calls');
+    // $fm (the parameter) is only used inside for() and the constructor.
+    assertTrue(substr_count($code, '$fm->') === substr_count($code, '$fm->isFactoryWired()') + substr_count($code, '$fm->enforces(') + substr_count($code, '$fm->usesStores('), 'a bare $fm-> call outside the for() checks');
+});
+
+test('for() refuses a DiskManager or metadata repository that is not the FileManager\'s own', function () use ($dm, $meta, $secret, $root) {
+    $c = mhClaims();
+    $fm = FileManagerFactory::wire(new FileManager($dm, $c, $meta), $c, $dm, $meta, $secret);
+    $otherDm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root . '-other', 'url' => '/storage']]);
+    $otherMeta = new StorageMetadataHandler($dm);
+    foreach (['other disks' => [$otherDm, $meta], 'other meta' => [$dm, $otherMeta]] as $case => [$d, $m]) {
+        try {
+            ModuleHost::for($fm, $c, $d, $m);
+            throw new \RuntimeException("{$case}: accepted");
+        } catch (\LogicException $e) {
+        }
+    }
+    assertTrue(ModuleHost::for($fm, $c, $dm, $meta) instanceof ModuleHost, 'own stores accepted');
+    // forPublic() keeps the pairing.
+    assertTrue(ModuleHost::for($fm, $c, $dm, $meta)->forPublic(portalOwner()) instanceof ModuleHost);
+});
+
+test('attachCopiedFile() copies metadata across disks; attachDerivedFile() does not', function () use ($secret) {
+    $r1 = sys_get_temp_dir() . '/ff-mh-a-' . bin2hex(random_bytes(3));
+    $r2 = sys_get_temp_dir() . '/ff-mh-b-' . bin2hex(random_bytes(3));
+    mkdir($r1, 0755, true); mkdir($r2, 0755, true);
+    try {
+        $dm2 = new DiskManager([
+            'local' => ['driver' => 'local', 'root' => $r1, 'url' => '/storage'],
+            'other' => ['driver' => 'local', 'root' => $r2, 'url' => '/storage'],
+        ]);
+        $meta2 = new StorageMetadataHandler($dm2);
+        $c = new Claims('u1', ['read', 'write', 'delete'], ['local', 'other'], 'users/1', 50, null, 0, false);
+        $fm = FileManagerFactory::wire(new FileManager($dm2, $c, $meta2), $c, $dm2, $meta2, $secret);
+        $host = ModuleHost::for($fm, $c, $dm2, $meta2, null, null, $secret);
+        assertTrue($host->filesystem('other') === $dm2->disk('other'), 'filesystem() resolves the requested disk');
+        $host->writeFile('local', 'users/1/s.txt', 's');
+        $meta2->save('local', 'users/1/s.txt', ['title' => 'Cross']);
+        $host->writeFile('other', 'users/1/s.txt', 'd');
+        $host->attachCopiedFile('local', 'users/1/s.txt', 'other', 'users/1/s.txt');
+        assertEqual('Cross', $meta2->get('other', 'users/1/s.txt')['title'] ?? null, 'copied across disks');
+        $host->writeFile('other', 'users/1/t.txt', 't');
+        $host->attachDerivedFile('local', 'users/1/s.txt', 'users/1/t.txt');
+        assertTrue(($meta2->get('other', 'users/1/t.txt')['title'] ?? null) !== 'Cross', 'derived stays on one disk');
+    } finally {
+        exec('rm -rf ' . escapeshellarg($r1) . ' ' . escapeshellarg($r2));
+    }
+});
+
+test('upload() honours $forceUpload (dedupe_uploads refuses a duplicate unless forced)', function () use ($dm, $meta, $secret) {
+    $c = mhClaims();
+    $c->dedupeUploads = true;
+    [$host] = mhHost($dm, $meta, $secret, $c);
+    $up = function (string $name, bool $force) use ($host): array {
+        $tmp = tempnam(sys_get_temp_dir(), 'ffmh');
+        file_put_contents($tmp, 'same-bytes-for-dedupe');
+        try { return $host->upload('local', 'dd', ['name' => $name, 'tmp_name' => $tmp, 'size' => 21, 'error' => 0], $force); } finally { @unlink($tmp); }
+    };
+    $first = $up('one.txt', false);
+    assertTrue(empty($first['duplicate']), 'first upload is stored');
+    $dup = $up('two.txt', false);
+    assertEqual(true, $dup['duplicate'] ?? false, 'second identical upload is reported as duplicate');
+    $forced = $up('three.txt', true);
+    assertTrue(empty($forced['duplicate']), 'forceUpload stores it anyway');
+});
+
+test('visibleFiles() honours $perm (a read-only token cannot ask for write)', function () use ($dm, $meta, $secret) {
+    $ro = new Claims('u1', ['read'], ['local'], 'users/1', 50, null, 0, false);
+    [$host] = mhHost($dm, $meta, $secret, $ro);
+    assertEqual('permission_denied', apiCode(fn () => $host->visibleFiles('local', '', 'write')), 'write perm refused');
+    assertEqual('permission_denied', apiCode(fn () => $host->visibleFiles('local', '', 'delete')), 'delete perm refused');
+    assertTrue(is_iterable($host->visibleFiles('local', '', 'read')), 'read perm allowed');
+});
+
+test('isHeld() and filesystem() use the stores the host was built with', function () use ($dm, $meta, $secret) {
+    [$host, $fm] = mhHost($dm, $meta, $secret);
+    assertTrue($host->filesystem('local') === $dm->disk('local'), 'filesystem() is the host disk');
+    assertEqual(false, $host->isHeld('local', 'users/1/none.txt'));
 });
 
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
