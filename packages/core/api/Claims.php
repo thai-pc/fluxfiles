@@ -1043,7 +1043,9 @@ class Claims
      * Generic check for a named `allow_*` feature claim — used by ModuleRegistry to
      * gate a paid module by its declared claim without hard-coding the property.
      * Answers for every boolean `allow_*` row of ClaimRegistry; any other name (a
-     * non-gate, an unknown claim) is denied (fail-closed).
+     * non-gate, an unknown claim) is denied (fail-closed). Note `allow_presign_put`,
+     * `allow_chunk_upload`, `allow_zip`, `allow_extract`, `allow_download` and
+     * `allow_chmod` are default-ON gates: an absent claim answers true.
      */
     public function isAllowed(string $claim): bool
     {
@@ -1055,14 +1057,26 @@ class Claims
      * A claim's decoded value by its raw JWT name (e.g. `share_url_ttl`), read through
      * ClaimRegistry. A grouped claim (`watermark_text`, `share_brand_name`, …) returns the
      * whole assembled property it feeds; `webhook_secret` is the "a plaintext secret was
-     * sent" flag. Unknown names give null (denied, like isAllowed()).
+     * sent" flag. A null result always means "set, and unrestricted/unset" (`allowed_ext`,
+     * `variants`, …), never "no such claim".
+     *
+     * Never exposes secrets: the sealed claims in ClaimRegistry::SECRET_CLAIMS (decrypted BYOB
+     * credentials, the webhook HMAC secret) are refused; read them through their dedicated
+     * accessors (getByobConfig(), the webhook dispatcher).
      *
      * @return mixed
+     * @throws \InvalidArgumentException for an unknown claim name or a secret claim
      */
     public function value(string $name)
     {
         $prop = ClaimRegistry::property($name);
-        return $prop === null ? null : $this->{$prop};
+        if ($prop === null) {
+            throw new \InvalidArgumentException("Unknown claim '{$name}'");
+        }
+        if (in_array($name, ClaimRegistry::SECRET_CLAIMS, true)) {
+            throw new \InvalidArgumentException("Claim '{$name}' holds a secret and cannot be read through value()");
+        }
+        return $this->{$prop};
     }
 
     /**

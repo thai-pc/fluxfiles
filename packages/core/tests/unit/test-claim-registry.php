@@ -197,6 +197,41 @@ foreach (ModuleRegistry::ids() as $id) {
 }
 check('every module has an entry in the derived map and in the deprecated MODULE_CLAIMS', $derived === LicenseStatus::MODULE_CLAIMS);
 
+// Secrets: every row is either exposed through Claims::value() or listed in SECRET_CLAIMS. A new row must be
+// added to one list on purpose; a credential, secret, key or token never goes in the exposed one.
+$exposed = array_diff($names, ClaimRegistry::SECRET_CLAIMS);
+$knownExposed = ['sub', 'perms', 'disks', 'prefix', 'max_upload', 'allowed_ext', 'max_storage', 'owner_only', 'max_files', 'ai_auto_tag',
+    'rate_read', 'rate_write', 'variants', 'allow_url_import', 'max_import_mb', 'import_url_allowlist', 'import_path', 'import_rate_limit',
+    'import_concurrency', 'media_preview', 'preview_url_ttl', 'max_preview_mb', 'stream_token_ttl', 'webp_enabled', 'webp_max_width',
+    'webp_default_quality', 'srcset_widths', 'srcset_sizes', 'allow_zip', 'allow_extract', 'zip_max_mb', 'zip_max_files', 'allow_download',
+    'allow_chmod', 'terminal_pty_url', 'pdf_tools_url', 'about', 'brand_name', 'brand_logo_url', 'accent_color', 'office_url', 'esign_url',
+    'allow_code_edit', 'allow_optimize', 'allow_share', 'share_url_ttl', 'share_base_url', 'share_preview', 'share_analytics',
+    'share_brand_name', 'share_brand_logo_url', 'share_brand_color', 'share_brand_link_url', 'allow_intake', 'intake_base_url',
+    'intake_analytics', 'intake_brand_name', 'intake_brand_logo_url', 'intake_brand_color', 'intake_brand_link_url', 'allow_versioning',
+    'versioning_max', 'versioning_max_mb', 'allow_webhooks', 'webhook_url', 'webhook_events', 'webhook_secret', 'notify_to',
+    'notify_recipient_domains', 'notify_events', 'notify_locale', 'notify_from_name', 'notify_reply_to', 'notify_app_url', 'notify_timezone',
+    'notify_batch_window', 'notify_include_names', 'intake_notify_receipt', 'intake_request_any_recipient', 'allow_ai_vision', 'allow_ocr',
+    'allow_virus_scan', 'allow_backup', 'allow_c2pa', 'allow_audit_export', 'audit_retention_days', 'allow_dlp_scan', 'dlp_entity_types',
+    'dlp_scan_extensions', 'dlp_max_scan_kb', 'dlp_min_score', 'allow_legal_hold', 'retention_rules', 'auto_optimize', 'optimize_quality',
+    'optimize_keep_original', 'optimize_max_mb', 'pdf_level', 'upload_collision', 'show_hidden', 'pro_hints', 'dedupe_uploads', 'audit_reads',
+    'strip_exif', 'allow_presign_put', 'allow_chunk_upload', 'media_posters', 'watermark_enabled', 'watermark_type', 'watermark_text',
+    'watermark_logo_path', 'watermark_position', 'watermark_opacity', 'watermark_font_size', 'usage_cache_ttl', 'usage_warning_threshold',
+    'usage_critical_threshold', 'usage_top_folders_count', 'usage_folder_depth'];
+check('every claim row is classified: exposed (reviewed) or in SECRET_CLAIMS (unclassified: ' . implode(',', array_diff($exposed, $knownExposed)) . ')',
+    array_diff($exposed, $knownExposed) === [] && array_diff($knownExposed, $exposed) === []);
+check('SECRET_CLAIMS are real rows, and are exactly the BYOB and sealed webhook claims', array_diff(ClaimRegistry::SECRET_CLAIMS, $names) === []
+    && ClaimRegistry::SECRET_CLAIMS === ['byob_disks', 'webhook_secret_enc']);
+$nameHints = array_filter($knownExposed, static fn ($n) => preg_match('/(secret|password|passwd|credential|api_?key|private|token)(?!_ttl)/', $n) === 1 && $n !== 'webhook_secret' && $n !== 'stream_token_ttl');
+check('no exposed claim is named like a credential (' . implode(',', $nameHints) . ')', $nameHints === []);
+foreach (ClaimRegistry::SECRET_CLAIMS as $sc) {
+    try {
+        Claims::fromJwtPayload((object) [])->value($sc);
+        check("value('$sc') refuses even when unset", false);
+    } catch (InvalidArgumentException $e) {
+        check("value('$sc') refuses even when unset", true);
+    }
+}
+
 echo "\n";
 if ($failed > 0) {
     echo "\033[31m$failed check(s) failed.\033[0m\n";

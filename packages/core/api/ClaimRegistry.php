@@ -9,8 +9,8 @@ namespace FluxFiles;
  * `Claims` property it lands in, type, default, sanitizer, owning paid module and
  * whether the UI (fm.js) reads it. See docs/design/CLAIM-REGISTRY-DESIGN.md.
  *
- * `Claims::fromJwtPayload()` decodes each claim of a token through its row (raw()), `Claims::isAllowed()` / `value()` resolve a claim name
- * through it, and `ModuleRegistry::unavailableFor()` / `LicenseStatus` read the module
+ * `Claims::fromJwtPayload()` decodes each claim of a token through its row (raw()),
+ * `Claims::isAllowed()` / `value()` resolve a claim name through it, and `ModuleRegistry::unavailableFor()` / `LicenseStatus` read the module
  * gates from it. tests/unit/test-claim-registry.php pins the table to the `Claims`
  * properties (name, declared type, absent-claim default) and test-claims-golden.php pins
  * the decoder to the frozen pre-registry one. Pure and static, no I/O.
@@ -28,7 +28,7 @@ namespace FluxFiles;
  */
 final class ClaimRegistry
 {
-    /** The closed sanitizer vocabulary the table may use; Claims::fromJwtPayload() implements each id and throws on any other. */
+    /** The closed sanitizer vocabulary; Claims::fromJwtPayload() implements each id and throws on any other. */
     public const SANITIZERS = [
         'bool', 'bool_or_null', 'int', 'uint', 'string', 'string_or_null', 'string_trim', 'array_cast',
         'clamp', 'clamp_or', 'enum', 'enum_list', 'http_url', 'hex_color', 'locale', 'zone',
@@ -45,7 +45,6 @@ final class ClaimRegistry
      */
     public const NOT_DECODED = ['iat', 'exp', 'jti', 't', 'wp_cap', 'role', 'edition'];
 
-
     /**
      * The Claims constructor's arguments, in order (claim name => argument position).
      * They are the first rows of TABLE, and Claims::fromJwtPayload() decodes them first.
@@ -54,6 +53,13 @@ final class ClaimRegistry
         'sub' => 0, 'perms' => 1, 'disks' => 2, 'prefix' => 3, 'max_upload' => 4, 'allowed_ext' => 5, 'max_storage' => 6,
         'owner_only' => 7, 'byob_disks' => 8, 'max_files' => 9, 'ai_auto_tag' => 10, 'rate_read' => 11, 'rate_write' => 12, 'variants' => 13,
     ];
+
+    /**
+     * Claims whose decoded value is a credential: `byob_disks` (decrypted storage keys, pinned IP)
+     * and `webhook_secret_enc` (the plaintext HMAC secret). Claims::value() refuses them.
+     * Every other row is exposed, and test-claim-registry.php fails on a new row nobody classified.
+     */
+    public const SECRET_CLAIMS = ['byob_disks', 'webhook_secret_enc'];
 
     /**
      * Claims (outside the constructor and the cross-claim rules) whose row default is NOT the
