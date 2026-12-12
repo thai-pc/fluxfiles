@@ -17,7 +17,7 @@ final class ModuleHandlers
         $metaRepo = $c->metaRepo;
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('versioning', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('versioning', $c->license->get(), $claims);
         return $module->listVersions($fm, $diskManager, $claims, ff_str_param($_GET, 'disk', 'local'), ff_str_param($_GET, 'path'), $metaRepo);
     }
 
@@ -28,7 +28,7 @@ final class ModuleHandlers
         $metaRepo = $c->metaRepo;
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('versioning', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('versioning', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         return $module->restore($fm, $diskManager, $claims, (string) ($body['disk'] ?? 'local'), (string) ($body['path'] ?? ''), (string) ($body['version_id'] ?? ''), $metaRepo);
     }
@@ -40,7 +40,7 @@ final class ModuleHandlers
     public static function webhookTest(RouteContext $c): mixed
     {
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('webhooks', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('webhooks', $c->license->get(), $claims);
         return $module->test($claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''));
     }
 
@@ -50,7 +50,7 @@ final class ModuleHandlers
         $claims = $c->claims;
         $why = null;
         $mailer = \FluxFiles\Mail\MailTransportFactory::fromEnv(null, null, $why);
-        return \FluxFiles\NotifyEndpoint::test($claims, $mailer, Input::optionalJson(), null, $why);
+        return \FluxFiles\NotifyEndpoint::test($claims, $mailer, Input::optionalJson(), $c->license->get(), $why);
     }
 
     // POST /api/fm/notify/run
@@ -66,7 +66,7 @@ final class ModuleHandlers
             } catch (\Throwable $ignored) {
             }
         };
-        return \FluxFiles\NotifyEndpoint::run($diskManager, $claims, \FluxFiles\Mail\MailTransportFactory::fromEnv(), Input::optionalJson(), null, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $notifyAudit);
+        return \FluxFiles\NotifyEndpoint::run($diskManager, $claims, \FluxFiles\Mail\MailTransportFactory::fromEnv(), Input::optionalJson(), $c->license->get(), (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $notifyAudit);
     }
 
     // POST /api/fm/notify/mute
@@ -74,7 +74,7 @@ final class ModuleHandlers
     {
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        return \FluxFiles\NotifyEndpoint::mute($diskManager, $claims, Input::optionalJson());
+        return \FluxFiles\NotifyEndpoint::mute($diskManager, $claims, Input::optionalJson(), $c->license->get());
     }
 
     /**
@@ -94,7 +94,7 @@ final class ModuleHandlers
         $fm = $c->fm;
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('ai', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('ai', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         return $module->run($fm, $diskManager, new \FluxFiles\ImageOptimizer(), $claims, $body);
     }
@@ -108,7 +108,7 @@ final class ModuleHandlers
         $fm = $c->fm;
         $claims = $c->claims;
         /** @var \FluxFiles\Virus\VirusScanModule $virus */
-        $virus = \FluxFiles\ModuleRegistry::require('virus', \FluxFiles\ModuleRegistry::license(), $claims);
+        $virus = \FluxFiles\ModuleRegistry::require('virus', $c->license->get(), $claims);
         $body = Input::json();
         return $fm->scanForViruses(
             (string) ($body['disk'] ?? 'local'),
@@ -123,7 +123,7 @@ final class ModuleHandlers
         $fm = $c->fm;
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('ocr', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('ocr', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         return $module->run($fm, $diskManager, $claims, $body);
     }
@@ -134,7 +134,7 @@ final class ModuleHandlers
         $fm = $c->fm;
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('backup', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('backup', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         return $module->run($fm, $diskManager, $claims, $body);
     }
@@ -145,7 +145,7 @@ final class ModuleHandlers
         $fm = $c->fm;
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('c2pa', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('c2pa', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         return $module->verify($fm, $diskManager, $claims, $body);
     }
@@ -156,7 +156,7 @@ final class ModuleHandlers
         $fm = $c->fm;
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('c2pa', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('c2pa', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         return $module->sign($fm, $diskManager, $claims, $body);
     }

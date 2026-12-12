@@ -16,7 +16,7 @@ final class LicenseHandlers
     // GET /api/fm/license
     public static function license(RouteContext $c): mixed
     {
-        return \FluxFiles\ModuleRegistry::license()->info();
+        return $c->license->get()->info();
     }
 
     /**
@@ -31,7 +31,7 @@ final class LicenseHandlers
         if (!$claims->hasPerm('audit') || trim($claims->pathPrefix, '/') !== '') {
             throw new ApiException('Permission denied', 403, 'forbidden');
         }
-        return \FluxFiles\LicenseStatus::build(\FluxFiles\ModuleRegistry::license(), $claims);
+        return \FluxFiles\LicenseStatus::build($c->license->get(), $claims);
     }
 
     /**
@@ -43,6 +43,6 @@ final class LicenseHandlers
     public static function unavailableModules(RouteContext $c): mixed
     {
         $claims = $c->claims;
-        return ['unavailable' => \FluxFiles\ModuleRegistry::unavailableFor(\FluxFiles\ModuleRegistry::license(), $claims)];
+        return ['unavailable' => \FluxFiles\ModuleRegistry::unavailableFor($c->license->get(), $claims)];
     }
 }
