@@ -422,6 +422,9 @@ const DUPES_BODY = { data: { scanned_files: 2, truncated: false, total_wasted: 5
   files: [{ key: 'a.txt', name: 'a.txt', modified: 1 }, { key: 'b.txt', name: 'b.txt', modified: 2 }] }] } };
 const DOCTOR_BODY = { data: { summary: 'ok', checks: [{ id: 'write', status: 'ok', message: 'Writable', fix: null }],
   ai: { configured: true, provider: 'claude', model: 'claude-sonnet-5-5' } } };
+const AUDIT_BODY = { data: [{ action: 'upload', file_key: 'a.txt', user_id: 'u', created_at: 1700000000 }], error: null };
+const SCORE_BODY = { data: { summary: { enabled_count: 1, total_count: 2 }, items: [{ id: 'virus_scan', status: 'on' }, { id: 'c2pa', status: 'off', why_not: 'claim_off', claim_snippet: "'allow_c2pa'=>true" }] }, error: null };
+const AUDIT_ADMIN = { perms: ['read', 'write', 'delete', 'audit'], allow_audit_export: true };
 const json = (b: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
 const vmEval = (page: Page, js: string) => page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); ${js} })()`);
 
@@ -488,8 +491,10 @@ test('doctor: no chunk at boot, one chunk + one report fetch for a double open, 
 for (const c of [
   { name: 'usage', open: 'openUsage', modal: '.ff-usage-modal', flag: 'showUsage', api: 'usage', body: USAGE_BODY, stale: "methods: { closeUsage() {} }" },
   { name: 'doctor', open: 'openDoctor', modal: '.ff-doctor-modal', flag: 'showDoctor', api: 'disk/doctor', body: DOCTOR_BODY, stale: "methods: { closeDoctor() {} }" },
+  { name: 'audit', title: 'audit (activity)', open: 'openActivity', modal: '.ff-activity-modal', flag: 'showActivity', api: 'audit', body: AUDIT_BODY, stale: "methods: { closeActivity() {} }" },
+  { name: 'audit', title: 'audit (compliance)', open: 'openComplianceScorecard', modal: '.ff-compliance-modal', flag: 'showComplianceScorecard', api: 'compliance/scorecard', body: SCORE_BODY, stale: "methods: { closeComplianceScorecard() {} }" },
 ]) {
-  test(`${c.name}: a 404 chunk toasts and fetches nothing; the next open loads it`, async ({ page }) => {
+  test(`${c.title ?? c.name}: a 404 chunk toasts and fetches nothing; the next open loads it`, async ({ page }) => {
     let hits = 0;
     await page.route(`**/api/fm/${c.api}*`, (r) => { hits++; return r.fulfill(json(c.body)); });
     await openManager(page, mintToken());
@@ -505,7 +510,7 @@ for (const c of [
     expect(hits).toBe(1);
   });
 
-  test(`${c.name}: a stale chunk that lacks the expected member fails like a 404 (no panel, no request)`, async ({ page }) => {
+  test(`${c.title ?? c.name}: a stale chunk that lacks the expected member fails like a 404 (no panel, no request)`, async ({ page }) => {
     let hits = 0;
     await page.route(`**/api/fm/${c.api}*`, (r) => { hits++; return r.fulfill(json(c.body)); });
     await openManager(page, mintToken());
@@ -685,4 +690,126 @@ test('doctor: the AI test result is dropped on every open; runAiTest ignores a s
   await expect(row).toBeVisible();
   expect(await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).aiTestResult)).toBeNull();
   await expect(row.locator('.ff-doctor-check')).toHaveCount(0);
+});
+
+// ── audit (activity log + integrity tools + compliance scorecard) ───────────────────────────────
+test('audit: no chunk at boot, one chunk + one list fetch for a double open, the scorecard reuses the chunk', async ({ page }) => {
+  const chunks = trackChunks(page);
+  const lists = countReq(page, /\/api\/fm\/audit\?/);
+  const cards = countReq(page, /\/api\/fm\/compliance\/scorecard/);
+  await page.route('**/api/fm/audit?*', (r) => r.fulfill(json(AUDIT_BODY)));
+  await page.route('**/api/fm/compliance/scorecard', (r) => r.fulfill(json(SCORE_BODY)));
+  await openManager(page, mintTokenWithClaims(AUDIT_ADMIN));
+  await page.waitForLoadState('networkidle');
+  expect(chunks).toEqual([]);
+  expect(await page.locator('[data-ff-host="audit"]').evaluate((e) => e.children.length)).toBe(0);
+  await vmEval(page, 'window.__ensure = 0; const o = vm.ensureFeature; vm.ensureFeature = function (...a) { window.__ensure++; return o.apply(this, a); };');
+
+  await page.route('**/ui/audit.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+  const modal = page.locator('.ff-activity-modal');
+  await page.getByRole('button', { name: 'Activity' }).first().click();
+  await page.getByRole('button', { name: 'Activity' }).first().click({ noWaitAfter: true, force: true });
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('.ff-activity-table tbody tr')).toHaveCount(1);
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatch(/\/assets\/ui\/audit\.min\.js\?v=[0-9a-f]{10}$/);
+  expect(lists).toHaveLength(1);
+  expect(await page.evaluate(() => (window as any).__ensure)).toBe(1);
+  expect(await page.locator('.ff-activity-modal').count()).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await page.getByRole('button', { name: 'Compliance' }).first().click();
+  await expect(page.locator('.ff-compliance-modal')).toBeVisible();
+  await expect(page.locator('.ff-compliance-row')).toHaveCount(2);
+  expect(chunks).toHaveLength(1);
+  expect(cards).toHaveLength(1);
+  expect(await page.locator('.ff-compliance-modal').count()).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ff-compliance-modal')).toBeHidden();
+  await vmEval(page, 'vm.openComplianceScorecard(); await vm.openComplianceScorecard();');
+  await expect(page.locator('.ff-compliance-modal')).toBeVisible();
+  await expect.poll(() => cards.length).toBe(2);   // one more read for the double open, not two
+  await page.waitForTimeout(200);
+  expect(cards).toHaveLength(2);
+});
+
+// The panel is bound to the disk it was opened on: the integrity check and the log verification go back to it.
+test('audit: a disk switch while the chunk loads keeps the integrity check and "Verify log" on the original disk', async ({ page }) => {
+  const calls: { method: string; url: string; disk: string | null; body: any }[] = [];
+  await page.route(/\/api\/fm\/(audit|fixity)(\/|\?|$)/, async (r) => {
+    const req = r.request();
+    const u = new URL(req.url());
+    calls.push({ method: req.method(), url: u.pathname, disk: u.searchParams.get('disk'), body: req.method() === 'POST' ? req.postDataJSON() : null });
+    if (u.pathname.endsWith('/fixity/check')) return r.fulfill(json({ data: { ok: true, checked: 3, complete: true, baselined: 0, unchanged: 3, changed_explained: [], changed_unexplained: [], missing_explained: [], missing_unexplained: [] }, error: null }));
+    if (u.pathname.endsWith('/audit/verify')) return r.fulfill(json({ data: { ok: true, configured: true, entries: 4, chained: 4, unchanged: 0, tampered: [], gaps: 0, forks: 0, head: 'x' }, error: null }));
+    if (u.pathname.endsWith('/audit/export')) return r.fulfill({ status: 200, contentType: 'application/x-ndjson', body: '{}\n' });
+    return r.fulfill(json(AUDIT_BODY));
+  });
+  await openManager(page, mintTokenWithClaims(AUDIT_ADMIN));
+  await page.waitForLoadState('networkidle');
+  await page.route('**/ui/audit.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
+  await vmEval(page, "vm.currentDisk = 'orig'; vm.openActivity(); setTimeout(() => { vm.currentDisk = 'other'; }, 100);");
+  const modal = page.locator('.ff-activity-modal');
+  await expect(modal.locator('.ff-activity-table tbody tr')).toHaveCount(1);
+  await modal.getByRole('button', { name: 'Integrity check' }).click();
+  await expect(modal.locator('.ff-integrity')).toContainText('3');
+  await modal.getByRole('button', { name: 'Verify log' }).click();
+  await expect(modal.locator('.ff-integrity')).toContainText('Log intact');
+  await modal.getByRole('button', { name: 'Export NDJSON' }).click();
+  await expect.poll(() => calls.some((c) => c.url.endsWith('/audit/export'))).toBe(true);
+  expect(calls.find((c) => c.url.endsWith('/fixity/check'))!.body).toEqual({ disk: 'orig' });
+  expect(calls.find((c) => c.url.endsWith('/audit/verify'))!.disk).toBe('orig');
+  // a re-open after the switch binds the panel to the disk it is opened on NOW
+  await page.keyboard.press('Escape');
+  await vmEval(page, 'await vm.openActivity();');
+  await modal.getByRole('button', { name: 'Integrity check' }).click();
+  await expect.poll(() => calls.filter((c) => c.url.endsWith('/fixity/check')).length).toBe(2);
+  expect(calls.filter((c) => c.url.endsWith('/fixity/check'))[1].body).toEqual({ disk: 'other' });
+});
+
+test('audit: a second click while the chunk loads opens once; runFixity / verifyChain / export ignore a second call in flight', async ({ page }) => {
+  const posts = countReq(page, /\/api\/fm\/fixity\/check$/, 'POST');
+  const verifies = countReq(page, /\/api\/fm\/audit\/verify\?/);
+  const exports = countReq(page, /\/api\/fm\/audit\/export\?/);
+  const lists = countReq(page, /\/api\/fm\/audit\?/);
+  await page.route('**/api/fm/audit?*', (r) => r.fulfill(json(AUDIT_BODY)));
+  await page.route('**/api/fm/fixity/check', delayed({ data: { ok: true, checked: 1, complete: true, changed_unexplained: [], missing_unexplained: [] }, error: null }));
+  await page.route('**/api/fm/audit/verify*', delayed({ data: { ok: true, chained: 1, tampered: [], gaps: 0 }, error: null }));
+  await page.route('**/api/fm/audit/export*', async (r) => { await new Promise((res) => setTimeout(res, 400)); await r.fulfill({ status: 200, contentType: 'application/x-ndjson', body: '{}\n' }); });
+  await openManager(page, mintTokenWithClaims(AUDIT_ADMIN));
+  await page.route('**/ui/audit.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+  await vmEval(page, 'vm.openActivity(); vm.openActivity(); await vm.openActivity();');
+  await expect(page.locator('.ff-activity-modal')).toBeVisible();
+  expect(await page.locator('.ff-activity-modal').count()).toBe(1);
+  await expect(page.locator('.ff-activity-table tbody tr')).toHaveCount(1);
+  expect(lists).toHaveLength(1);
+  await vmEval(page, 'vm.runFixity(); vm.runFixity(); vm.verifyChain(); vm.verifyChain(); vm.downloadAuditExport("csv"); vm.downloadAuditExport("csv");');
+  await expect(page.locator('.ff-integrity')).toContainText('Log intact');
+  await expect.poll(() => exports.length).toBe(1);
+  await page.waitForTimeout(500);
+  expect(posts).toHaveLength(1);
+  expect(verifies).toHaveLength(1);
+  expect(exports).toHaveLength(1);
+});
+
+test.describe('phone: the More menu, audit', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('opens the Activity log and the Compliance scorecard through the chunk (hosts of the app root)', async ({ page }) => {
+    await page.route('**/api/fm/audit?*', (r) => r.fulfill(json(AUDIT_BODY)));
+    await page.route('**/api/fm/compliance/scorecard', (r) => r.fulfill(json(SCORE_BODY)));
+    await openManager(page, mintTokenWithClaims(AUDIT_ADMIN));
+    const more = page.locator('.ff-mobile-more .ff-more-btn');
+    await more.click();
+    await page.locator('.ff-more-menu').getByRole('button', { name: 'Activity', exact: true }).click();
+    await expect(page.locator('.ff-activity-modal')).toBeVisible();
+    await expect(page.locator('.ff-activity-table tbody tr')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.ff-activity-modal')).toBeHidden();
+    await more.click();
+    await page.locator('.ff-more-menu').getByRole('button', { name: 'Compliance', exact: true }).click();
+    await expect(page.locator('.ff-compliance-modal')).toBeVisible();
+    expect(await page.locator('.ff-mobile-more .ff-activity-modal, .ff-mobile-more .ff-compliance-modal').count()).toBe(0);
+    await expect(page.locator('.ff-toast', { hasText: 'Could not load' })).toHaveCount(0);
+  });
 });

@@ -60,36 +60,6 @@ export function sharing() {
         // (canLegalHoldFile), same posture as Audit Export. See
         // fluxfiles-private-docs: design/RETENTION-LEGAL-HOLD-DESIGN.md §8.
         get legalHoldGate() { return this.proGate('allow_legal_hold', 'legal-hold'); },
-        // GET /api/fm/audit/export streams a raw NDJSON/CSV file, not the JSON
-        // envelope — fetch + blob + a synthetic <a download>, same pattern as
-        // downloadZip() (an <a href> navigation can't send the Bearer header, and
-        // the JWT must never appear in the URL as a query param either).
-        async downloadAuditExport(format) {
-            if (this.auditExportBusy) return;
-            this.auditExportBusy = true;
-            try {
-                const q = new URLSearchParams({ format });
-                const f = this.activityFilter;
-                if (f.action) q.set('action', f.action);
-                if (f.path) q.set('path', f.path);
-                if (f.from) { const t = Date.parse(f.from); if (!isNaN(t)) q.set('from', String(Math.floor(t / 1000))); }
-                if (f.to) { const t = Date.parse(f.to); if (!isNaN(t)) q.set('to', String(Math.floor(t / 1000))); }
-                const res = await this.apiRaw('GET', '/api/fm/audit/export?' + q.toString());
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'audit-export.' + (format === 'csv' ? 'csv' : 'ndjson');
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 2000);
-            } catch (e) {
-                this.showToast(e.message || (this.t('audit.export_failed') || 'Audit export failed'), 'error');
-            } finally {
-                this.auditExportBusy = false;
-            }
-        },
         // The toolbar entry point exists if EITHER feature is usable or advertisable.
         // Versioning has no toolbar 'on' behavior of its own (it's opened per-file from
         // the detail panel / context menu), but its 'locked' teaser rides the same pill

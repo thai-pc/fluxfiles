@@ -124,19 +124,11 @@ export function state(env) {
         renameSubmitting: false,
 
         // Activity log (audit) panel
+        // (the panel, the integrity tools and the Compliance scorecard are the lazy chunk features/audit)
         showActivity: false,
-        activityEntries: [],
-        activityLoading: false,
-        activityError: '',
-        activityFilter: { action: '', path: '', from: '', to: '' },
-        auditExportBusy: false,
-
-        // Compliance Readiness Scorecard (docs/design/COMPLIANCE-SCORECARD-DESIGN.md) —
-        // free/core, read-only, gated by the same `audit` perm as the Activity log.
         showComplianceScorecard: false,
-        complianceData: null,
-        complianceLoading: false,
-        complianceError: '',
+        _auditOpening: false,        // a chunk load is in flight: a second click must not open twice
+        _complianceOpening: false,
 
         // Bucket Doctor panel
         showDoctor: false,
