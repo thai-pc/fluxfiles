@@ -172,18 +172,12 @@
       renameError: "",
       renameSubmitting: false,
       // Activity log (audit) panel
+      // (the panel, the integrity tools and the Compliance scorecard are the lazy chunk features/audit)
       showActivity: false,
-      activityEntries: [],
-      activityLoading: false,
-      activityError: "",
-      activityFilter: { action: "", path: "", from: "", to: "" },
-      auditExportBusy: false,
-      // Compliance Readiness Scorecard (docs/design/COMPLIANCE-SCORECARD-DESIGN.md) —
-      // free/core, read-only, gated by the same `audit` perm as the Activity log.
       showComplianceScorecard: false,
-      complianceData: null,
-      complianceLoading: false,
-      complianceError: "",
+      _auditOpening: false,
+      // a chunk load is in flight: a second click must not open twice
+      _complianceOpening: false,
       // Bucket Doctor panel
       showDoctor: false,
       _doctorOpening: false,
@@ -3387,79 +3381,33 @@
   }
 
   // src/core/diagnostics.js
+  var AUDIT_MEMBERS = ["_openActivity", "_openComplianceScorecard", "runFixity", "verifyChain", "downloadAuditExport"];
   function diagnostics() {
     return {
+      // The Activity log and the Compliance scorecard are the lazy chunk assets/src/features/audit;
+      // these stubs load it on first use. The disk is read at click time, not after the load.
       async openActivity() {
-        this.showActivity = true;
-        this.activityError = "";
-        await this.loadActivity();
-      },
-      async loadActivity() {
-        this.activityLoading = true;
-        this.activityError = "";
+        if (this._auditOpening) return;
+        const disk = this.currentDisk;
+        this._auditOpening = true;
+        let ok;
         try {
-          const q = new URLSearchParams({ limit: "200" });
-          const f = this.activityFilter;
-          if (f.action) q.set("action", f.action);
-          if (f.path) q.set("path", f.path);
-          if (f.from) {
-            const t = Date.parse(f.from);
-            if (!isNaN(t)) q.set("from", String(Math.floor(t / 1e3)));
-          }
-          if (f.to) {
-            const t = Date.parse(f.to);
-            if (!isNaN(t)) q.set("to", String(Math.floor(t / 1e3)));
-          }
-          const data = await this.api("GET", "/api/fm/audit?" + q.toString());
-          this.activityEntries = Array.isArray(data) ? data : [];
-        } catch (e) {
-          this.activityError = e.message || this.t("error.generic");
-          this.activityEntries = [];
+          ok = await this.ensureFeature("audit", AUDIT_MEMBERS);
         } finally {
-          this.activityLoading = false;
+          this._auditOpening = false;
         }
-      },
-      closeActivity() {
-        this.showActivity = false;
+        if (ok) await this._openActivity(disk);
       },
       async openComplianceScorecard() {
-        this.showComplianceScorecard = true;
-        this.complianceError = "";
-        await this.loadComplianceScorecard();
-      },
-      async loadComplianceScorecard() {
-        this.complianceLoading = true;
-        this.complianceError = "";
+        if (this._complianceOpening) return;
+        this._complianceOpening = true;
+        let ok;
         try {
-          const data = await this.api("GET", "/api/fm/compliance/scorecard");
-          this.complianceData = data || null;
-        } catch (e) {
-          this.complianceError = e.message || this.t("error.generic");
-          this.complianceData = null;
+          ok = await this.ensureFeature("audit", AUDIT_MEMBERS);
         } finally {
-          this.complianceLoading = false;
+          this._complianceOpening = false;
         }
-      },
-      closeComplianceScorecard() {
-        this.showComplianceScorecard = false;
-      },
-      // Localised label for a compliance item id (virus_scan/c2pa/…). Falls
-      // back to the raw id so a new server-side row never shows blank.
-      complianceItemLabel(id) {
-        const k = "compliance.item." + id;
-        const v = this.t(k);
-        return v === k ? id : v;
-      },
-      // Localised reason string for an `off`/`locked` row's `why_not` code.
-      complianceReasonLabel(whyNot) {
-        if (!whyNot) return "";
-        const k = "compliance.reason_" + whyNot;
-        const v = this.t(k);
-        return v === k ? whyNot : v;
-      },
-      async copyComplianceSnippet(snippet) {
-        if (!snippet) return;
-        await this._copyText(snippet);
+        if (ok) await this._openComplianceScorecard();
       },
       // Bucket Doctor — diagnose the current disk's backend (write perm gated
       // server-side; the button is shown when the token can write).
@@ -3480,14 +3428,6 @@
           this._doctorOpening = false;
         }
         if (ok) await this._openDoctor(disk);
-      },
-      // Localised label for an audit action code (upload/rename/chmod/…). Falls
-      // back to the raw code so a new server action never shows blank.
-      auditActionLabel(action) {
-        if (!action) return "\u2014";
-        const k = "audit.action." + action;
-        const v = this.t(k);
-        return v === k ? action : v;
       },
       async _copyText(text) {
         try {
@@ -4408,44 +4348,7 @@
       // a chunk load is in flight: a second click must not open twice
       // Commercial edition / license status (server-wide; free core → edition:free)
       licenseInfo: null,
-      // ── Integrity tools (audit-export module) ──────────────────────────────
-      fixityBusy: false,
-      fixityResult: null,
-      fixityError: "",
-      chainBusy: false,
-      chainResult: null,
-      chainError: "",
-      // /audit/verify is per-DISK, so the server only serves an unscoped token.
-      get canVerifyChain() {
-        return this.auditExportGate === "on" && String(this._tokenPayload().prefix || "").replace(/\//g, "") === "";
-      },
-      async runFixity() {
-        if (this.fixityBusy) return;
-        this.fixityBusy = true;
-        this.fixityError = "";
-        try {
-          this.fixityResult = await this.api("POST", "/api/fm/fixity/check", { disk: this.currentDisk });
-          this.loadActivity();
-        } catch (e) {
-          this.fixityResult = null;
-          this.fixityError = e.message || this.t("error.generic");
-        } finally {
-          this.fixityBusy = false;
-        }
-      },
-      async verifyChain() {
-        if (this.chainBusy) return;
-        this.chainBusy = true;
-        this.chainError = "";
-        try {
-          this.chainResult = await this.api("GET", "/api/fm/audit/verify?disk=" + encodeURIComponent(this.currentDisk));
-        } catch (e) {
-          this.chainResult = null;
-          this.chainError = e.message || this.t("error.generic");
-        } finally {
-          this.chainBusy = false;
-        }
-      },
+      // Integrity tools (fixity check, log verification: audit-export module) live in the audit chunk.
       // ── Retention rules (legal-hold module) ────────────────────────────────
       showRetention: false,
       retentionBusy: false,
@@ -4664,42 +4567,6 @@
       // fluxfiles-private-docs: design/RETENTION-LEGAL-HOLD-DESIGN.md §8.
       get legalHoldGate() {
         return this.proGate("allow_legal_hold", "legal-hold");
-      },
-      // GET /api/fm/audit/export streams a raw NDJSON/CSV file, not the JSON
-      // envelope — fetch + blob + a synthetic <a download>, same pattern as
-      // downloadZip() (an <a href> navigation can't send the Bearer header, and
-      // the JWT must never appear in the URL as a query param either).
-      async downloadAuditExport(format) {
-        if (this.auditExportBusy) return;
-        this.auditExportBusy = true;
-        try {
-          const q = new URLSearchParams({ format });
-          const f = this.activityFilter;
-          if (f.action) q.set("action", f.action);
-          if (f.path) q.set("path", f.path);
-          if (f.from) {
-            const t = Date.parse(f.from);
-            if (!isNaN(t)) q.set("from", String(Math.floor(t / 1e3)));
-          }
-          if (f.to) {
-            const t = Date.parse(f.to);
-            if (!isNaN(t)) q.set("to", String(Math.floor(t / 1e3)));
-          }
-          const res = await this.apiRaw("GET", "/api/fm/audit/export?" + q.toString());
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = "audit-export." + (format === "csv" ? "csv" : "ndjson");
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 2e3);
-        } catch (e) {
-          this.showToast(e.message || (this.t("audit.export_failed") || "Audit export failed"), "error");
-        } finally {
-          this.auditExportBusy = false;
-        }
       },
       // The toolbar entry point exists if EITHER feature is usable or advertisable.
       // Versioning has no toolbar 'on' behavior of its own (it's opened per-file from
@@ -5905,7 +5772,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "doctor": "350c1e8045", "editor": "9c693519b9", "embeds": "378ab87ad4", "usage": "5c4a70fe2d" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "92dd296e16", "chmod": "9642b29ace", "doctor": "350c1e8045", "editor": "9c693519b9", "embeds": "378ab87ad4", "usage": "5c4a70fe2d" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

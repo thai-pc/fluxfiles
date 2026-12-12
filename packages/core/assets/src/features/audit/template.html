@@ -1,0 +1,131 @@
+<div class="ff-modal-overlay" x-show="showActivity" x-transition @click.self="closeActivity()" style="z-index:60;" x-cloak>
+    <div class="ff-activity-modal" role="dialog" aria-modal="true" :aria-label="t('audit.title')" @keydown.escape.window="showActivity && closeActivity()">
+        <div class="ff-activity-head">
+            <h3 x-text="t('audit.title')"></h3>
+            <button class="ff-activity-close" @click="closeActivity()" :aria-label="t('common.close')">&times;</button>
+        </div>
+        <p class="ff-activity-note" x-text="t('audit.note')"></p>
+        <div class="ff-activity-filters">
+            <input type="text" x-model="activityFilter.action" :placeholder="t('audit.filter_action')" @keydown.enter="loadActivity()">
+            <input type="text" x-model="activityFilter.path" :placeholder="t('audit.filter_path')" @keydown.enter="loadActivity()">
+            <input type="date" x-model="activityFilter.from" :title="t('audit.filter_from')">
+            <input type="date" x-model="activityFilter.to" :title="t('audit.filter_to')">
+            <button class="ff-btn ff-btn-primary" @click="loadActivity()" x-text="t('audit.apply')"></button>
+        </div>
+        <!-- Tools get their own right-aligned row: sharing the filter row made it
+             wrap at an arbitrary button once audit-export was on. -->
+        <div class="ff-activity-tools" x-show="auditExportGate !== 'hidden' || canVerifyChain || canRetention">
+            <!-- Audit export (paid module: audit-export). 'on' → real downloads,
+                 'locked' → the same generic Pro teaser used by Links, 'hidden' → nothing. -->
+            <button class="ff-btn" x-show="auditExportGate === 'on'" :disabled="auditExportBusy" @click="downloadAuditExport('ndjson')" x-text="t('audit.export_ndjson')"></button>
+            <button class="ff-btn" x-show="auditExportGate === 'on'" :disabled="auditExportBusy" @click="downloadAuditExport('csv')" x-text="t('audit.export_csv')"></button>
+            <button class="ff-btn ff-pro-locked-audit" x-show="auditExportGate === 'locked'" @click="openLocked()" :title="t('links.pro_title')" x-text="t('audit.export_pro')"></button>
+            <!-- Integrity tools (same audit-export gate): fixity of the files, and the
+                 tamper-evident chain of the log itself (unscoped admins only). -->
+            <button class="ff-btn" x-show="auditExportGate === 'on'" :disabled="fixityBusy" @click="runFixity()"
+                    x-text="fixityBusy ? t('audit.fixity_busy') : t('audit.fixity_run')"></button>
+            <button class="ff-btn" x-show="canVerifyChain" :disabled="chainBusy" @click="verifyChain()"
+                    x-text="chainBusy ? t('audit.chain_busy') : t('audit.chain_run')"></button>
+            <button class="ff-btn" x-show="canRetention" @click="openRetention()" x-text="t('retention.title')"></button>
+        </div>
+        <div class="ff-integrity" x-show="fixityResult || fixityError || chainResult || chainError">
+            <p class="ff-new-folder-error" x-show="fixityError" x-text="fixityError"></p>
+            <template x-if="fixityResult">
+                <div>
+                    <p class="ff-scan-result" :class="fixityResult.ok ? 'ff-scan-clean' : 'ff-scan-infected'"
+                       x-text="fixityResult.ok
+                           ? t('audit.fixity_ok', { checked: fixityResult.checked })
+                           : t('audit.fixity_bad', { count: fixityResult.changed_unexplained.length + fixityResult.missing_unexplained.length })"></p>
+                    <ul class="ff-integrity-list" x-show="!fixityResult.ok">
+                        <template x-for="k in fixityResult.changed_unexplained" :key="'c' + k"><li x-text="t('audit.fixity_changed', { path: '/' + k })"></li></template>
+                        <template x-for="k in fixityResult.missing_unexplained" :key="'m' + k"><li x-text="t('audit.fixity_missing', { path: '/' + k })"></li></template>
+                    </ul>
+                    <p class="ff-activity-note" x-show="!fixityResult.complete" x-text="t('audit.fixity_partial')"></p>
+                </div>
+            </template>
+            <p class="ff-new-folder-error" x-show="chainError" x-text="chainError"></p>
+            <template x-if="chainResult">
+                <p class="ff-scan-result" :class="chainResult.ok ? 'ff-scan-clean' : 'ff-scan-infected'"
+                   x-text="chainResult.ok
+                       ? t('audit.chain_ok', { count: chainResult.chained })
+                       : t('audit.chain_bad', { tampered: chainResult.tampered.length, gaps: chainResult.gaps })"></p>
+            </template>
+        </div>
+        <div class="ff-activity-body">
+            <p class="ff-new-folder-error" x-show="activityError" x-text="activityError"></p>
+            <div x-show="activityLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
+            <div x-show="!activityLoading && !activityError && activityEntries.length === 0" class="ff-activity-state" x-text="t('audit.empty')"></div>
+            <table class="ff-activity-table" x-show="!activityLoading && activityEntries.length > 0">
+                <thead>
+                    <tr>
+                        <th x-text="t('audit.col_time')"></th>
+                        <th x-text="t('audit.col_action')"></th>
+                        <th x-text="t('audit.col_file')"></th>
+                        <th x-text="t('audit.col_actor')"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <template x-for="(e, i) in activityEntries" :key="i">
+                        <tr>
+                            <td x-text="formatDate(e.created_at)"></td>
+                            <td><span class="ff-activity-action" x-text="auditActionLabel(e.action)"></span></td>
+                            <td class="ff-activity-file" :title="e.file_key" x-text="e.file_key || '—'"></td>
+                            <td x-text="e.user_id || '—'"></td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ═══ Compliance Readiness Scorecard (free/core) ═══
+     Read-only capability checklist, gated only by canAudit (the `audit` perm,
+     same as the Activity log). NOT a certification — see docs/design/COMPLIANCE-SCORECARD-DESIGN.md
+     §3. The disclaimer below is always rendered, never collapsed/hideable. -->
+<div class="ff-modal-overlay" x-show="showComplianceScorecard" x-transition @click.self="closeComplianceScorecard()" style="z-index:60;" x-cloak>
+    <div class="ff-compliance-modal" role="dialog" aria-modal="true" :aria-label="t('compliance.title')" @keydown.escape.window="showComplianceScorecard && closeComplianceScorecard()">
+        <div class="ff-activity-head">
+            <h3 x-text="t('compliance.title')"></h3>
+            <button class="ff-activity-close" @click="closeComplianceScorecard()" :aria-label="t('common.close')">&times;</button>
+        </div>
+        <template x-if="complianceData">
+            <div class="ff-compliance-summary">
+                <p x-text="tp('compliance.summary_one', 'compliance.summary_other', complianceData.summary.enabled_count, { enabled: complianceData.summary.enabled_count, total: complianceData.summary.total_count })"></p>
+                <!-- Liability guardrail (§3): the disclaimer is always visible, never a
+                     tooltip/collapsed detail — do not hide this behind a toggle. -->
+                <p class="ff-compliance-disclaimer" x-text="t('compliance.disclaimer')"></p>
+            </div>
+        </template>
+        <div class="ff-activity-body">
+            <p class="ff-new-folder-error" x-show="complianceError" x-text="complianceError"></p>
+            <div x-show="complianceLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
+            <ul class="ff-compliance-list" x-show="!complianceLoading && complianceData">
+                <template x-for="item in (complianceData ? complianceData.items : [])" :key="item.id">
+                    <li class="ff-compliance-row" :class="'ff-compliance-row-' + item.status">
+                        <div class="ff-compliance-row-main">
+                            <span class="ff-compliance-status" :class="'ff-compliance-status-' + item.status" x-text="t('compliance.status_' + item.status)"></span>
+                            <span class="ff-compliance-label" x-text="complianceItemLabel(item.id)"></span>
+                        </div>
+                        <!-- off: available but not opted-in for this token — copy-paste claim snippet -->
+                        <template x-if="item.status === 'off'">
+                            <div class="ff-compliance-row-detail">
+                                <span x-text="complianceReasonLabel(item.why_not)"></span>
+                                <code class="ff-compliance-snippet" x-text="item.claim_snippet"></code>
+                                <button class="ff-btn" @click="copyComplianceSnippet(item.claim_snippet)" x-text="t('compliance.copy_snippet')"></button>
+                            </div>
+                        </template>
+                        <!-- locked: not installed/licensed — same generic Pro teaser as auditExportGate,
+                             suppressed when pro_hints=false (same restraint proGate() applies). -->
+                        <template x-if="item.status === 'locked'">
+                            <div class="ff-compliance-row-detail">
+                                <span x-text="complianceReasonLabel(item.why_not)"></span>
+                                <button class="ff-btn ff-pro-locked-audit" x-show="tokenAllows('pro_hints', true)" @click="openLocked()" :title="t('links.pro_title')" x-text="t('compliance.upgrade_cta')"></button>
+                            </div>
+                        </template>
+                    </li>
+                </template>
+            </ul>
+        </div>
+    </div>
+</div>
