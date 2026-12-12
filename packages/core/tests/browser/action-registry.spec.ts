@@ -14,7 +14,8 @@ import { mintTokenWithClaims } from './helpers';
  * replaced, so the registry is proven identical to it. Re-write it deliberately with
  * `FF_WRITE_SNAPSHOT=1 npx playwright test action-registry` when the menu changes on purpose.
  * action-registry-surfaces.snapshot.json does the same for the mobile sheet, bottom bar, toolbar
- * bulk buttons and the "more" menu (recorded from their hand-written markup). In CI a missing
+ * bulk buttons and the "more" menu, and the detail panel's action rows ('panel'),
+ * recorded from their hand-written markup. In CI a missing
  * snapshot fails the run instead of being written.
  */
 
@@ -158,17 +159,54 @@ async function pooled<T>(page: Page, names: string[], fn: (page: Page, name: str
 }
 
 /** Write the snapshot on request; in CI a missing file is a failure, never a silent rewrite. */
-function checkSnapshot(file: string, actual: unknown) {
+function checkSnapshot(file: string, actual: unknown, packed = false) {
+  const write = () => (packed ? writePacked(file, actual as Flat) : writeFileSync(file, JSON.stringify(actual, null, 1) + '\n'));
   if (process.env.FF_WRITE_SNAPSHOT === '1') {
-    writeFileSync(file, JSON.stringify(actual, null, 1) + '\n');
+    write();
     return;
   }
   if (!existsSync(file)) {
     if (process.env.CI) throw new Error(`snapshot ${file} is missing; run with FF_WRITE_SNAPSHOT=1 and commit it`);
-    writeFileSync(file, JSON.stringify(actual, null, 1) + '\n');
+    write();
     return;
   }
-  expect(actual).toEqual(JSON.parse(readFileSync(file, 'utf8')));
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  expect(actual).toEqual(packed ? unpack(saved) : saved);
+}
+
+// The surfaces snapshot stores each distinct line once ("lines") and every list as indexes into it
+// ("data"), which keeps the file a third of its flat size. Compared in the flat form, so a failure
+// diffs readable lines, not indexes.
+type Flat = Record<string, Record<string, Record<string, string[]>>>;
+function pack(flat: Flat) {
+  const lines: string[] = []; const at = new Map<string, number>();
+  const data: Record<string, Record<string, Record<string, number[]>>> = {};
+  for (const [sc, surfaces] of Object.entries(flat)) {
+    data[sc] = {};
+    for (const [sf, m] of Object.entries(surfaces)) {
+      data[sc][sf] = {};
+      for (const [k, ls] of Object.entries(m)) {
+        data[sc][sf][k] = ls.map((l) => { if (!at.has(l)) { at.set(l, lines.length); lines.push(l); } return at.get(l)!; });
+      }
+    }
+  }
+  return { lines, data };
+}
+function unpack(p: ReturnType<typeof pack>): Flat {
+  const flat: Flat = {};
+  for (const [sc, surfaces] of Object.entries(p.data)) {
+    flat[sc] = {};
+    for (const [sf, m] of Object.entries(surfaces)) {
+      flat[sc][sf] = {};
+      for (const [k, ix] of Object.entries(m)) flat[sc][sf][k] = ix.map((i) => p.lines[i]);
+    }
+  }
+  return flat;
+}
+function writePacked(file: string, flat: Flat) {
+  const p = pack(flat);
+  writeFileSync(file, `{\n"lines": [\n${p.lines.map((l) => JSON.stringify(l)).join(',\n')}\n],\n"data": {\n`
+    + Object.entries(p.data).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n') + '\n}\n}\n');
 }
 
 test('context menu: entries, order, state and handlers per token x item', async ({ page }) => {
@@ -202,7 +240,20 @@ test('context menu: entries, order, state and handlers per token x item', async 
 
 const SURFACES_SNAPSHOT = join(dirname(fileURLToPath(import.meta.url)), 'action-registry-surfaces.snapshot.json');
 
-const SURFACE_STUBS = [...STUBBED, 'openCrossDisk', 'bulkDownload', 'selectMultiple', 'downloadZip', 'optimizeFiles'];
+const SURFACE_STUBS = [...STUBBED, 'openCrossDisk', 'bulkDownload', 'selectMultiple', 'downloadZip', 'optimizeFiles',
+  'selectFile', 'openEditor', 'openOffice', 'openEsign', 'openLinkModal', 'openChmod', 'extractZip'];
+
+// The detail panel's action rows ('panel'): more item types, so the editor / Office / e-sign /
+// extract gates (which look at the extension) are each hit.
+const PANEL_ITEMS: Record<string, Record<string, unknown>> = {
+  ...ITEMS,
+  'zip': { key: 'z.zip', name: 'z.zip', type: 'file', url: 'http://x/z.zip', on_hold: false },
+  'docx': { key: 'd.docx', name: 'd.docx', type: 'file', url: 'http://x/d.docx', on_hold: false },
+  'pdf': { key: 'p.pdf', name: 'p.pdf', type: 'file', url: 'http://x/p.pdf', on_hold: false },
+  'js': { key: 's.js', name: 's.js', type: 'file', url: 'http://x/s.js', on_hold: false },
+};
+// Full item list for the 'one selected' state; the other selection states use these only.
+const PANEL_FEW = ['png', 'dir', 'held-png', 'zip'];
 
 // Selections the bar / bulk / more surfaces are rendered for.
 const SELECTIONS: Record<string, { items: string[]; detail?: string | null; busy?: boolean }> = {
@@ -226,6 +277,9 @@ const VARIANTS: Record<string, { sc: string; query?: string; setup?: string }> =
   's3-disk': { sc: 'paid-on', setup: "vm.currentDisk = 's3'" },
   'trash-open': { sc: 'paid-on-audit', setup: 'vm.showTrash = true' },
   'picker-multiple': { sc: 'paid-on', setup: "vm.config.mode = 'picker'; vm.config.multiple = true" },
+  'picker-single': { sc: 'paid-on', setup: "vm.config.mode = 'picker'; vm.config.multiple = false" },
+  'sftp': { sc: 'panel-tools', setup: "vm.diskDriver = 'sftp'" },
+  'sftp-owner-only': { sc: 'panel-owner', setup: "vm.diskDriver = 'sftp'" },
 };
 
 // The selection surfaces depend on perms and the download/zip/optimize flags only, so they run
@@ -234,12 +288,15 @@ const SELECTION_SCENARIOS = new Set(['full', 'read-only', 'write-no-delete', 'de
   'paid-on', 'dlp-and-misc-flags', 'no-zip', 'no-download']);
 
 const EXTRA: Record<string, Scenario> = {
+  'panel-owner': { claims: { owner_only: true, allow_zip: false, allow_extract: false, allow_download: false } },
+  'panel-tools': { claims: { ...PAID, allow_share: true, allow_intake: true, allow_code_edit: true, allow_optimize: true,
+    office_url: 'https://o.example/?u={url}', esign_url: 'https://s.example/', perms: [...RW, 'audit'] } },
   'no-zip': { claims: { allow_zip: false } },
   'no-download': { claims: { allow_download: false, allow_optimize: true } },
 };
 
 async function surfaceSnapshot(page: Page, setup: string | undefined, withSelection: boolean) {
-  return page.evaluate(async ({ items, sels, stubbed, setup }) => {
+  return page.evaluate(async ({ items, sels, stubbed, setup, panelItems, few }) => {
     const w = window as any;
     const root = document.querySelector('.ff-app') as HTMLElement;
     const vm = w.Alpine.$data(root);
@@ -283,7 +340,7 @@ async function surfaceSnapshot(page: Page, setup: string | undefined, withSelect
     const keys = (l: any[]) => l.map((f) => f && f.key).join('|');
     const done = (b: HTMLButtonElement) => b.click();
 
-    const out: Record<string, Record<string, string[]>> = { sheet: {}, bar: {}, more: {}, bulk: {} };
+    const out: Record<string, Record<string, string[]>> = { sheet: {}, bar: {}, more: {}, bulk: {}, panel: {} };
 
     // Mobile action sheet: one list per item. closeActionSheet is stubbed to a log entry so the
     // sheet stays open between clicks (x-show children wait for the sheet's leave transition, so a
@@ -371,16 +428,88 @@ async function surfaceSnapshot(page: Page, setup: string | undefined, withSelect
         out[surf][sname] = lines;
       }
     }
+
+    // Detail panel action rows (.detail-actions): per item, for the item selected alone, for nothing
+    // selected and for a second item selected too (picker "Select" switches on that), and per tab
+    // (the rows live in the Info tab only). Rows are the visible buttons; the head also pins the
+    // full class list. Clicks log the handler call and what it leaves in selection/detail/tab.
+    const shown = (b: HTMLElement) => { for (let e: HTMLElement | null = b; e && e !== root; e = e.parentElement) if (e.style.display === 'none') return false; return true; };
+    const rows = () => ([...document.querySelectorAll('.detail-actions button')] as HTMLButtonElement[]).filter(shown);
+    // Wait for the EXPECTED rows, not for a quiet period: a stale set can look quiet for longer than any
+    // fixed window when the machine is busy (hides and shows are delayed, timers are throttled). Expected =
+    // the registry's own list for the open file on the Info tab, nothing on any other tab or without a
+    // file; the header name (rendered in the same flush) must match too. Then a short quiet check.
+    const labels = () => rows().map((b) => vtext(b).replace(/\s+/g, ' ').trim()).join('|');
+    const expected = () => (vm.activeTab !== 'info' || !vm.detailFile ? ''
+      : [...vm.actionsFor('panel', vm.detailFile, 'main'), ...vm.actionsFor('panel', vm.detailFile, 'danger')].map((a: any) => a.label).join('|'));
+    const settle = async () => {
+      await tick();
+      const want = () => (vm.detailFile ? vm.detailFile.name : '');
+      for (let n = 0; n < 1250 && ((document.querySelector('.ff-detail-header h3')?.textContent ?? '') !== want() || labels() !== expected()); n++) await new Promise((r) => setTimeout(r, 8));
+      let last = '', same = 0;
+      for (let n = 0; n < 100 && same < 3; n++) {
+        await new Promise((r) => setTimeout(r, 8));
+        const sig = labels();
+        same = sig === last ? same + 1 : 0; last = sig;
+      }
+    };
+    const states: Record<string, (item: any) => any[]> = {
+      one: (item) => [item],
+      none: () => [],
+      two: (item) => [item, panelItems.png === item ? panelItems.txt : panelItems.png],
+    };
+    const place = (item: any, state: string, busy: boolean) => {
+      vm.selected = states[state](item); vm.detailFile = item; vm.activeTab = 'info';
+      vm.zipBusy = busy; vm.optimizeBusy = busy;
+    };
+    const panelRows = async (name: string, item: any, state: string, busy: boolean) => {
+      place(item, state, busy); await settle();
+      const btns = rows();
+      // Colour and class list only when they differ from a plain row's (the red Delete row, a stray class).
+      const probe = document.createElement('button'); probe.className = 'detail-btn';
+      (btns[0] ? btns[0].parentElement! : document.querySelector('.detail-actions')!).appendChild(probe);
+      const base = getComputedStyle(probe).color; probe.remove();
+      const heads = btns.map((b) => head(b, false) + (getComputedStyle(b).color !== base ? ` color=${getComputedStyle(b).color}` : '') + (b.className !== 'detail-btn' ? ` class=${b.className}` : ''));
+      const lines: string[] = [];
+      for (let i = 0; i < btns.length; i++) {
+        log.length = 0;
+        done(btns[i]);
+        lines.push(`${heads[i]} => ${log.join(',') || '-'} sel=${keys(vm.selected)} detail=${vm.detailFile && vm.detailFile.key} tab=${vm.activeTab}`);
+        place(item, state, busy);
+      }
+      await settle();
+      out.panel[`${name}/${state}${busy ? '/busy' : ''}`] = lines;
+    };
+    // The gates settle once the lazy licence / module lookups and the first render are in.
+    place(panelItems.png, 'one', false); await new Promise((r) => setTimeout(r, 300)); await settle();
+    for (const [name, item] of Object.entries(panelItems) as [string, any][]) {
+      await panelRows(name, item, 'one', false);
+      if (sels && Object.keys(sels).length) {
+        if (few.includes(name)) {
+          await panelRows(name, item, 'none', false);
+          await panelRows(name, item, 'two', false);
+          await panelRows(name, item, 'one', true);
+        }
+      }
+    }
+    // Tabs: the rows are shown on Info only.
+    place(panelItems.png, 'one', false);
+    for (const tab of ['info', 'seo', 'ai', 'crop', 'watermark', 'none']) {
+      vm.activeTab = tab; await settle();
+      out.panel[`tab:${tab}`] = [`rows=${rows().length}`];
+    }
+    vm.detailFile = null; await settle();
+    out.panel['no-detail'] = [`rows=${rows().length}`];
     vm.selected = []; vm.detailFile = null;
     return out;
-  }, { items: ITEMS, sels: withSelection ? SELECTIONS : {}, stubbed: SURFACE_STUBS, setup });
+  }, { items: ITEMS, sels: withSelection ? SELECTIONS : {}, stubbed: SURFACE_STUBS, setup, panelItems: PANEL_ITEMS, few: PANEL_FEW });
 }
 
 test('sheet, bottom bar, toolbar bulk and more menu: entries, state and handlers', async ({ page }) => {
   test.setTimeout(240_000);
   const all: Record<string, { sc: Scenario; query?: string; setup?: string }> = {};
   for (const [name, sc] of Object.entries({ ...SCENARIOS, ...EXTRA })) all[name] = { sc };
-  for (const [name, v] of Object.entries(VARIANTS)) all[`variant:${name}`] = { sc: SCENARIOS[v.sc], query: v.query, setup: v.setup };
+  for (const [name, v] of Object.entries(VARIANTS)) all[`variant:${name}`] = { sc: { ...SCENARIOS, ...EXTRA }[v.sc], query: v.query, setup: v.setup };
   const actual = await pooled(page, Object.keys(all), async (pg, name) => {
     const v = all[name];
     await pg.setViewportSize({ width: 390, height: 844 });
@@ -389,7 +518,7 @@ test('sheet, bottom bar, toolbar bulk and more menu: entries, state and handlers
     await pg.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
     return surfaceSnapshot(pg, v.setup, SELECTION_SCENARIOS.has(name) || name.startsWith('variant:'));
   });
-  checkSnapshot(SURFACES_SNAPSHOT, actual);
+  checkSnapshot(SURFACES_SNAPSHOT, actual, true);
 });
 
 test('mobile action sheet: a real tap closes the sheet and hands the handler the tapped item', async ({ page }) => {
