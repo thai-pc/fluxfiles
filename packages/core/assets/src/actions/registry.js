@@ -107,38 +107,38 @@ const ITEM_ACTIONS = [
 
 // Detail panel rows, for the file in vm.detailFile (the item). Own gates and labels: the panel
 // offers more than the menu (edit, Office, e-sign, share, ...) with the gates its markup had.
-// row(id, label, icon, gate, run, more): a main-group row whose tooltip repeats its label (tip),
+// panelRow(id, label, icon, gate, run, more): a main-group row whose tooltip repeats its label (tip),
 // unless `more` overrides. A string gate names a vm getter (read) or method (called with the item);
 // a string run names a vm method called with the item. Functions are taken as they are.
-const row = (id, label, icon, gate, run, more) => ({
+const panelRow = (id, label, icon, gate, run, more) => ({
     id, label, group: 'main', tip: true, ...icon,
     when: typeof gate === 'string' ? (vm, item) => { const g = vm[gate]; return typeof g === 'function' ? g.call(vm, item) : g; } : gate,
     run: typeof run === 'string' ? (vm, item) => vm[run](item) : run,
     ...more,
 });
 const PANEL_ACTIONS = [
-    row('select', (vm, item) => vm.t(item?.type === 'dir' ? 'common.select_folder' : 'common.select_file'), ICON.pick, () => true,
+    panelRow('select', (vm, item) => vm.t(item?.type === 'dir' ? 'common.select_folder' : 'common.select_file'), ICON.pick, () => true,
         (vm, item) => { if (vm.config.multiple && vm.selected.length > 0) vm.selectMultiple(); else vm.selectFile(item); }, { tip: false }),
-    row('copy-url', 'toolbar.copy_url', ICON.linkSplit, (vm, item) => hasUrl(item), 'copyUrl', { tip: false }),
-    row('rename', 'common.rename', ICON.rename, (vm) => vm._hasPerm('write'), 'openRename', { tip: false }),
-    row('versions', 'versions.title', ICON.versions, 'canVersionFile', 'openVersionHistory'),
-    row('edit', 'editor.title', ICON.edit, 'canEditFile', 'openEditor'),
-    row('office', 'office.title', ICON.office, 'canOpenOffice', 'openOffice'),
-    row('esign', 'esign.title', ICON.esign, 'canEsign', 'openEsign'),
-    row('ai-vision', 'aivision.title', ICON.aivision, 'canAiVisionFile', 'openAiVision'),
-    row('ocr', 'ocr.title', ICON.ocr, 'canOcrFile', 'openOcr'),
-    row('virus-scan', 'virus.scan_now', ICON.virus, 'canVirusScanFile', 'openVirusScan'),
-    row('backup', 'backup.title', ICON.backup, 'canBackupFolder', 'openBackup'),
-    row('legal-hold', 'legal_hold.title', ICON.hold, 'canLegalHoldFile', 'openLegalHold'),
-    row('optimize', 'optimize.title', ICON.optimize, 'canOptimizeFile', (vm, item) => vm.optimizeFiles([item.key]),
+    panelRow('copy-url', 'toolbar.copy_url', ICON.linkSplit, (vm, item) => hasUrl(item), 'copyUrl', { tip: false }),
+    panelRow('rename', 'common.rename', ICON.rename, (vm) => vm._hasPerm('write'), 'openRename', { tip: false }),
+    panelRow('versions', 'versions.title', ICON.versions, 'canVersionFile', 'openVersionHistory'),
+    panelRow('edit', 'editor.title', ICON.edit, 'canEditFile', 'openEditor'),
+    panelRow('office', 'office.title', ICON.office, 'canOpenOffice', 'openOffice'),
+    panelRow('esign', 'esign.title', ICON.esign, 'canEsign', 'openEsign'),
+    panelRow('ai-vision', 'aivision.title', ICON.aivision, 'canAiVisionFile', 'openAiVision'),
+    panelRow('ocr', 'ocr.title', ICON.ocr, 'canOcrFile', 'openOcr'),
+    panelRow('virus-scan', 'virus.scan_now', ICON.virus, 'canVirusScanFile', 'openVirusScan'),
+    panelRow('backup', 'backup.title', ICON.backup, 'canBackupFolder', 'openBackup'),
+    panelRow('legal-hold', 'legal_hold.title', ICON.hold, 'canLegalHoldFile', 'openLegalHold'),
+    panelRow('optimize', 'optimize.title', ICON.optimize, 'canOptimizeFile', (vm, item) => vm.optimizeFiles([item.key]),
         { disabled: (vm) => vm.optimizeBusy }),
-    row('share', 'share.title', ICON.share, 'canShareFile', (vm) => vm.openLinkModal('share')),
-    row('intake', 'intake.title', ICON.intake, 'canPortalFolder', (vm) => vm.openLinkModal('intake')),
-    row('chmod', 'chmod.title', ICON.chmod, 'canChmod', 'openChmod'),
-    row('extract', 'zip.extract', ICON.extract, 'canExtractFile', 'extractZip', { disabled: (vm) => vm.zipBusy }),
-    row('zip', 'zip.download', ICON.zip, (vm, item) => item?.type === 'dir' && vm.canZip, (vm, item) => vm.downloadZip([item.key], item.name),
+    panelRow('share', 'share.title', ICON.share, 'canShareFile', (vm) => vm.openLinkModal('share')),
+    panelRow('intake', 'intake.title', ICON.intake, 'canPortalFolder', (vm) => vm.openLinkModal('intake')),
+    panelRow('chmod', 'chmod.title', ICON.chmod, 'canChmod', 'openChmod'),
+    panelRow('extract', 'zip.extract', ICON.extract, 'canExtractFile', 'extractZip', { disabled: (vm) => vm.zipBusy }),
+    panelRow('zip', 'zip.download', ICON.zip, (vm, item) => item?.type === 'dir' && vm.canZip, (vm, item) => vm.downloadZip([item.key], item.name),
         { disabled: (vm) => vm.zipBusy }),
-    row('download', 'common.download', ICON.download, (vm, item) => hasUrl(item), 'downloadFile', { tip: false }),
+    panelRow('download', 'common.download', ICON.download, (vm, item) => hasUrl(item), 'downloadFile', { tip: false }),
     { ...ITEM_DELETE, title: (vm, item) => item?.on_hold ? vm.holdTooltip(item) : vm.t('common.delete') },
 ];
 

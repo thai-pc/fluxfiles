@@ -159,17 +159,54 @@ async function pooled<T>(page: Page, names: string[], fn: (page: Page, name: str
 }
 
 /** Write the snapshot on request; in CI a missing file is a failure, never a silent rewrite. */
-function checkSnapshot(file: string, actual: unknown) {
+function checkSnapshot(file: string, actual: unknown, packed = false) {
+  const write = () => (packed ? writePacked(file, actual as Flat) : writeFileSync(file, JSON.stringify(actual, null, 1) + '\n'));
   if (process.env.FF_WRITE_SNAPSHOT === '1') {
-    writeFileSync(file, JSON.stringify(actual, null, 1) + '\n');
+    write();
     return;
   }
   if (!existsSync(file)) {
     if (process.env.CI) throw new Error(`snapshot ${file} is missing; run with FF_WRITE_SNAPSHOT=1 and commit it`);
-    writeFileSync(file, JSON.stringify(actual, null, 1) + '\n');
+    write();
     return;
   }
-  expect(actual).toEqual(JSON.parse(readFileSync(file, 'utf8')));
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  expect(actual).toEqual(packed ? unpack(saved) : saved);
+}
+
+// The surfaces snapshot stores each distinct line once ("lines") and every list as indexes into it
+// ("data"), which keeps the file a third of its flat size. Compared in the flat form, so a failure
+// diffs readable lines, not indexes.
+type Flat = Record<string, Record<string, Record<string, string[]>>>;
+function pack(flat: Flat) {
+  const lines: string[] = []; const at = new Map<string, number>();
+  const data: Record<string, Record<string, Record<string, number[]>>> = {};
+  for (const [sc, surfaces] of Object.entries(flat)) {
+    data[sc] = {};
+    for (const [sf, m] of Object.entries(surfaces)) {
+      data[sc][sf] = {};
+      for (const [k, ls] of Object.entries(m)) {
+        data[sc][sf][k] = ls.map((l) => { if (!at.has(l)) { at.set(l, lines.length); lines.push(l); } return at.get(l)!; });
+      }
+    }
+  }
+  return { lines, data };
+}
+function unpack(p: ReturnType<typeof pack>): Flat {
+  const flat: Flat = {};
+  for (const [sc, surfaces] of Object.entries(p.data)) {
+    flat[sc] = {};
+    for (const [sf, m] of Object.entries(surfaces)) {
+      flat[sc][sf] = {};
+      for (const [k, ix] of Object.entries(m)) flat[sc][sf][k] = ix.map((i) => p.lines[i]);
+    }
+  }
+  return flat;
+}
+function writePacked(file: string, flat: Flat) {
+  const p = pack(flat);
+  writeFileSync(file, `{\n"lines": [\n${p.lines.map((l) => JSON.stringify(l)).join(',\n')}\n],\n"data": {\n`
+    + Object.entries(p.data).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n') + '\n}\n}\n');
 }
 
 test('context menu: entries, order, state and handlers per token x item', async ({ page }) => {
@@ -398,18 +435,21 @@ async function surfaceSnapshot(page: Page, setup: string | undefined, withSelect
     // full class list. Clicks log the handler call and what it leaves in selection/detail/tab.
     const shown = (b: HTMLElement) => { for (let e: HTMLElement | null = b; e && e !== root; e = e.parentElement) if (e.style.display === 'none') return false; return true; };
     const rows = () => ([...document.querySelectorAll('.detail-actions button')] as HTMLButtonElement[]).filter(shown);
-    // Rows of a transitioning ancestor (the tab body) update after its leave/enter promise, so wait
-    // until the visible set has been unchanged for several frames.
-    // The panel header's name is rendered in the same flush as the rows: wait for it first, so a render
-    // that has not run yet (pages share a renderer, timers get throttled) is never mistaken for a stable set.
+    // Wait for the EXPECTED rows, not for a quiet period: a stale set can look quiet for longer than any
+    // fixed window when the machine is busy (hides and shows are delayed, timers are throttled). Expected =
+    // the registry's own list for the open file on the Info tab, nothing on any other tab or without a
+    // file; the header name (rendered in the same flush) must match too. Then a short quiet check.
+    const labels = () => rows().map((b) => vtext(b).replace(/\s+/g, ' ').trim()).join('|');
+    const expected = () => (vm.activeTab !== 'info' || !vm.detailFile ? ''
+      : [...vm.actionsFor('panel', vm.detailFile, 'main'), ...vm.actionsFor('panel', vm.detailFile, 'danger')].map((a: any) => a.label).join('|'));
     const settle = async () => {
       await tick();
       const want = () => (vm.detailFile ? vm.detailFile.name : '');
-      for (let n = 0; n < 400 && (document.querySelector('.ff-detail-header h3')?.textContent ?? '') !== want(); n++) await new Promise((r) => setTimeout(r, 8));
+      for (let n = 0; n < 1250 && ((document.querySelector('.ff-detail-header h3')?.textContent ?? '') !== want() || labels() !== expected()); n++) await new Promise((r) => setTimeout(r, 8));
       let last = '', same = 0;
-      for (let n = 0; n < 300 && same < 12; n++) {
+      for (let n = 0; n < 100 && same < 3; n++) {
         await new Promise((r) => setTimeout(r, 8));
-        const sig = rows().map((b) => vtext(b)).join('/');
+        const sig = labels();
         same = sig === last ? same + 1 : 0; last = sig;
       }
     };
@@ -478,7 +518,7 @@ test('sheet, bottom bar, toolbar bulk and more menu: entries, state and handlers
     await pg.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
     return surfaceSnapshot(pg, v.setup, SELECTION_SCENARIOS.has(name) || name.startsWith('variant:'));
   });
-  checkSnapshot(SURFACES_SNAPSHOT, actual);
+  checkSnapshot(SURFACES_SNAPSHOT, actual, true);
 });
 
 test('mobile action sheet: a real tap closes the sheet and hands the handler the tapped item', async ({ page }) => {

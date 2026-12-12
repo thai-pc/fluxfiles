@@ -1111,8 +1111,8 @@
           }
         }
       },
-      openSearchResult(row2) {
-        const key = row2?.file_key || row2?.key;
+      openSearchResult(row) {
+        const key = row?.file_key || row?.key;
         if (!key) return;
         const s = String(key);
         const idx = s.lastIndexOf("/");
@@ -1127,8 +1127,8 @@
         this._pendingSelectKey = s;
         this.navigate(dir);
       },
-      openSearchFolder(row2) {
-        const key = row2?.dir_key || row2?.key;
+      openSearchFolder(row) {
+        const key = row?.dir_key || row?.key;
         if (!key) return;
         const s = String(key);
         this.searchQuery = "";
@@ -2003,7 +2003,7 @@
     },
     ITEM_DELETE
   ];
-  var row = (id, label, icon, gate, run, more) => ({
+  var panelRow = (id, label, icon, gate, run, more) => ({
     id,
     label,
     group: "main",
@@ -2017,7 +2017,7 @@
     ...more
   });
   var PANEL_ACTIONS = [
-    row(
+    panelRow(
       "select",
       (vm, item) => vm.t(item?.type === "dir" ? "common.select_folder" : "common.select_file"),
       ICON.pick,
@@ -2028,18 +2028,18 @@
       },
       { tip: false }
     ),
-    row("copy-url", "toolbar.copy_url", ICON.linkSplit, (vm, item) => hasUrl(item), "copyUrl", { tip: false }),
-    row("rename", "common.rename", ICON.rename, (vm) => vm._hasPerm("write"), "openRename", { tip: false }),
-    row("versions", "versions.title", ICON.versions, "canVersionFile", "openVersionHistory"),
-    row("edit", "editor.title", ICON.edit, "canEditFile", "openEditor"),
-    row("office", "office.title", ICON.office, "canOpenOffice", "openOffice"),
-    row("esign", "esign.title", ICON.esign, "canEsign", "openEsign"),
-    row("ai-vision", "aivision.title", ICON.aivision, "canAiVisionFile", "openAiVision"),
-    row("ocr", "ocr.title", ICON.ocr, "canOcrFile", "openOcr"),
-    row("virus-scan", "virus.scan_now", ICON.virus, "canVirusScanFile", "openVirusScan"),
-    row("backup", "backup.title", ICON.backup, "canBackupFolder", "openBackup"),
-    row("legal-hold", "legal_hold.title", ICON.hold, "canLegalHoldFile", "openLegalHold"),
-    row(
+    panelRow("copy-url", "toolbar.copy_url", ICON.linkSplit, (vm, item) => hasUrl(item), "copyUrl", { tip: false }),
+    panelRow("rename", "common.rename", ICON.rename, (vm) => vm._hasPerm("write"), "openRename", { tip: false }),
+    panelRow("versions", "versions.title", ICON.versions, "canVersionFile", "openVersionHistory"),
+    panelRow("edit", "editor.title", ICON.edit, "canEditFile", "openEditor"),
+    panelRow("office", "office.title", ICON.office, "canOpenOffice", "openOffice"),
+    panelRow("esign", "esign.title", ICON.esign, "canEsign", "openEsign"),
+    panelRow("ai-vision", "aivision.title", ICON.aivision, "canAiVisionFile", "openAiVision"),
+    panelRow("ocr", "ocr.title", ICON.ocr, "canOcrFile", "openOcr"),
+    panelRow("virus-scan", "virus.scan_now", ICON.virus, "canVirusScanFile", "openVirusScan"),
+    panelRow("backup", "backup.title", ICON.backup, "canBackupFolder", "openBackup"),
+    panelRow("legal-hold", "legal_hold.title", ICON.hold, "canLegalHoldFile", "openLegalHold"),
+    panelRow(
       "optimize",
       "optimize.title",
       ICON.optimize,
@@ -2047,11 +2047,11 @@
       (vm, item) => vm.optimizeFiles([item.key]),
       { disabled: (vm) => vm.optimizeBusy }
     ),
-    row("share", "share.title", ICON.share, "canShareFile", (vm) => vm.openLinkModal("share")),
-    row("intake", "intake.title", ICON.intake, "canPortalFolder", (vm) => vm.openLinkModal("intake")),
-    row("chmod", "chmod.title", ICON.chmod, "canChmod", "openChmod"),
-    row("extract", "zip.extract", ICON.extract, "canExtractFile", "extractZip", { disabled: (vm) => vm.zipBusy }),
-    row(
+    panelRow("share", "share.title", ICON.share, "canShareFile", (vm) => vm.openLinkModal("share")),
+    panelRow("intake", "intake.title", ICON.intake, "canPortalFolder", (vm) => vm.openLinkModal("intake")),
+    panelRow("chmod", "chmod.title", ICON.chmod, "canChmod", "openChmod"),
+    panelRow("extract", "zip.extract", ICON.extract, "canExtractFile", "extractZip", { disabled: (vm) => vm.zipBusy }),
+    panelRow(
       "zip",
       "zip.download",
       ICON.zip,
@@ -2059,7 +2059,7 @@
       (vm, item) => vm.downloadZip([item.key], item.name),
       { disabled: (vm) => vm.zipBusy }
     ),
-    row("download", "common.download", ICON.download, (vm, item) => hasUrl(item), "downloadFile", { tip: false }),
+    panelRow("download", "common.download", ICON.download, (vm, item) => hasUrl(item), "downloadFile", { tip: false }),
     { ...ITEM_DELETE, title: (vm, item) => item?.on_hold ? vm.holdTooltip(item) : vm.t("common.delete") }
   ];
   var SEL_RENAME = {
@@ -4340,8 +4340,8 @@
         return keyed.map((o) => o.f);
       },
       // Basename of a search row (file or folder) for name sorting.
-      _searchName(row2) {
-        const raw = row2.name || row2.file_key || row2.dir_key || row2.key || "";
+      _searchName(row) {
+        const raw = row.name || row.file_key || row.dir_key || row.key || "";
         return String(raw).split("/").pop().toLowerCase();
       },
       // Search results respect the active sort. File rows carry size/modified from
@@ -5172,29 +5172,29 @@
       // Bell badge: stop / resume e-mails about one record. The server writes the flag
       // outside the sealed block; the row is updated from its answer.
       // Bell tooltip: owner recipients, the client of a document request, or both.
-      notifyTip(row2) {
-        if (row2.notify_muted) return this.t("notify.ui.muted_tip");
-        const n = row2.notify_recipients ?? 0;
-        if (!row2.notify_client) return this.t("notify.ui.on_tip", { n });
+      notifyTip(row) {
+        if (row.notify_muted) return this.t("notify.ui.muted_tip");
+        const n = row.notify_recipients ?? 0;
+        if (!row.notify_client) return this.t("notify.ui.on_tip", { n });
         return n > 0 ? this.t("notify.ui.both_tip", { n }) : this.t("notify.ui.client_tip");
       },
-      async toggleNotifyMute(row2) {
-        if (!row2 || row2._muteBusy) return;
-        const want = !row2.notify_muted;
-        if (want && row2.notify_client && !window.confirm(this.t("notify.ui.mute_client_confirm"))) return;
-        row2._muteBusy = true;
+      async toggleNotifyMute(row) {
+        if (!row || row._muteBusy) return;
+        const want = !row.notify_muted;
+        if (want && row.notify_client && !window.confirm(this.t("notify.ui.mute_client_confirm"))) return;
+        row._muteBusy = true;
         try {
           const res = await this.api(
             "POST",
             "/api/fm/notify/mute",
-            { module: this.linksTab, disk: this.currentDisk, jti: row2.jti, muted: want }
+            { module: this.linksTab, disk: this.currentDisk, jti: row.jti, muted: want }
           );
-          row2.notify_muted = res && typeof res.muted === "boolean" ? res.muted : want;
-          this.showToast(this.t(row2.notify_muted ? row2.notify_client ? "notify.ui.muted_client" : "notify.ui.muted" : "notify.ui.unmuted"), "success");
+          row.notify_muted = res && typeof res.muted === "boolean" ? res.muted : want;
+          this.showToast(this.t(row.notify_muted ? row.notify_client ? "notify.ui.muted_client" : "notify.ui.muted" : "notify.ui.unmuted"), "success");
         } catch (e) {
           this.showToast(e.message || this.t("error.generic"), "error", 4e3);
         } finally {
-          row2._muteBusy = false;
+          row._muteBusy = false;
         }
       },
       get canNotifyTest() {
@@ -5226,8 +5226,8 @@
         return this.t("intake.request.progress", { done, total });
       },
       // An entry past its expiry still lists (revoking it is harmless and clears it).
-      isLinkExpired(row2) {
-        return !!(row2 && row2.expires && row2.expires * 1e3 < Date.now());
+      isLinkExpired(row) {
+        return !!(row && row.expires && row.expires * 1e3 < Date.now());
       },
       async loadUsage(refresh) {
         this.usageLoading = true;
