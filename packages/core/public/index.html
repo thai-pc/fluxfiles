@@ -873,10 +873,11 @@
                                     </div>
                                 </template>
                             </div>
-                            <!-- Renders the next chunk of cards when scrolled near (see visibleFiles / visibleFolders). -->
-                            <div x-show="filteredFiles.length > fileRenderCap || filteredFolders.length > folderRenderCap" x-init="observeRenderSentinel($el)" style="height:1px;" aria-hidden="true"></div>
                         </div>
                     </template>
+
+                    <!-- Renders the next chunk of cards when scrolled near (see visibleFiles / visibleFolders). -->
+                    <div x-show="(searchResults === null) && (filteredFiles.length > fileRenderCap || filteredFolders.length > folderRenderCap)" x-init="observeRenderSentinel($el)" style="height:1px;" aria-hidden="true"></div>
 
                     <!-- Next page placeholders while it streams in -->
                     <div class="file-grid ff-more-skeleton" :class="{ 'list-view': view === 'list' }"

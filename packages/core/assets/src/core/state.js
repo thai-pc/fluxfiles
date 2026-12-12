@@ -17,7 +17,7 @@ export function state(env) {
         _sel: [],                   // backing array of the `selected` accessor (see _setSelected)
         // { key: true } for every selected item. Cards bind `selectedMap[file.key]`, so a click
         // wakes the one or two cards whose state changed instead of every card in the grid.
-        selectedMap: {},
+        selectedMap: Object.create(null),   // null prototype: a file named `constructor` or `__proto__` must not read as selected
         get selected() { return this._sel; },
         set selected(v) { this._setSelected(v); },
         view: 'grid',

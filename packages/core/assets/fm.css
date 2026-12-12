@@ -1047,7 +1047,7 @@ body {
     transition: transform var(--ff-transition), border-color var(--ff-transition), background var(--ff-transition), box-shadow var(--ff-transition);
     /* Off-screen cards skip layout and paint; `auto` remembers the real height once rendered. */
     content-visibility: auto;
-    contain-intrinsic-size: auto 152px;
+    contain-intrinsic-block-size: auto 152px;
 }
 
 .file-card:hover {
@@ -1297,7 +1297,7 @@ body {
     gap: 0;
 }
 
-.file-grid.list-view .file-card { contain-intrinsic-size: auto 53px; }
+.file-grid.list-view .file-card { contain-intrinsic-block-size: auto 53px; }
 .file-grid.list-view .file-card {
     flex-direction: row;
     gap: 12px;
