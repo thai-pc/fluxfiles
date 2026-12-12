@@ -55,6 +55,7 @@ function make(bool $virus, bool $dlp, array $claimExtra = []): array {
     $r1 = sys_get_temp_dir() . '/ff-scm-a-' . uniqid();
     $r2 = sys_get_temp_dir() . '/ff-scm-b-' . uniqid();
     @mkdir($r1, 0777, true); @mkdir($r2, 0777, true);
+    $GLOBALS['scmRootA'] = $r1; // this run's own disk-a root (a glob over the shared tmp dir picked up concurrent runs' files)
     $dm = new DiskManager([
         'a' => ['driver' => 'local', 'root' => $r1, 'url' => '/a'],
         'b' => ['driver' => 'local', 'root' => $r2, 'url' => '/b'],
@@ -162,9 +163,8 @@ test('staging failure -> 500 virus_failed / dlp_failed, nothing written, source 
     foreach ([[true, false, 'virus_failed'], [false, true, 'dlp_failed']] as [$v, $d, $code]) {
         [$fm, $dm] = make($v, $d);
         $dm->disk('a')->write('lock.txt', 'hello');
-        $path = null;
-        foreach (glob(sys_get_temp_dir() . '/ff-scm-a-*/lock.txt') as $c) { $path = $c; }
-        if ($path === null || posix_geteuid() === 0) { continue; }
+        $path = $GLOBALS['scmRootA'] . '/lock.txt';
+        if (!is_file($path) || posix_geteuid() === 0) { continue; }
         chmod($path, 0000);
         try {
             expectApi(fn () => $fm->crossMove('a', 'lock.txt', 'b', 'lock.txt'), 500, $code);
