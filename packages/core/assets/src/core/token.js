@@ -3,6 +3,8 @@
 
 export function tokenGetters() {
     return {
+        // Activity log (audit) — decode the JWT payload client-side (cosmetic only;
+        // the server enforces the 'audit' permission) to know whether to show it.
         get canAudit() {
             const perms = this._tokenPayload().perms;
             return Array.isArray(perms) && perms.includes('audit');
