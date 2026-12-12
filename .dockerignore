@@ -63,3 +63,5 @@ packages/wordpress-pro
 **/*.sqlite-*
 build
 .claude/work
+# UI source: only the built fm.js / fm.min.js are served
+packages/core/assets/src

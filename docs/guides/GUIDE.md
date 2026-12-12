@@ -1586,7 +1586,7 @@ of it may be web-served. What each file is, and what deleting it costs:
 | **Cloud credentials** | `.env` | `AWS_*`, `R2_*`, `SFTP_*` variables |
 | **AI tagging** | `.env` | Provider, API key, model, auto-tag on upload |
 | **Branding / colors** | `packages/core/assets/fm.css` | CSS custom properties (`--ff-primary`, `--ff-bg`, etc.) |
-| **UI behavior** | `packages/core/assets/fm.js` | Alpine.js component — modify any behavior |
+| **UI behavior** | `packages/core/assets/src/main.js` (then `scripts/build-ui.sh`) | Alpine.js component — modify any behavior |
 | **SDK protocol** | `packages/sdk/fluxfiles.js` | Event names, iframe communication |
 | **Token defaults** | `packages/core/embed.php` | Default TTL, claims, signing |
 | **Image variants** | `packages/core/api/ImageOptimizer.php` (or the per-token `variants` claim) | Change sizes (thumb/medium/large) and quality |
