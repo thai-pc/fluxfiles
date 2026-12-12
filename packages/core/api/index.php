@@ -974,6 +974,8 @@ function handleChunkComplete(
         'modified' => time(),
     ]);
     $metaRepo->saveHash($disk, $key, '');
+    // Folder search index, like every other write path (upload() does it after the write).
+    $metaRepo->trackParents($disk, $key);
     return $result;
 }
 

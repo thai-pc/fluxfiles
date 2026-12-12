@@ -436,6 +436,7 @@
     "path_case_mismatch": "Dieser Name weicht in Groß-/Kleinschreibung oder Akzenten vom gespeicherten Dateinamen ab — verwenden Sie den exakten Namen",
     "presign_post_unsupported": "Dieser Speicher unterstützt keine Formular-Uploads (POST) — verwenden Sie den Upload in Teilen",
     "presign_overwrite_versioned": "Diese Datei existiert bereits und hat einen Versionsverlauf, daher kann sie nicht per Direkt-Upload ersetzt werden — nutzen Sie den normalen Upload",
+    "chunk_overwrite_versioned": "Diese Datei existiert bereits und hat einen Versionsverlauf, daher kann sie nicht per Direkt-Upload ersetzt werden — nutzen Sie den normalen Upload",
     "invalid_sort": "Unbekannte Sortierung.",
     "invalid_order": "Die Reihenfolge muss auf- oder absteigend sein.",
     "invalid_type": "Unbekannter Dateityp-Filter.",

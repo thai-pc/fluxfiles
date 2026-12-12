@@ -436,6 +436,7 @@
     "path_case_mismatch": "Questo nome differisce da quello salvato per maiuscole o accenti — usa il nome esatto",
     "presign_post_unsupported": "Questo storage non supporta i caricamenti tramite modulo (POST) — usa il caricamento a blocchi",
     "presign_overwrite_versioned": "Questo file esiste già e ha una cronologia delle versioni, quindi non può essere sostituito con un caricamento diretto — usa il caricamento standard",
+    "chunk_overwrite_versioned": "Questo file esiste già e ha una cronologia delle versioni, quindi non può essere sostituito con un caricamento diretto — usa il caricamento standard",
     "invalid_sort": "Ordinamento sconosciuto.",
     "invalid_order": "L'ordine deve essere crescente o decrescente.",
     "invalid_type": "Filtro tipo file sconosciuto.",

@@ -903,8 +903,14 @@ class FileManager
         $sizeMb = ($file['size'] ?? 0) / (1024 * 1024);
         $this->assertUploadSize($sizeMb);
 
-        // Quota + file-count limit (total files under the prefix): one live walk.
-        $this->quotaCheck($disk, (int) ($file['size'] ?? 0), 1);
+        // Where the bytes will land, judged BEFORE anything reads or scans them: scope,
+        // system path, final leaf, hidden names (Files\WriteGuard::uploadTarget).
+        $scoped = $this->guard()->uploadTarget($disk, $path, $name);
+        $fs = $this->ctx->disks->disk($disk);
+        // Collision policy, owner_only + legal hold on an overwrite, then quota + the
+        // file-count limit (total files under the prefix: one live walk). A refused
+        // upload must not cost a virus/DLP pass.
+        $this->guard()->checkUploadTarget($fs, $disk, $scoped, $name, (int) ($file['size'] ?? 0));
 
         // Virus scan (paid Virus module) — BEFORE anything reads or rewrites the
         // bytes, so an infected upload costs only the cheap guards above and no
@@ -951,29 +957,18 @@ class FileManager
                     $newExt = strtolower(pathinfo($newName, PATHINFO_EXTENSION));
                     $this->assertExt($newExt);
                     $this->assertSafeFilename($newName);
+                    // ...and the rest of the name rules (characters, length, leaf, hidden, system path).
+                    $newScoped = $this->guard()->uploadTarget($disk, $path, $newName);
                     if (@file_put_contents($file['tmp_name'], $opt['data']) !== false) {
                         $autoSaved = strlen($bytes) - strlen($opt['data']);
                         $name = $newName;
+                        $scoped = $newScoped;
                         $ext = $newExt;
                         $file['size'] = strlen($opt['data']);
                     }
                 }
             }
         }
-
-        $scoped = $this->scopedPath(rtrim($path, '/') . '/' . $name);
-        $this->assertNotSystem($scoped, $disk);
-        // Every name check above ran on $name, but the write goes to $scoped:
-        // scopedPath() drops `.`/`..`/empty segments, so a name of `..` (or '')
-        // collapses and the LAST segment of `path` becomes the file name
-        // unchecked (`path=shell.php` + `name=..` → shell.php). The final key's
-        // leaf must be the very name that was validated, and is re-checked.
-        if (self::leafOf($scoped) !== $name) {
-            throw new ApiException('Name contains invalid characters', 400, 'name_invalid');
-        }
-        $this->assertFileLeaf($scoped);
-        $this->assertNotHidden($scoped);
-        $fs = $this->ctx->disks->disk($disk);
 
         // Content dedup (SHA-256) — OPT-IN via the `dedupe_uploads` claim. Off by
         // default so an identical re-upload is kept as a copy (handled by the
@@ -1015,12 +1010,9 @@ class FileManager
             }
             // 'rename' → append -1, -2, … to the base name (extension preserved).
             $name   = $this->uniqueName($fs, rtrim($path, '/'), $name);
-            $scoped = $this->scopedPath(rtrim($path, '/') . '/' . $name);
-            $this->assertNotSystem($scoped, $disk);
+            // uniqueName() can push a long name past the length limit: judge the new key by every name rule.
+            $scoped = $this->guard()->uploadTarget($disk, $path, $name);
         }
-
-        // Track parent directories for global folder search (best-effort)
-        $this->ctx->meta->trackParents($disk, $scoped);
 
         // Overwriting an existing file (collision=overwrite or force_upload) →
         // honour owner_only like delete/rename/move/crop/watermark/putContent do
@@ -1053,6 +1045,9 @@ class FileManager
         try {
             $this->beginIndexBatch($disk);
             try {
+                // Track parent directories for global folder search — only now that the
+                // write happened, so a refused upload leaves no folder-index entry.
+                $this->ctx->meta->trackParents($disk, $scoped);
                 if ($hash !== false) {
                     $this->ctx->meta->saveHash($disk, $scoped, $hash);
                 }
@@ -3237,14 +3232,7 @@ class FileManager
             throw new ApiException('Editing file content is not allowed', 403, 'edit_forbidden');
         }
         $this->assertPerm('write');
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped, $disk);
-        $this->assertNotHidden($scoped);
-        // Overwriting a file's content is a destructive modify — honour owner_only,
-        // like delete/rename/move/crop/watermark do (it was missing here).
-        $this->assertOwner($disk, $scoped);
-        $this->assertNoActiveHold($disk, $scoped);
-        $this->assertExt(strtolower(pathinfo($scoped, PATHINFO_EXTENSION)));
+        $scoped = $this->guard()->checkEdit($disk, $path);
 
         if (strlen($content) > self::MAX_EDIT_BYTES) {
             throw new ApiException('Content is too large', 413, 'edit_too_large',
@@ -3254,32 +3242,13 @@ class FileManager
         if (!$fs->fileExists($scoped)) {
             throw new ApiException('File not found (the editor edits existing files only)', 404, 'not_found');
         }
-        $oldSize = (int) $fs->fileSize($scoped);
-        $this->quotaCheck($disk, strlen($content) - $oldSize, 0);
+        $this->guard()->assertWriteFits($disk, strlen($content), (int) $fs->fileSize($scoped));
         // Virus scan (paid Virus module). The editor writes attacker-influenced bytes
         // to an existing path — a webshell pasted into a .php is exactly what ClamAV
-        // catches — so this path is scanned like an upload. The content is already
-        // capped at MAX_EDIT_BYTES, so staging it to a temp is bounded.
-        if ($this->ctx->virusScanner !== null || $this->ctx->dlpScanner !== null) {
-            $editTmp = TempDir::file('ffedit');
-            if ($editTmp === false || @file_put_contents($editTmp, $content) === false) {
-                if (is_string($editTmp)) { @unlink($editTmp); }
-                // Same staging step feeds both scanners — attribute the failure code to
-                // whichever is actually active (virus takes precedence when both are on,
-                // matching its historical error code at this call site).
-                $code = $this->ctx->virusScanner !== null ? 'virus_failed' : 'dlp_failed';
-                throw new ApiException('Could not stage content for scanning', 500, $code);
-            }
-            try {
-                $this->assertNoVirus($editTmp, basename($scoped));
-                // PII scan (paid DLP module) — the editor writes attacker-influenced
-                // text content, exactly the shape DLP is built to catch (e.g. pasting
-                // a customer export into a .csv/.txt config file).
-                $this->assertNoPii($editTmp, basename($scoped));
-            } finally {
-                @unlink($editTmp);
-            }
-        }
+        // catches — so this path is scanned like an upload, then DLP (a customer export
+        // pasted into a .csv/.txt config file). The content is already capped at
+        // MAX_EDIT_BYTES, so staging it to a temp is bounded.
+        $this->guard()->scanContent($content, basename($scoped));
 
         // Snapshot the current content before overwriting it (Versioning module) —
         // the editor's repeated saves are the prime "give me the old one back" case.
@@ -3422,9 +3391,6 @@ class FileManager
                 throw new ApiException('Missing required field: size', 400, 'missing_param');
             }
             $this->validateUploadName(basename($scoped), $sizeBytes);
-            if ($this->claims->maxStorageMb > 0 && $sizeBytes > 0) {
-                $this->quotaCheck($disk, $sizeBytes, 0);
-            }
 
             $fs = $this->ctx->disks->disk($disk);
             $exists = false;
@@ -3441,8 +3407,8 @@ class FileManager
                 }
                 $dirUser = dirname($path) === '.' ? '' : trim(str_replace('\\', '/', dirname($path)), '/');
                 $name    = $this->uniqueName($fs, $dirUser, basename($scoped));
-                $scoped  = $this->scopedPath(($dirUser === '' ? '' : $dirUser . '/') . $name);
-                $this->assertNotSystem($scoped, $disk);
+                // uniqueName() can push a long name past the length limit: judge the new key by every name rule.
+                $scoped  = $this->guard()->uploadTarget($disk, $dirUser, $name);
                 $exists = false;
             }
             if ($exists) {
@@ -3451,10 +3417,13 @@ class FileManager
                 // The bytes never pass through this server, so the pre-overwrite snapshot
                 // (Versioning) cannot be taken at the moment of replacement. Taking it at
                 // mint time would miss any edit made during the URL's lifetime, so refuse.
-                if ($this->ctx->versionKeeper !== null) {
-                    throw new ApiException('This file has version history and cannot be replaced by a direct upload', 409, 'presign_overwrite_versioned');
-                }
+                $this->guard()->assertNoUnsnapshottableOverwrite('presign_overwrite_versioned');
             }
+            // Quota + max_files for this write: byte delta over an existing object, and
+            // the file itself counts as new otherwise. Runs after the target is final
+            // (collision rename resolved, owner/hold checked) and whether or not a
+            // storage limit is set, so a tenant limited only by max_files is bound too.
+            $this->guard()->assertWriteFits($disk, $sizeBytes, $exists ? $this->guard()->existingSize($fs, $scoped) : null);
             $metadata = $this->presignMetadata($disk, $scoped, $exists);
         }
 
@@ -5097,8 +5066,12 @@ class FileManager
         $this->access()->assertNoHoldIfExists($disk, $scopedPath);
     }
 
-    /** Validate multipart writes before S3 completes them; init may choose a free name. */
-    public function validateChunkUpload(string $disk, string $key, int $size, bool $resolveCollision = false): string
+    /**
+     * Validate multipart writes before S3 completes them; init may choose a free name.
+     * $snapshotOnFinish: the caller's finish step writes through upload() (tus), which
+     * snapshots a versioned file itself, so an overwrite of one is not refused here.
+     */
+    public function validateChunkUpload(string $disk, string $key, int $size, bool $resolveCollision = false, bool $snapshotOnFinish = false): string
     {
         $this->assertDisk($disk);
         $this->assertPerm('write');
@@ -5117,6 +5090,11 @@ class FileManager
         if ($exists) {
             $this->assertOwner($disk, $key);
             $this->assertNoActiveHold($disk, $key);
+            // S3 multipart bytes never pass through this server, so the pre-overwrite
+            // snapshot can't be taken (the tus finish goes through upload(), which can).
+            if (!$snapshotOnFinish) {
+                $this->guard()->assertNoUnsnapshottableOverwrite('chunk_overwrite_versioned');
+            }
         }
         if ($fs->directoryExists($key)) {
             throw new ApiException('A folder with this name already exists', 409, 'name_conflict');
