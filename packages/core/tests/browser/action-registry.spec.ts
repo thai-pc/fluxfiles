@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mintTokenWithClaims, openManager } from './helpers';
+import { mintTokenWithClaims } from './helpers';
 
 /**
  * The desktop context menu is built from the action registry (assets/src/actions/registry.js).
@@ -13,6 +13,9 @@ import { mintTokenWithClaims, openManager } from './helpers';
  * action-registry.snapshot.json was first written from the hand-written menu this registry
  * replaced, so the registry is proven identical to it. Re-write it deliberately with
  * `FF_WRITE_SNAPSHOT=1 npx playwright test action-registry` when the menu changes on purpose.
+ * action-registry-surfaces.snapshot.json does the same for the mobile sheet, bottom bar, toolbar
+ * bulk buttons and the "more" menu (recorded from their hand-written markup). In CI a missing
+ * snapshot fails the run instead of being written.
  */
 
 // The legal-hold tooltip formats a date: pin the zone so the snapshot is machine-independent.
@@ -70,7 +73,7 @@ async function enumerate(page: Page, items: typeof ITEMS, stubbed: string[]) {
   return page.evaluate(async ({ items, stubbed }) => {
     const w = window as any;
     const vm = w.Alpine.$data(document.querySelector('.ff-app'));
-    const tick = () => new Promise((r) => setTimeout(r, 40));
+    const tick = () => new Promise<void>((r) => w.Alpine.nextTick(r));
     const log: string[] = [];
     for (const m of stubbed) vm[m] = (it: any) => { log.push(`${m}(${it && it.key})`); };
     const visible = () => [...document.querySelectorAll('.ff-context-menu button')].filter(
@@ -80,6 +83,14 @@ async function enumerate(page: Page, items: typeof ITEMS, stubbed: string[]) {
       await tick();
       vm.itemContextMenu(item, { clientX: 100, clientY: 100 });
       await tick();
+      // The previous menu's body can still be on its way out (x-show leave transition, then x-if
+      // removal): wait until the rendered entries and the divider have stopped changing.
+      let last = '', same = 0;
+      for (let n = 0; n < 300 && same < 5; n++) {
+        await new Promise((r) => setTimeout(r, 4));
+        const sig = document.querySelectorAll('.ff-context-menu button').length + '/' + document.querySelectorAll('.ff-context-menu .ff-more-divider').length;
+        same = sig === last ? same + 1 : 0; last = sig;
+      }
     };
     const out: Record<string, string[]> = {};
     for (const [name, item] of Object.entries(items)) {
@@ -107,46 +118,334 @@ async function enumerate(page: Page, items: typeof ITEMS, stubbed: string[]) {
   }, { items, stubbed });
 }
 
-test('context menu: entries, order, state and handlers per token x item', async ({ page }) => {
-  test.setTimeout(240_000);
-  const actual: Record<string, Record<string, string[]>> = {};
-  for (const [name, sc] of Object.entries(SCENARIOS)) {
-    if (sc.license) {
-      await page.route('**/api/fm/license', (r) => r.fulfill({ status: 200, contentType: 'application/json',
-        body: JSON.stringify({ data: { modules: [], unknown: false }, error: null }) }));
-    }
-    await page.route('**/api/fm/modules/unavailable', (r) => r.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify({ data: { unavailable: sc.unavailable || [] }, error: null }) }));
-    await page.goto(`/public/index.html?token=${mintTokenWithClaims(sc.claims)}&disk=local`);
-    await expect(page.locator('.ff-app')).toBeVisible({ timeout: 15_000 });
-    await page.waitForFunction(() => {
-      const w = window as any;
-      const vm = w.Alpine && w.Alpine.$data(document.querySelector('.ff-app'));
-      return vm && !vm.loading;
-    });
-    // Let the unavailable-modules and licence lookups settle before the menu is read.
-    await page.waitForTimeout(400);
-    actual[name] = await enumerate(page, ITEMS, STUBBED);
-    await page.unroute('**/api/fm/modules/unavailable');
-    await page.unroute('**/api/fm/license').catch(() => {});
+/** Load the standalone UI with a token and let the lazy licence / module lookups settle. */
+async function boot(page: Page, sc: Scenario, query = '') {
+  if (sc.license) {
+    await page.route('**/api/fm/license', (r) => r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ data: { modules: [], unknown: false }, error: null }) }));
   }
+  await page.route('**/api/fm/modules/unavailable', (r) => r.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ data: { unavailable: sc.unavailable || [] }, error: null }) }));
+  await page.goto(`/public/index.html?token=${mintTokenWithClaims(sc.claims)}&disk=local${query}`);
+  await expect(page.locator('.ff-app')).toBeVisible({ timeout: 15_000 });
+  await page.waitForFunction(() => {
+    const w = window as any;
+    const vm = w.Alpine && w.Alpine.$data(document.querySelector('.ff-app'));
+    return vm && !vm.loading;
+  });
+  // Await the lookups themselves (both are idempotent) instead of sleeping.
+  await page.evaluate(async () => {
+    const vm = (window as any).Alpine.$data(document.querySelector('.ff-app'));
+    await Promise.all([vm.loadModulesUnavailable(), vm.loadLicense()]);
+  });
+  await page.unroute('**/api/fm/modules/unavailable');
+  await page.unroute('**/api/fm/license').catch(() => {});
+}
 
-  if (process.env.FF_WRITE_SNAPSHOT === '1' || !existsSync(SNAPSHOT)) {
-    writeFileSync(SNAPSHOT, JSON.stringify(actual, null, 1) + '\n');
+/** Run `fn` for every name on a small pool of pages (the work is client-side, the pages are independent). */
+async function pooled<T>(page: Page, names: string[], fn: (page: Page, name: string) => Promise<T>, size = 4): Promise<Record<string, T>> {
+  const pages = [page];
+  for (let i = 1; i < Math.min(size, names.length); i++) pages.push(await page.context().newPage());
+  const res: Record<string, T> = {};
+  let next = 0;
+  await Promise.all(pages.map(async (pg) => {
+    while (next < names.length) { const name = names[next++]; res[name] = await fn(pg, name); }
+  }));
+  for (const pg of pages.slice(1)) await pg.close();
+  const ordered: Record<string, T> = {};
+  for (const n of names) ordered[n] = res[n];
+  return ordered;
+}
+
+/** Write the snapshot on request; in CI a missing file is a failure, never a silent rewrite. */
+function checkSnapshot(file: string, actual: unknown) {
+  if (process.env.FF_WRITE_SNAPSHOT === '1') {
+    writeFileSync(file, JSON.stringify(actual, null, 1) + '\n');
     return;
   }
-  const expected = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
-  expect(actual).toEqual(expected);
-});
+  if (!existsSync(file)) {
+    if (process.env.CI) throw new Error(`snapshot ${file} is missing; run with FF_WRITE_SNAPSHOT=1 and commit it`);
+    writeFileSync(file, JSON.stringify(actual, null, 1) + '\n');
+    return;
+  }
+  expect(actual).toEqual(JSON.parse(readFileSync(file, 'utf8')));
+}
 
-test('context menu: sanity of the matrix (read-only has no mutation entries, paid gates follow claims)', async ({ page }) => {
-  const expected = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
-  const heads = (sc: string, item: string) => (expected[sc][item] as string[]).map((l) => l.split(' => ')[0]);
+test('context menu: entries, order, state and handlers per token x item', async ({ page }) => {
+  test.setTimeout(120_000);
+  const actual = await pooled(page, Object.keys(SCENARIOS), async (pg, name) => {
+    await boot(pg, SCENARIOS[name]);
+    return enumerate(pg, ITEMS, STUBBED);
+  });
+
+  // Sanity of the matrix (read-only has no mutation entries, paid gates follow claims).
+  const heads = (sc: string, item: string) => actual[sc][item].map((l) => l.split(' => ')[0]);
   expect(heads('read-only', 'png')).not.toContain('Rename');
   expect(heads('read-only', 'png').join()).not.toMatch(/Delete/);
   expect(heads('full', 'png')[0]).toBe('Info');
   expect(heads('full', 'png').some((h) => h.startsWith('Delete'))).toBe(true);
   expect(heads('paid-on', 'png').join()).toMatch(/Extract text/);
   expect(heads('paid-unavailable', 'png').join()).not.toMatch(/Extract text/);
-  expect(page).toBeTruthy();
+
+  checkSnapshot(SNAPSHOT, actual);
+});
+
+// ---------------------------------------------------------------------------------------
+// The other surfaces built from the same registry: the mobile action sheet ('sheet'), the
+// mobile bottom bar ('bar'), the toolbar's contextual bulk buttons ('bulk') and the selection
+// section of the mobile "more" menu ('more'). Same idea as the context menu above: the
+// snapshot was recorded from the hand-written HTML these surfaces had before, and per entry
+// it pins the visible text, order, disabled/title state, the icon (size, viewBox and a hash of
+// the computed stroke/fill of every shape), the attributes, the handler called with its
+// arguments and what a click leaves behind (selection, detail, whether the surface closed).
+// ---------------------------------------------------------------------------------------
+
+const SURFACES_SNAPSHOT = join(dirname(fileURLToPath(import.meta.url)), 'action-registry-surfaces.snapshot.json');
+
+const SURFACE_STUBS = [...STUBBED, 'openCrossDisk', 'bulkDownload', 'selectMultiple', 'downloadZip', 'optimizeFiles'];
+
+// Selections the bar / bulk / more surfaces are rendered for.
+const SELECTIONS: Record<string, { items: string[]; detail?: string | null; busy?: boolean }> = {
+  'none': { items: [] },
+  'one-png': { items: ['png'], detail: 'png' },
+  'one-png-no-detail': { items: ['png'], detail: null },
+  'one-no-url': { items: ['png-no-url'], detail: 'png-no-url' },
+  'one-dir': { items: ['dir'], detail: 'dir' },
+  'one-held': { items: ['held-png'], detail: 'held-png' },
+  'two-files': { items: ['png', 'txt'], detail: 'png' },
+  'file-and-dir': { items: ['png', 'dir'], detail: 'png' },
+  'held-among-three': { items: ['png', 'held-dir', 'txt'], detail: 'png' },
+  'odd-names': { items: ['odd-constructor', 'odd-proto'], detail: 'odd-proto' },
+  'busy': { items: ['png', 'txt'], detail: 'png', busy: true },
+};
+
+// State dimensions beyond the token: query string and a setup run once the app is up.
+const VARIANTS: Record<string, { sc: string; query?: string; setup?: string }> = {
+  'rtl': { sc: 'paid-on-audit', query: '&locale=ar' },
+  'dark': { sc: 'paid-on-audit', query: '&theme=dark' },
+  's3-disk': { sc: 'paid-on', setup: "vm.currentDisk = 's3'" },
+  'trash-open': { sc: 'paid-on-audit', setup: 'vm.showTrash = true' },
+  'picker-multiple': { sc: 'paid-on', setup: "vm.config.mode = 'picker'; vm.config.multiple = true" },
+};
+
+// The selection surfaces depend on perms and the download/zip/optimize flags only, so they run
+// for a subset of the tokens (the sheet, which also follows the paid gates, runs for all).
+const SELECTION_SCENARIOS = new Set(['full', 'read-only', 'write-no-delete', 'delete-no-write', 'owner-only',
+  'paid-on', 'dlp-and-misc-flags', 'no-zip', 'no-download']);
+
+const EXTRA: Record<string, Scenario> = {
+  'no-zip': { claims: { allow_zip: false } },
+  'no-download': { claims: { allow_download: false, allow_optimize: true } },
+};
+
+async function surfaceSnapshot(page: Page, setup: string | undefined, withSelection: boolean) {
+  return page.evaluate(async ({ items, sels, stubbed, setup }) => {
+    const w = window as any;
+    const root = document.querySelector('.ff-app') as HTMLElement;
+    const vm = w.Alpine.$data(root);
+    const tick = () => new Promise<void>((r) => w.Alpine.nextTick(r));
+    if (setup) new Function('vm', setup)(vm);
+    await tick();
+    const log: string[] = [];
+    const arg = (a: any) => (a && typeof a === 'object' && !Array.isArray(a) ? (a.key ?? JSON.stringify(a)) : JSON.stringify(a));
+    for (const m of stubbed) vm[m] = (...a: any[]) => { log.push(`${m}(${a.map(arg).join(',')})`); };
+
+    const vtext = (el: Node): string => {
+      let out = '';
+      el.childNodes.forEach((n) => {
+        if (n.nodeType === 3) out += n.textContent;
+        else if (n.nodeType === 1 && (n as HTMLElement).style.display !== 'none') out += vtext(n);
+      });
+      return out;
+    };
+    const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(16); };
+    const iconSig = (b: HTMLElement) => {
+      const svg = b.querySelector('svg');
+      if (!svg) return 'icon=none';
+      const parts: string[] = [];
+      svg.querySelectorAll('*').forEach((el) => {
+        if (el.tagName === 'g') return;
+        const cs = getComputedStyle(el);
+        const at = [...el.getAttributeNames()].sort().filter((n) => !['class', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill'].includes(n)).map((n) => `${n}=${el.getAttribute(n)}`);
+        // fill="currentColor" lives on a shape (the AI-vision dot): its own attribute wins.
+        parts.push([el.tagName, ...at, cs.stroke, cs.strokeWidth, cs.fill, cs.strokeLinecap, cs.strokeLinejoin].join('|'));
+      });
+      return `icon=${svg.getAttribute('width')}x${svg.getAttribute('height')}@${svg.getAttribute('viewBox')}#${hash(parts.join(';'))}`;
+    };
+    const KNOWN = ['primary', 'danger', 'ff-more-danger', 'ff-sheet-danger'];
+    const head = (b: HTMLButtonElement, color: boolean) => {
+      const attrs = b.getAttributeNames().filter((n) => !['class', 'style', 'title', 'disabled'].includes(n) && !n.startsWith('x-') && !n.startsWith(':') && !n.startsWith('@')).sort().map((n) => `${n}=${b.getAttribute(n)}`);
+      const cls = KNOWN.filter((c) => b.classList.contains(c));
+      return vtext(b).replace(/\s+/g, ' ').trim() + (b.disabled ? ' [disabled]' : '') + (b.getAttribute('title') ? ` title=${b.getAttribute('title')}` : '')
+        + (cls.length ? ` cls=${cls.join('.')}` : '') + (attrs.length ? ` attrs=${attrs.join(',')}` : '') + ` ${iconSig(b)}` + (color ? ` color=${getComputedStyle(b).color}` : '');
+    };
+    const vis = (sel: string) => [...document.querySelectorAll(sel)].filter((b) => (b as HTMLElement).style.display !== 'none') as HTMLButtonElement[];
+    const keys = (l: any[]) => l.map((f) => f && f.key).join('|');
+    const done = (b: HTMLButtonElement) => b.click();
+
+    const out: Record<string, Record<string, string[]>> = { sheet: {}, bar: {}, more: {}, bulk: {} };
+
+    // Mobile action sheet: one list per item. closeActionSheet is stubbed to a log entry so the
+    // sheet stays open between clicks (x-show children wait for the sheet's leave transition, so a
+    // real close/reopen loop is racy and slow) and the log pins the close-before-handler ORDER.
+    const realClose = vm.closeActionSheet;
+    vm.closeActionSheet = () => { log.push('closeActionSheet()'); };
+    // x-show children of the sheet update after its transition promise, not within one tick: wait
+    // until the visible set has been unchanged for a few frames.
+    const open = async (item: any) => {
+      vm.mobileActionSheet = item; await tick();
+      let last = '', same = 0;
+      for (let n = 0; n < 100 && same < 5; n++) {
+        await new Promise((r) => setTimeout(r, 8));
+        const sig = vis('.ff-sheet-actions button').map((b) => vtext(b)).join('/');
+        same = sig === last ? same + 1 : 0; last = sig;
+      }
+    };
+    for (const [name, item] of Object.entries(items) as [string, any][]) {
+      await open(item);
+      const n = vis('.ff-sheet-actions button').length;
+      const lines: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const btn = vis('.ff-sheet-actions button')[i];
+        if (!btn) throw new Error(`sheet ${name} i=${i} n=${n} now=${vis('.ff-sheet-actions button').map((b) => vtext(b).trim()).join('/')} lines=${lines.join(' ## ')}`);
+        const h = head(btn, false);
+        vm.selected = []; vm.detailFile = null; vm.activeTab = 'none'; log.length = 0;
+        done(btn);
+        lines.push(`${h} => ${log.join(',') || '-'} sel=${keys(vm.selected)} detail=${vm.detailFile && vm.detailFile.key} tab=${vm.activeTab} sheet=${vm.mobileActionSheet && vm.mobileActionSheet.key}`);
+        vm.selected = []; vm.detailFile = null;
+        await tick();
+      }
+      lines.push(`divider=${document.querySelectorAll('.ff-sheet-divider').length} title=${document.querySelector('.ff-sheet-title')?.textContent}`);
+      lines.push(`cancel=${(document.querySelector('.ff-sheet-cancel') as HTMLElement)?.textContent}`);
+      out.sheet[name] = lines;
+    }
+    vm.closeActionSheet = realClose;
+    vm.mobileActionSheet = null;
+
+    // Selection surfaces.
+    const moreEl = document.querySelector('.ff-mobile-more') as HTMLElement;
+    const moreData = () => w.Alpine.$data(moreEl);
+    const apply = (s: any) => {
+      vm.selected = s.items.map((n: string) => items[n]);
+      vm.detailFile = s.detail ? items[s.detail] : null;
+      vm.zipBusy = !!s.busy; vm.optimizeBusy = !!s.busy;
+      moreData().open = true;
+    };
+    const moreButtons = () => {
+      const all = vis('.ff-more-menu > button');
+      const at = all.findIndex((b) => vtext(b).trim().startsWith((vm.t('filter.label') || 'Filter')));
+      return at < 0 ? all : all.slice(at + 1);
+    };
+    const surfaces: [string, () => HTMLButtonElement[], boolean][] = [
+      ['bar', () => vis('.ff-bottom-bar-actions button'), true],
+      ['bulk', () => vis('.ff-toolbar-context button'), false],
+      ['more', moreButtons, false],
+    ];
+    // Wait until a surface's visible set has been unchanged for a few frames (x-show children of a
+    // transitioning ancestor update after its transition promise, not within one tick).
+    const stable = async (list: () => HTMLButtonElement[]) => {
+      let last = '', same = 0;
+      for (let n = 0; n < 150 && same < 5; n++) {
+        await new Promise((r) => setTimeout(r, 8));
+        const sig = list().map((b) => vtext(b)).join('/');
+        same = sig === last ? same + 1 : 0; last = sig;
+      }
+    };
+    for (const [sname, s] of Object.entries(sels) as [string, any][]) {
+      for (const [surf, list, color] of surfaces) {
+        apply(s); await tick(); await stable(list);
+        const btns = list();
+        // Heads first (nothing clicked yet), then each click, re-applying the state synchronously
+        // afterwards so the surface never gets to hide and race its own re-show.
+        const heads = btns.map((b) => head(b, color));
+        const lines: string[] = [];
+        for (let i = 0; i < btns.length; i++) {
+          log.length = 0;
+          done(btns[i]);
+          lines.push(`${heads[i]} => ${log.join(',') || '-'} sel=${keys(vm.selected)} detail=${vm.detailFile && vm.detailFile.key} open=${moreData().open}`);
+          apply(s);
+        }
+        await tick();
+        if (surf === 'more') lines.push(`selection dividers shown=${[...document.querySelectorAll('.ff-more-menu .ff-more-divider')].filter((d) => (d as HTMLElement).style.display !== 'none').length}`);
+        if (surf === 'bar') lines.push(`count=${document.querySelector('.ff-bottom-bar-count')?.textContent} shown=${(document.querySelector('.ff-bottom-bar') as HTMLElement).style.display !== 'none'}`);
+        out[surf][sname] = lines;
+      }
+    }
+    vm.selected = []; vm.detailFile = null;
+    return out;
+  }, { items: ITEMS, sels: withSelection ? SELECTIONS : {}, stubbed: SURFACE_STUBS, setup });
+}
+
+test('sheet, bottom bar, toolbar bulk and more menu: entries, state and handlers', async ({ page }) => {
+  test.setTimeout(240_000);
+  const all: Record<string, { sc: Scenario; query?: string; setup?: string }> = {};
+  for (const [name, sc] of Object.entries({ ...SCENARIOS, ...EXTRA })) all[name] = { sc };
+  for (const [name, v] of Object.entries(VARIANTS)) all[`variant:${name}`] = { sc: SCENARIOS[v.sc], query: v.query, setup: v.setup };
+  const actual = await pooled(page, Object.keys(all), async (pg, name) => {
+    const v = all[name];
+    await pg.setViewportSize({ width: 390, height: 844 });
+    await boot(pg, v.sc, v.query || '');
+    // Opening and closing the sheet back to back would otherwise race its leave transition.
+    await pg.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
+    return surfaceSnapshot(pg, v.setup, SELECTION_SCENARIOS.has(name) || name.startsWith('variant:'));
+  });
+  checkSnapshot(SURFACES_SNAPSHOT, actual);
+});
+
+test('mobile action sheet: a real tap closes the sheet and hands the handler the tapped item', async ({ page }) => {
+  // The hand-written sheet closed itself before reading `mobileActionSheet`, so Info, Move and
+  // Delete threw and every other handler received null. The registry binds the item at render.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await boot(page, SCENARIOS['full']);
+  const res = await page.evaluate(async (item) => {
+    const w = window as any;
+    const vm = w.Alpine.$data(document.querySelector('.ff-app'));
+    const tick = () => new Promise<void>((r) => w.Alpine.nextTick(r));
+    const log: string[] = [];
+    vm.openRename = (it: any) => log.push(`rename(${it && it.key})`);
+    vm.confirmDelete = () => log.push(`delete(sel=${vm.selected.map((f: any) => f && f.key)})`);
+    const tap = async (label: string) => {
+      vm.itemContextMenu(item, {});
+      for (let n = 0; n < 100 && !document.querySelector('.ff-sheet-actions button:not([style*="none"])'); n++) await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 200));
+      const b = [...document.querySelectorAll('.ff-sheet-actions button')].find((x) => x.textContent!.trim() === label) as HTMLButtonElement;
+      b.click();
+      const after = `${vm.mobileActionSheet === null ? 'closed' : 'open'}`;
+      await new Promise((r) => setTimeout(r, 300));
+      return after;
+    };
+    const out: string[] = [];
+    out.push(await tap('Rename'));
+    out.push(await tap('Info') + ` sel=${vm.selected.map((f: any) => f && f.key)} detail=${vm.detailFile && vm.detailFile.key} tab=${vm.activeTab}`);
+    out.push(await tap('Delete'));
+    return [...out, ...log];
+  }, ITEMS['png']);
+  expect(res).toEqual(['closed', 'closed sel=a.png detail=a.png tab=info', 'closed', 'rename(a.png)', 'delete(sel=a.png)']);
+});
+
+test('mobile action sheet: a double tap runs the handler once and raises no page error', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await boot(page, SCENARIOS['full']);
+  const log = await page.evaluate(async (item) => {
+    const w = window as any;
+    const vm = w.Alpine.$data(document.querySelector('.ff-app'));
+    const log: string[] = [];
+    vm.openRename = (it: any) => log.push(`rename(${it && it.key})`);
+    vm.openBulkMove = () => log.push(`move(sel=${vm.selected.map((f: any) => f && f.key)})`);
+    for (const [label, gap] of [['Rename', 20], ['Rename', 100], ['Move', 20], ['Move', 100]] as [string, number][]) {
+      vm.itemContextMenu(item, {});
+      for (let n = 0; n < 100 && !document.querySelector('.ff-sheet-actions button:not([style*="none"])'); n++) await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 200));
+      const b = [...document.querySelectorAll('.ff-sheet-actions button')].find((x) => x.textContent!.trim() === label) as HTMLButtonElement;
+      b.click();
+      await new Promise((r) => setTimeout(r, gap));
+      b.click();
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    return log;
+  }, ITEMS['png']);
+  expect(errors).toEqual([]);
+  expect(log).toEqual(['rename(a.png)', 'rename(a.png)', 'move(sel=a.png)', 'move(sel=a.png)']);
 });

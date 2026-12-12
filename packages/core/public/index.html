@@ -381,47 +381,18 @@
 
             <!-- Contextual bulk buttons (desktop only) -->
             <div class="ff-toolbar-context">
-                <button class="tb-btn" x-show="_hasPerm('write') && selected.length === 1" @click="openRename(selected[0])">
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M8.5 1.5l2 2-7 7H1.5V8.5z" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('common.rename')"></span>
-                </button>
-                <button class="tb-btn danger" x-show="_hasPerm('delete') && selected.length > 0" :disabled="selectionHasHold" :title="selectionHasHold ? t('legal_hold.badge_tooltip_user') : ''" @click="confirmDelete()">
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 3h8M5 3V2h2v1M4.5 3v6.5h3V3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('common.delete')"></span>
-                    <span x-show="selected.length > 1" x-text="'(' + selected.length + ')'"></span>
-                </button>
-                <button class="tb-btn" x-show="selected.length === 1 && detailFile && detailFile.url" @click="copyUrl(detailFile)">
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 4.5a2.1 2.1 0 010 3l-1.5 1.5a2.1 2.1 0 01-3-3l.75-.75M4.5 7.5a2.1 2.1 0 010-3L6 3a2.1 2.1 0 013 3l-.75.75" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('toolbar.copy_url')"></span>
-                </button>
-
-                <!-- Select multiple (picker mode, multiple: true) -->
-                <button class="tb-btn primary" x-show="config.multiple && selected.length > 0" @click="selectMultiple()">
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4.5 7l2 2 3-3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="6" r="5" stroke="currentColor" stroke-width="1.1"/></svg>
-                    <span x-text="tp('common.select_item', 'common.select_items', selected.length)"></span>
-                </button>
-
-                <!-- Bulk operations -->
-                <button class="tb-btn" x-show="selected.length > 0" @click="openBulkMove()">
-                    <span x-text="t('bulk.move')"></span>
-                </button>
-                <button class="tb-btn" x-show="selected.length > 0" @click="openCrossDisk('copy')">
-                    <span x-text="t('bulk.copy_to_disk')"></span>
-                </button>
-                <button class="tb-btn" x-show="showBulkDownload" @click="bulkDownload()">
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1.5v5M3.5 4.5L6 7l2.5-2.5M2.5 9.5h7" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('common.download')"></span>
-                </button>
-                <button class="tb-btn" x-show="showBulkZip" :disabled="zipBusy"
-                        @click="downloadZip(selected.map(s => s.key), selected.length === 1 ? selected[0].name : null)">
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="2.5" y="1.5" width="7" height="9" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M5 2.5h1.2M5 4h1.2M5 5.5h1.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('zip.download')"></span>
-                </button>
-                <button class="tb-btn" x-show="showBulkOptimize" :disabled="optimizeBusy"
-                        @click="optimizeFiles(selected.map(s => s.key))">
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1.5v2M6 8.5v2M1.5 6h2M8.5 6h2M3 3l1.2 1.2M7.8 7.8L9 9M9 3L7.8 4.2M4.2 7.8L3 9" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('optimize.title')"></span>
-                </button>
+                <!-- Built from the action registry (assets/src/actions/registry.js, surface 'bulk'):
+                     rename, delete, copy URL, select (picker mode, multiple: true), move, copy to disk,
+                     download, ZIP, optimize. -->
+                <template x-for="a in actionsFor('bulk', null, 'main')" :key="a.id">
+                    <button class="tb-btn" :class="a.cls" :disabled="a.disabled" :title="a.title" @click="a.run()">
+                        <template x-if="a.icon">
+                            <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                        </template>
+                        <span x-text="a.label"></span>
+                        <template x-if="a.suffix"><span x-text="a.suffix"></span></template>
+                    </button>
+                </template>
             </div>
             </div><!-- /.ff-toolbar-actions -->
 
@@ -499,31 +470,19 @@
                     </button>
                     <!-- Selection-dependent actions -->
                     <div class="ff-more-divider" x-show="selected.length > 0"></div>
-                    <button @click="open = false; openRename(selected[0])" x-show="_hasPerm('write') && selected.length === 1">
-                        <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M8.5 1.5l2 2-7 7H1.5V8.5z" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                        <span x-text="t('common.rename')"></span>
-                    </button>
-                    <button @click="open = false; copyUrl(detailFile)" x-show="selected.length === 1 && detailFile && detailFile.url">
-                        <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M7.5 4.5a2.1 2.1 0 010 3l-1.5 1.5a2.1 2.1 0 01-3-3l.75-.75M4.5 7.5a2.1 2.1 0 010-3L6 3a2.1 2.1 0 013 3l-.75.75" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                        <span x-text="t('toolbar.copy_url')"></span>
-                    </button>
-                    <button @click="open = false; openBulkMove()" x-show="selected.length > 0">
-                        <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M1 3.5A1.5 1.5 0 012.5 2h2l1 1.5h4A1.5 1.5 0 0111 5v4A1.5 1.5 0 019.5 10.5h-7A1.5 1.5 0 011 9V3.5z" stroke="currentColor" stroke-width="1.1"/></svg>
-                        <span x-text="t('bulk.move')"></span>
-                    </button>
-                    <button @click="open = false; openCrossDisk('copy')" x-show="selected.length > 0">
-                        <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><rect x="2" y="4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M5 4V3a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H8" stroke="currentColor" stroke-width="1.1"/></svg>
-                        <span x-text="t('bulk.copy_to_disk')"></span>
-                    </button>
-                    <button @click="open = false; bulkDownload()" x-show="selected.length > 0">
-                        <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M6 1.5v5M3.5 4.5L6 7l2.5-2.5M2.5 9.5h7" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                        <span x-text="t('common.download')"></span>
-                    </button>
+                    <template x-for="a in actionsFor('more', null, 'main')" :key="a.id">
+                        <button @click="open = false; a.run()">
+                            <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                            <span x-text="a.label"></span>
+                        </button>
+                    </template>
                     <div class="ff-more-divider" x-show="selected.length > 0"></div>
-                    <button @click="open = false; confirmDelete()" x-show="_hasPerm('delete') && selected.length > 0" class="ff-more-danger" :disabled="selectionHasHold" :title="selectionHasHold ? t('legal_hold.badge_tooltip_user') : ''">
-                        <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M2 3h8M5 3V2h2v1M4.5 3v6.5h3V3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                        <span x-text="t('common.delete')"></span>
-                    </button>
+                    <template x-for="a in actionsFor('more', null, 'danger')" :key="a.id">
+                        <button class="ff-more-danger" :disabled="a.disabled" :title="a.title" @click="open = false; a.run()">
+                            <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                            <span x-text="a.label"></span>
+                        </button>
+                    </template>
                 </div>
             </div>
             </div><!-- /.ff-toolbar-main (row 1) -->
@@ -2736,26 +2695,12 @@
     <div class="ff-bottom-bar" x-show="selected.length > 0" x-transition.opacity.duration.200ms>
         <span class="ff-bottom-bar-count" x-text="selected.length + ' ' + t('common.selected')"></span>
         <div class="ff-bottom-bar-actions">
-            <button x-show="_hasPerm('delete')" :disabled="selectionHasHold" :title="selectionHasHold ? t('legal_hold.badge_tooltip_user') : ''" @click="confirmDelete()">
-                <svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M2 3h8M5 3V2h2v1M4.5 3v6.5h3V3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <span x-text="t('common.delete')"></span>
-            </button>
-            <button @click="openBulkMove()">
-                <svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M1 3.5A1.5 1.5 0 012.5 2h2l1 1.5h4A1.5 1.5 0 0111 5v4A1.5 1.5 0 019.5 10.5h-7A1.5 1.5 0 011 9V3.5z" stroke="currentColor" stroke-width="1.1"/></svg>
-                <span x-text="t('common.move')"></span>
-            </button>
-            <button @click="openCrossDisk('copy')">
-                <svg width="16" height="16" viewBox="0 0 12 12" fill="none"><rect x="2" y="4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M5 4V3a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H8" stroke="currentColor" stroke-width="1.1"/></svg>
-                <span x-text="t('common.copy')"></span>
-            </button>
-            <button @click="bulkDownload()">
-                <svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M6 1.5v5M3.5 4.5L6 7l2.5-2.5M2.5 9.5h7" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <span x-text="t('common.download')"></span>
-            </button>
-            <button @click="selected = []">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                <span x-text="t('common.cancel')"></span>
-            </button>
+            <template x-for="a in actionsFor('bar', null, 'main')" :key="a.id">
+                <button :class="a.cls" :disabled="a.disabled" :title="a.title" @click="a.run()">
+                    <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                    <span x-text="a.label"></span>
+                </button>
+            </template>
         </div>
     </div>
 
@@ -2767,55 +2712,19 @@
             <div class="ff-sheet-handle"></div>
             <div class="ff-sheet-title" x-text="mobileActionSheet?.name"></div>
             <div class="ff-sheet-actions">
-                <button @click="closeActionSheet(); selected = [mobileActionSheet]; detailFile = mobileActionSheet; activeTab = 'info'">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                    <span x-text="t('metadata.tab_info')"></span>
-                </button>
-                <button x-show="_hasPerm('write')" @click="closeActionSheet(); openRename(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><path d="M8.5 1.5l2 2-7 7H1.5V8.5z" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('common.rename')"></span>
-                </button>
-                <button x-show="versionGate === 'on' && mobileActionSheet?.type !== 'dir'" @click="closeActionSheet(); openVersionHistory(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.1"/><path d="M6 3.5V6l1.8 1.1" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('versions.title')"></span>
-                </button>
-                <button x-show="canAiVisionFile(mobileActionSheet)" @click="closeActionSheet(); openAiVision(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><rect x="1.5" y="2" width="9" height="8" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M2.5 8.5L4.5 5.5l1.7 2 1.6-2.3L9.5 8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="4.1" r="0.6" fill="currentColor"/></svg>
-                    <span x-text="t('aivision.title')"></span>
-                </button>
-                <button x-show="canOcrFile(mobileActionSheet)" @click="closeActionSheet(); openOcr(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><path d="M1.5 3.5V2a.5.5 0 01.5-.5h1.5M8.5 1.5H10a.5.5 0 01.5.5v1.5M10.5 8.5V10a.5.5 0 01-.5.5H8.5M3.5 10.5H2a.5.5 0 01-.5-.5V8.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><path d="M3.5 4.5h5M3.5 6h5M3.5 7.5h3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('ocr.title')"></span>
-                </button>
-                <button x-show="canVirusScanFile(mobileActionSheet)" @click="closeActionSheet(); openVirusScan(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><path d="M6 1.2l4 1.5v3c0 2.4-1.7 4.3-4 5.1-2.3-.8-4-2.7-4-5.1v-3l4-1.5z" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M4.3 6l1.2 1.2L7.8 4.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('virus.scan_now')"></span>
-                </button>
-                <button x-show="canBackupFolder(mobileActionSheet)" @click="closeActionSheet(); openBackup(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><ellipse cx="6" cy="2.8" rx="4" ry="1.4" stroke="currentColor" stroke-width="1.1"/><path d="M2 2.8v6.4c0 .8 1.8 1.4 4 1.4s4-.6 4-1.4V2.8M2 6c0 .8 1.8 1.4 4 1.4s4-.6 4-1.4" stroke="currentColor" stroke-width="1.1"/></svg>
-                    <span x-text="t('backup.title')"></span>
-                </button>
-                <button x-show="canLegalHoldFile(mobileActionSheet)" @click="closeActionSheet(); openLegalHold(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><rect x="2.5" y="5" width="7" height="5.5" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M4 5V3.5a2 2 0 014 0V5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('legal_hold.context_menu')"></span>
-                </button>
-                <button x-show="mobileActionSheet?.type !== 'dir' && mobileActionSheet?.url" @click="closeActionSheet(); copyUrl(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><path d="M7.5 4.5a2.1 2.1 0 010 3l-1.5 1.5a2.1 2.1 0 01-3-3l.75-.75M4.5 7.5a2.1 2.1 0 010-3L6 3a2.1 2.1 0 013 3l-.75.75" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('toolbar.copy_url')"></span>
-                </button>
-                <button x-show="mobileActionSheet?.type !== 'dir' && mobileActionSheet?.url" @click="closeActionSheet(); downloadFile(mobileActionSheet)">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><path d="M6 2v6M3.5 6l2.5 2.5L8.5 6" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 10h8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                    <span x-text="t('common.download')"></span>
-                </button>
-                <button @click="closeActionSheet(); selected = [mobileActionSheet]; openBulkMove()">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><path d="M1 3.5A1.5 1.5 0 012.5 2h2l1 1.5h4A1.5 1.5 0 0111 5v4A1.5 1.5 0 019.5 10.5h-7A1.5 1.5 0 011 9V3.5z" stroke="currentColor" stroke-width="1.1"/></svg>
-                    <span x-text="t('common.move')"></span>
-                </button>
+                <template x-for="a in actionsFor('sheet', mobileActionSheet, 'main')" :key="a.id">
+                    <button @click="closeActionSheet(); a.run()">
+                        <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                        <span x-text="a.label"></span>
+                    </button>
+                </template>
                 <div class="ff-sheet-divider"></div>
-                <button class="ff-sheet-danger" x-show="_hasPerm('delete')" :disabled="mobileActionSheet?.on_hold" :title="mobileActionSheet?.on_hold ? holdTooltip(mobileActionSheet) : ''" @click="closeActionSheet(); selected = [mobileActionSheet]; confirmDelete()">
-                    <svg width="18" height="18" viewBox="0 0 12 12" fill="none"><path d="M2 3h8M5 3V2h2v1M4.5 3v6.5h3V3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    <span x-text="t('common.delete')"></span>
-                </button>
+                <template x-for="a in actionsFor('sheet', mobileActionSheet, 'danger')" :key="a.id">
+                    <button class="ff-sheet-danger" :disabled="a.disabled" :title="a.title" @click="closeActionSheet(); a.run()">
+                        <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                        <span x-text="a.label"></span>
+                    </button>
+                </template>
             </div>
             <button class="ff-sheet-cancel" @click="closeActionSheet()" x-text="t('common.cancel')"></button>
         </div>
@@ -2830,14 +2739,14 @@
             <div>
                 <template x-for="a in actionsFor('menu', desktopContextMenu.item, 'main')" :key="a.id">
                     <button @click="a.run(); closeDesktopContextMenu()">
-                        <svg width="14" height="14" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                        <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
                         <span x-text="a.label"></span>
                     </button>
                 </template>
                 <div class="ff-more-divider"></div>
                 <template x-for="a in actionsFor('menu', desktopContextMenu.item, 'danger')" :key="a.id">
                     <button class="ff-more-danger" :disabled="a.disabled" :title="a.title" @click="a.run(); closeDesktopContextMenu()">
-                        <svg width="14" height="14" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
+                        <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
                         <span x-text="a.label"></span>
                     </button>
                 </template>

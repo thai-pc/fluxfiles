@@ -3693,7 +3693,7 @@ body {
         background: transparent;
     }
 
-    .ff-bottom-bar-actions button:first-child {
+    .ff-bottom-bar-actions button.ff-bar-danger {
         color: var(--color-text-danger);
     }
 
