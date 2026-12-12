@@ -28,6 +28,8 @@ class FileManager
 
     private ?Files\NamePolicy $names = null;
 
+    private ?Files\WriteGuard $guard = null;
+
     /** Extensions that are always blocked regardless of allowedExt; its single home is NamePolicy. */
     public const DANGEROUS_EXTENSIONS = Files\NamePolicy::DANGEROUS_EXTENSIONS;
 
@@ -63,22 +65,52 @@ class FileManager
         return $this->names ??= new Files\NamePolicy($this->ctx, $this->access());
     }
 
+    private function guard(): Files\WriteGuard
+    {
+        return $this->guard ??= new Files\WriteGuard($this->ctx, $this->access(), $this->names());
+    }
+
     public function setQuotaManager(QuotaManager $qm): void
     {
         $this->ctx->quotaManager = $qm;
     }
 
-    /**
-     * Quota + max_files check for a write of $bytes / $files: ONE live storage walk
-     * at most, never a cached figure (see QuotaManager::check() for the guarantee).
-     */
     private function quotaCheck(string $disk, int $bytes, int $files): void
     {
-        $this->ctx->quotaManager?->check(
-            $disk, $this->claims->pathPrefix, $bytes, $files,
-            $this->claims->maxStorageMb, $this->claims->maxFiles
-        );
+        $this->guard()->quotaCheck($disk, $bytes, $files);
     }
+
+    private function assertNoPii(string $localPath, string $name): void
+    {
+        $this->guard()->assertNoPii($localPath, $name);
+    }
+
+    private function assertNoVirus(string $localPath, string $name): void
+    {
+        $this->guard()->assertNoVirus($localPath, $name);
+    }
+
+    /** @return array{0:bool,1:bool} */
+    private function copyScanNeeds($fs, string $scopedPath): array
+    {
+        return $this->guard()->copyScanNeeds($fs, $scopedPath);
+    }
+
+    private function stageScannedCopy($fs, string $scopedPath): ?string
+    {
+        return $this->guard()->stageScannedCopy($fs, $scopedPath);
+    }
+
+    private function writeCopyStream($srcFs, string $srcKey, $dstFs, string $dstKey, ?string $scannedTmp, array $config): void
+    {
+        $this->guard()->writeCopyStream($srcFs, $srcKey, $dstFs, $dstKey, $scannedTmp, $config);
+    }
+
+    private function keepVersion(string $disk, string $scopedKey, $fs): void
+    {
+        $this->guard()->keepVersion($disk, $scopedKey, $fs);
+    }
+
 
     public function setAiTagger(AiTagger $ai): void
     {
@@ -153,191 +185,6 @@ class FileManager
         $this->ctx->dlpScanner = $fn;
     }
 
-    /**
-     * Reject $localPath if it looks like it contains PII per the tenant's configured
-     * entity types/threshold. No scanner wired → no-op.
-     *
-     * The v1 scan-eligibility filter (§2.1/§9.3 of the design doc) runs FIRST, in
-     * core, before the (possibly-down) engine is ever called: a file whose extension
-     * isn't on `dlp_scan_extensions`, or whose size exceeds `dlp_max_scan_kb`, is
-     * SKIPPED — not blocked, and not logged as scanned. This is the one structural
-     * difference from assertNoVirus (which scans every file, format-agnostic).
-     *
-     * **Fail-closed on purpose** for anything that *is* eligible: anything the
-     * scanner throws (no engine configured, licence expired, Presidio down)
-     * propagates and the write is refused. A malformed verdict counts as detected,
-     * same as assertNoVirus's "malformed verdict counts as infected."
-     */
-    private function assertNoPii(string $localPath, string $name): void
-    {
-        if ($this->ctx->dlpScanner === null) {
-            return;
-        }
-        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-        if (!in_array($ext, $this->claims->dlpScanExtensions, true)) {
-            return; // not a text-bearing extension — skip, not block (§2.1)
-        }
-        $maxBytes = $this->claims->dlpMaxScanKb * 1024;
-        $size = @filesize($localPath);
-        if ($size === false) {
-            // Couldn't stat the file at all — this is not a confirmed-oversized skip,
-            // it's an unknown state, so fail closed rather than silently letting an
-            // unscannable write through.
-            throw new ApiException('Could not determine file size for DLP scanning', 500, 'dlp_failed', ['name' => $name]);
-        }
-        if ($size > $maxBytes) {
-            return; // confirmed oversized — skip, not block (§9.3)
-        }
-        $verdict = ($this->ctx->dlpScanner)($localPath, $name);
-        if (!is_array($verdict) || ($verdict['clean'] ?? false) !== true) {
-            $entities = (is_array($verdict) && is_array($verdict['entities'] ?? null))
-                ? array_values(array_map('strval', $verdict['entities']))
-                : [];
-            throw new ApiException(
-                'This file appears to contain personal data (PII) the token is not allowed to store',
-                422,
-                'pii_detected',
-                ['name' => $name, 'entities' => $entities]
-            );
-        }
-    }
-
-    /**
-     * Reject $localPath if the scanner calls it infected. No scanner wired → no-op.
-     *
-     * **Fail-closed on purpose:** anything the scanner throws (no engine configured,
-     * licence expired, ClamAV down, VirusTotal unreachable) propagates and the write
-     * is refused. Swallowing it would store an unscanned file while the operator
-     * believes scanning is on — the one failure mode a scanner must not have.
-     */
-    private function assertNoVirus(string $localPath, string $name): void
-    {
-        if ($this->ctx->virusScanner === null) {
-            return;
-        }
-        $verdict = ($this->ctx->virusScanner)($localPath);
-        if (!is_array($verdict) || ($verdict['clean'] ?? false) !== true) {
-            $threat = is_array($verdict) ? (string) ($verdict['threat'] ?? '') : '';
-            throw new ApiException(
-                'This file was rejected by the virus scanner' . ($threat !== '' ? ": {$threat}" : ''),
-                422,
-                'virus_detected',
-                ['name' => $name] + ($threat !== '' ? ['threat' => $threat] : [])
-            );
-        }
-    }
-
-    /** @return array{0:bool,1:bool} [needVirus, needPii] for staging a copy of $scopedPath. */
-    private function copyScanNeeds($fs, string $scopedPath): array
-    {
-        $needVirus = $this->ctx->virusScanner !== null;
-        $needPii = false;
-        if ($this->ctx->dlpScanner !== null) {
-            $ext = strtolower(pathinfo($scopedPath, PATHINFO_EXTENSION));
-            if (in_array($ext, $this->claims->dlpScanExtensions, true)) {
-                $size = (int) $fs->fileSize($scopedPath);
-                $needPii = $size <= $this->claims->dlpMaxScanKb * 1024;
-            }
-        }
-        return [$needVirus, $needPii];
-    }
-
-    /**
-     * Scan a file that is ALREADY stored (copy / cross-disk copy / cross-disk move)
-     * before its bytes are written to a new location. Streams the source to a temp
-     * file and runs the same fail-closed assertNoVirus()/assertNoPii() pair upload()
-     * uses.
-     *
-     * Returns the path of the SCANNED temp file, which the caller MUST write the
-     * destination from (and unlink in a finally) — re-reading the source would let a
-     * concurrent writer swap bytes between the scan and the write (TOCTOU). Returns
-     * null when nothing needs scanning (no scanner wired, or DLP-only and the file
-     * is ineligible); the caller then copies straight from the source as before.
-     * On any failure the temp file is already removed.
-     *
-     * Why scan even when the source is "ours": stored bytes may predate the claim,
-     * or sit on a disk/token that never scanned (cross-disk), so the source's
-     * provenance proves nothing. Deliberately NOT scanned, because no new object is
-     * created: same-disk move()/rename/folder move and trash restore (scopedPath()
-     * confines both ends to the token's prefix and ownership is unchanged), and
-     * removeWatermark() (puts back the system-written backup of the same file).
-     * Don't "fix" one of these without the others.
-     * Cost: with a scanner on, a same-disk S3 copy downloads the object instead of
-     * a server-side CopyObject. The temp file can outlive a fatal/timeout (shared
-     * with writeScopedStream).
-     */
-    private function stageScannedCopy($fs, string $scopedPath): ?string
-    {
-        [$needVirus, $needPii] = $this->copyScanNeeds($fs, $scopedPath);
-        if (!$needVirus && !$needPii) {
-            return null;
-        }
-        $code = $needVirus ? 'virus_failed' : 'dlp_failed';
-        $tmp = TempDir::file('ffcpy');
-        if ($tmp === false) {
-            throw new ApiException('Could not stage content for scanning', 500, $code);
-        }
-        try {
-            try {
-                $in = $fs->readStream($scopedPath);
-            } catch (\Throwable $e) {
-                $in = null;
-            }
-            $out = @fopen($tmp, 'wb');
-            if (!is_resource($in) || $out === false || stream_copy_to_stream($in, $out) === false) {
-                if (is_resource($in)) { fclose($in); }
-                if (is_resource($out)) { fclose($out); }
-                throw new ApiException('Could not stage content for scanning', 500, $code);
-            }
-            fclose($in);
-            fclose($out);
-            $name = basename($scopedPath);
-            $this->assertNoVirus($tmp, $name);
-            $this->assertNoPii($tmp, $name);
-        } catch (\Throwable $e) {
-            @unlink($tmp);
-            throw $e;
-        }
-        return $tmp;
-    }
-
-    /**
-     * Write $dstKey on $dstFs from the source (or, when $scannedTmp is set, from the
-     * already-scanned temp file — never re-reading the source) and always unlink the temp.
-     */
-    private function writeCopyStream($srcFs, string $srcKey, $dstFs, string $dstKey, ?string $scannedTmp, array $config): void
-    {
-        try {
-            $stream = $scannedTmp !== null ? @fopen($scannedTmp, 'rb') : $srcFs->readStream($srcKey);
-            if (!is_resource($stream)) {
-                throw new ApiException('Could not stage content for scanning', 500, $this->ctx->virusScanner !== null ? 'virus_failed' : 'dlp_failed');
-            }
-            try {
-                $dstFs->writeStream($dstKey, $stream, $config);
-            } finally {
-                if (is_resource($stream)) {
-                    fclose($stream);
-                }
-            }
-        } finally {
-            if ($scannedTmp !== null) {
-                @unlink($scannedTmp);
-            }
-        }
-    }
-
-    /** Snapshot the current bytes of $scopedKey before an overwrite (no-op if no keeper). */
-    private function keepVersion(string $disk, string $scopedKey, $fs): void
-    {
-        if ($this->ctx->versionKeeper === null) {
-            return;
-        }
-        try {
-            ($this->ctx->versionKeeper)($disk, $scopedKey, $fs);
-        } catch (\Throwable $e) {
-            \FluxFiles\Log::warn('FluxFiles: version snapshot failed — ' . $e->getMessage());
-        }
-    }
 
     /** Erase version history of $scopedKey on permanent delete (no-op if no purger). */
     private function purgeVersions(string $disk, string $scopedKey, $fs): void
@@ -5291,7 +5138,7 @@ class FileManager
      * Write module-generated bytes (AI Vision, C2PA, …) to a path already validated
      * with validateUserPath()/assertCanModifyScopedPath(). Modules must go through
      * this rather than touching the disk directly: it's the only way their write
-     * gets the same allowed_ext, dangerous-extension, and virus-scan checks every
+     * gets the same allowed_ext, dangerous-extension, owner_only, and virus-scan checks every
      * other write path (upload/putContent/move/copy) already gets — a raw
      * $fs->write() from a module would silently skip all three. It also bounds
      * the write by max_storage (byte delta) + max_files (new files only) and
@@ -5301,37 +5148,15 @@ class FileManager
     public function writeScopedFile(string $disk, string $scopedPath, string $content): void
     {
         // Module callers validate with validateUserPath(), historically without a
-        // disk — re-check here, where the disk is known, so a module write can't
-        // reach `_fluxfiles/` or an SFTP repo's `.git/`. The disk, `write` and scope
-        // checks are the module's job too, but a write primitive shouldn't rely on
-        // every future caller remembering them.
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
-        $scopedPath = $this->validateScopedPath($scopedPath, $disk);
-        $this->assertScopedKeyInScope($scopedPath);
-        $this->assertNoHoldIfExists($disk, $scopedPath);
-        $this->assertFileLeaf($scopedPath);
+        // disk, and with assertCanModifyScopedPath() for owner_only "by contract".
+        // A write primitive shouldn't rely on every future caller remembering that,
+        // so the whole pre-write order (disk, perm, scope, system, hidden, name,
+        // owner, hold, quota) runs here, where the disk is known.
+        $scopedPath = $this->guard()->check(new Files\WriteIntent($disk, $scopedPath, 'module_write', Files\WriteIntent::CREATE, strlen($content)));
 
         $fs = $this->ctx->disks->disk($disk);
         $existing = $this->existingSize($fs, $scopedPath);
-        $this->assertWriteFits($disk, strlen($content), $existing);
-        if ($this->ctx->virusScanner !== null || $this->ctx->dlpScanner !== null) {
-            $tmp = TempDir::file('ffwsf');
-            if ($tmp === false || @file_put_contents($tmp, $content) === false) {
-                if (is_string($tmp)) { @unlink($tmp); }
-                $code = $this->ctx->virusScanner !== null ? 'virus_failed' : 'dlp_failed';
-                throw new ApiException('Could not stage content for scanning', 500, $code);
-            }
-            try {
-                $this->assertNoVirus($tmp, basename($scopedPath));
-                // PII scan (paid DLP module) — module-generated bytes (AI Vision output,
-                // C2PA-signed output, …) go through this same shared write path, so DLP
-                // coverage is free for any future module that writes through it too.
-                $this->assertNoPii($tmp, basename($scopedPath));
-            } finally {
-                @unlink($tmp);
-            }
-        }
+        $this->guard()->scanContent($content, basename($scopedPath));
         // In-place overwrite (AI/C2PA output onto its source, version restore,
         // in-place crop/watermark) → snapshot first, like upload()/putContent().
         if ($existing !== null) {
@@ -5385,25 +5210,14 @@ class FileManager
         }
     }
 
-    /** Size of an existing file at $key, or null when nothing is there. */
     private function existingSize($fs, string $key): ?int
     {
-        try {
-            return $fs->fileExists($key) ? (int) ($fs->fileSize($key) ?? 0) : null;
-        } catch (\Throwable $e) {
-            return null;
-        }
+        return $this->guard()->existingSize($fs, $key);
     }
 
-    /**
-     * Quota (byte delta) + max_files (only for a NEW file) for a write of
-     * $newBytes over a file of $existingBytes (null = doesn't exist yet). The
-     * shared bound for the module write helpers and crop/watermark "save as",
-     * which create files exactly like upload()/copy() do.
-     */
     private function assertWriteFits(string $disk, int $newBytes, ?int $existingBytes): void
     {
-        $this->quotaCheck($disk, $newBytes - (int) $existingBytes, $existingBytes === null ? 1 : 0);
+        $this->guard()->assertWriteFits($disk, $newBytes, $existingBytes);
     }
 
     /**
@@ -5470,12 +5284,7 @@ class FileManager
      */
     public function writeScopedStream(string $disk, string $scopedPath, $stream): void
     {
-        $this->assertDisk($disk);            // see writeScopedFile()
-        $this->assertPerm('write');
-        $scopedPath = $this->validateScopedPath($scopedPath, $disk);
-        $this->assertScopedKeyInScope($scopedPath);
-        $this->assertNoHoldIfExists($disk, $scopedPath);
-        $this->assertFileLeaf($scopedPath);
+        $scopedPath = $this->guard()->check(new Files\WriteIntent($disk, $scopedPath, 'module_write', Files\WriteIntent::CREATE)); // see writeScopedFile()
 
         $fs = $this->ctx->disks->disk($disk);
         $tmp = TempDir::file('ffwss');
@@ -5494,7 +5303,7 @@ class FileManager
             // crossCopy()/crossMove() bound the same way; checked before the
             // scanners below so a rejection short-circuits without spending time
             // scanning bytes that won't be written anyway.
-            $this->assertWriteFits($disk, (int) filesize($tmp), $this->existingSize($fs, $scopedPath));
+            $this->guard()->checkQuota($disk, $scopedPath, (int) filesize($tmp));
 
             if ($this->ctx->virusScanner !== null) {
                 $this->assertNoVirus($tmp, basename($scopedPath));
@@ -5507,9 +5316,8 @@ class FileManager
                 throw new ApiException('Could not stage content for write', 500, 'virus_failed');
             }
             // Snapshot the pre-existing target before it's overwritten (Versioning
-            // module) — same as upload()'s overwrite path. Backup's caller already
-            // enforces owner_only (assertCanModifyScopedPath()) before calling here,
-            // per this method's contract of not calling assertOwner() itself.
+            // module) — same as upload()'s overwrite path. owner_only was already
+            // enforced by WriteGuard::check() above.
             if ($fs->fileExists($scopedPath)) {
                 $this->keepVersion($disk, $scopedPath, $fs);
             }

@@ -57,7 +57,7 @@ The [integration contract](../reference/INTEGRATION-CONTRACT.md) already says "a
 | Identity | `claims(): Claims`. `Claims` itself stays the module-facing view of the token; item 7, the claim registry, narrows it later. |
 | Paths | `validateUserPath`, `assertCanUse`, `assertCanModify`, `assertCanReadTree`, `scopedKey`, `relativeKey`, `isVisibleKey`, `isReserved` (→ `ReservedPaths`), `isHeld` |
 | Storage | `filesystem(disk)` (→ `filesystemFor`), `diskConfig(disk)`, `presignGetUrl(...)`, `visibleFiles(...)` |
-| Writes | `upload` (an Intake drop on a `forPublic()` host), `writeFile`, `writeStream` (call `assertCanModify` first: they do not check `owner_only`), `attachDerivedFile`, `attachCopiedFile`, `removeKeys`, `withIndexBatch` |
+| Writes | `upload` (an Intake drop on a `forPublic()` host), `writeFile`, `writeStream` (they run the whole write guard incl. `owner_only`; still call `assertCanModify` first to get the safe key before reading the old bytes), `attachDerivedFile`, `attachCopiedFile`, `removeKeys`, `withIndexBatch` |
 | Metadata | `metadata(): MetadataRepositoryInterface` (holds, audit purge, owner lookups) |
 | Policy | `retentionRules()`. This replaces the reflection read of `FileManager::$claims`. |
 | Services | `audit(string $action, string $disk, string $key, string $detail = '')`: best-effort, never throws, recorded as the host's `claims()`; `license(): LicenseCheckInterface`; `mailer()`; `streamSecret()` (`FLUXFILES_SECRET`) |

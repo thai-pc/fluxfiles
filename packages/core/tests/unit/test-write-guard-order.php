@@ -267,30 +267,37 @@ foreach (['json', 'db'] as $backend) {
         expectCode(fn() => $fm->writeScopedFile('local', 'a.txt', 'x'), 'virus_detected');
         check(!$dm->disk('local')->fileExists('a.txt'), 'scan refusal must not write');
     });
-    // KNOWN GAP P7: no show_hidden check and no name-character/length check; it relies on the
-    // module having called validateUserPath()/assertCanModifyScopedPath() first.
-    test("$backend: KNOWN GAP P7: writeScopedFile skips show_hidden and name rules", function () use ($backend) {
+    // P7 (fixed in FM-3): WriteGuard::check() adds the show_hidden check and the name-character /
+    // length rules that writeScopedFile used to leave to the module's validateUserPath().
+    test("$backend: P7: writeScopedFile enforces show_hidden and name rules", function () use ($backend) {
         [$fm, $dm] = fixture($backend);
-        // FLIP (FM-3): expect 'system_path'.
-        expectCode(fn() => $fm->writeScopedFile('local', '.secret/a.txt', 'x'), 'OK', 'P7: hidden path');
-        // FLIP (FM-3): expect 'name_invalid'.
-        expectCode(fn() => $fm->writeScopedFile('local', 'a<b.txt', 'x'), 'OK', 'P7: invalid chars');
-        // Over-long names are unpinned here: the write dies in the metadata sidecar
-        // with a raw filesystem error, not an ApiException (FM-3 should turn it into name_too_long).
-        // The sibling write path does enforce the character rule, which is what makes this a gap.
+        expectCode(fn() => $fm->writeScopedFile('local', '.secret/a.txt', 'x'), 'path_denied', 'P7: hidden path');
+        expectCode(fn() => $fm->writeScopedFile('local', 'a<b.txt', 'x'), 'name_invalid', 'P7: invalid chars');
+        expectCode(fn() => $fm->writeScopedFile('local', str_repeat('n', 300) . '.txt', 'x'), 'name_too_long', 'P7: length');
+        $stream = fopen('php://memory', 'r+'); fwrite($stream, 'x'); rewind($stream);
+        expectCode(fn() => $fm->writeScopedStream('local', 'a<b.txt', $stream), 'name_invalid', 'P7: stream, invalid chars');
+        expectCode(fn() => $fm->writeScopedStream('local', '.secret/a.txt', $stream), 'path_denied', 'P7: stream, hidden path');
+        check(!$dm->disk('local')->fileExists('a<b.txt') && !$dm->disk('local')->fileExists('.secret/a.txt'), 'P7: nothing written');
         expectCode(fn() => $fm->mkdir('local', 'a<b'), 'name_invalid');
     });
-    // KNOWN GAP P8: no owner_only check "by contract"; one forgotten assertCanModifyScopedPath()
-    // in a module bypasses it.
-    test("$backend: KNOWN GAP P8: writeScopedFile skips owner_only", function () use ($backend) {
+    // P8 (fixed in FM-3): WriteGuard::check() always runs owner_only, so a module that
+    // forgot assertCanModifyScopedPath() can no longer overwrite another user's file.
+    test("$backend: P8: writeScopedFile enforces owner_only", function () use ($backend) {
         [$fm, $dm, $c, $meta] = fixture($backend);
         $dm->disk('local')->write('b.txt', 'bob');
         $meta->save('local', 'b.txt', ['uploaded_by' => 'bob']);
         $c->ownerOnly = true;
         expectCode(fn() => $fm->putContent('local', 'b.txt', 'mine'), 'owner_only', 'putContent enforces it');
-        // FLIP (FM-3): expect 'owner_only' and b.txt still 'bob'.
-        expectCode(fn() => $fm->writeScopedFile('local', 'b.txt', 'mine'), 'OK', 'P8: overwrites another user\'s file');
-        check($dm->disk('local')->read('b.txt') === 'mine', 'P8: bytes were replaced');
+        expectCode(fn() => $fm->writeScopedFile('local', 'b.txt', 'mine'), 'owner_only', 'P8');
+        check($dm->disk('local')->read('b.txt') === 'bob', 'P8: bytes were not replaced');
+        $stream = fopen('php://memory', 'r+'); fwrite($stream, 'mine'); rewind($stream);
+        expectCode(fn() => $fm->writeScopedStream('local', 'b.txt', $stream), 'owner_only', 'P8: stream');
+        check($dm->disk('local')->read('b.txt') === 'bob', 'P8: stream did not replace the bytes');
+        // A new file, and the user's own file, are still writable.
+        $fm->writeScopedFile('local', 'new.txt', 'ok');
+        $meta->save('local', 'new.txt', ['uploaded_by' => 'alice']);
+        $fm->writeScopedFile('local', 'new.txt', 'ok2');
+        check($dm->disk('local')->read('new.txt') === 'ok2', 'own file overwritten');
     });
 
     // ───────────────────────── relocations: P6, P11, order ─────────────────────────

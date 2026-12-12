@@ -92,7 +92,8 @@ test('MED-2: validateScopedPath/validateUserPath are disk-aware for the SFTP .gi
 test('MED-2: extractZip checks every entry target with the disk (source guard)', function () {
     $src = (string) file_get_contents(__DIR__ . '/../../api/FileManager.php');
     assertTrue(strpos($src, '$this->assertNotSystem($target, $disk);') !== false, 'per-entry disk-aware guard present');
-    assertTrue(strpos($src, '$scopedPath = $this->validateScopedPath($scopedPath, $disk);') !== false, 'module write helpers re-validate');
+    $guard = (string) file_get_contents(__DIR__ . '/../../api/Files/WriteGuard.php');
+    assertTrue(strpos($guard, '$this->access->validateScopedPath($intent->key, $intent->disk)') !== false, 'module write helpers re-validate');
 });
 
 // ── LOW-MED-5: inflated bytes capped at the declared size ───────────────────
