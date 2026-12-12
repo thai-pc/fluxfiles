@@ -48,8 +48,10 @@ final class FileManagerFactory
         DiskManager $diskManager,
         MetadataRepositoryInterface $metaRepo,
         #[\SensitiveParameter] string $streamSecret,
-        ?AiTagger $aiTagger = null
+        ?AiTagger $aiTagger = null,
+        ?RequestLicense $license = null
     ): FileManager {
+        $license ??= new RequestLicense();
         self::wireBase($fm, $diskManager, $metaRepo, $streamSecret);
 
         if ($aiTagger !== null) {
@@ -66,8 +68,8 @@ final class FileManagerFactory
             });
         }
 
-        self::wireVersioning($fm, $claims, $diskManager, $metaRepo);
-        self::wireScanners($fm, $claims);
+        self::wireVersioning($fm, $claims, $diskManager, $metaRepo, $license);
+        self::wireScanners($fm, $claims, $license);
         $fm->markFactoryWired();
 
         return $fm;
@@ -83,13 +85,13 @@ final class FileManagerFactory
      *
      * @return (callable(string $event, array $context):void)|null
      */
-    public static function webhookDispatcher(Claims $claims, #[\SensitiveParameter] string $secret): ?callable
+    public static function webhookDispatcher(Claims $claims, #[\SensitiveParameter] string $secret, ?RequestLicense $license = null): ?callable
     {
         if (!$claims->allowWebhooks || $claims->webhookUrl === '') {
             return null;
         }
         $webhooksClass = ModuleRegistry::classFor('webhooks');
-        if ($webhooksClass === null || !ModuleRegistry::license()->licensed('webhooks')) {
+        if ($webhooksClass === null || !($license ?? new RequestLicense())->get()->licensed('webhooks')) {
             return null;
         }
         $webhooks = new $webhooksClass();
@@ -112,12 +114,14 @@ final class FileManagerFactory
         Claims $owner,
         DiskManager $diskManager,
         MetadataRepositoryInterface $metaRepo,
-        #[\SensitiveParameter] string $streamSecret
+        #[\SensitiveParameter] string $streamSecret,
+        ?RequestLicense $license = null
     ): FileManager {
+        $license ??= new RequestLicense();
         $fm = new FileManager($diskManager, $owner, $metaRepo);
         self::wireBase($fm, $diskManager, $metaRepo, $streamSecret);
-        self::wireVersioning($fm, $owner, $diskManager, $metaRepo);
-        self::wireScanners($fm, $owner);
+        self::wireVersioning($fm, $owner, $diskManager, $metaRepo, $license);
+        self::wireScanners($fm, $owner, $license);
         $fm->markFactoryWired();
         return $fm;
     }
@@ -143,7 +147,8 @@ final class FileManagerFactory
         FileManager $fm,
         Claims $claims,
         DiskManager $diskManager,
-        MetadataRepositoryInterface $metaRepo
+        MetadataRepositoryInterface $metaRepo,
+        RequestLicense $license
     ): void {
         // File versioning (paid module). Two halves with different gates:
         //  · housekeeping (purger + mover) runs whenever the module is installed +
@@ -159,7 +164,7 @@ final class FileManagerFactory
         // identity version history is bound to (see VersioningModule::lineage()).
         $versioningClass = ModuleRegistry::classFor('versioning');
         if ($versioningClass !== null
-            && ModuleRegistry::license()->licensed('versioning')) {
+            && $license->get()->licensed('versioning')) {
             $versioning = new $versioningClass();
             if ($claims->allowVersioning) {
                 $fm->setVersionKeeper(static function (string $d, string $key, $fs) use ($versioning, $claims, $diskManager, $metaRepo) {
@@ -186,7 +191,7 @@ final class FileManagerFactory
      * The FAIL-CLOSED scanners (see the class docblock): wired on the claim only, and the
      * module gate runs lazily inside each callback. Do not resolve the module here.
      */
-    private static function wireScanners(FileManager $fm, Claims $claims): void
+    private static function wireScanners(FileManager $fm, Claims $claims, RequestLicense $license): void
     {
         // Virus scan (paid module). Wired whenever the token asks for it — and ONLY on the
         // claim, unlike the passive versioning hooks, because this one is fail-closed: the
@@ -195,9 +200,9 @@ final class FileManagerFactory
         // module gets 501/402/403 on upload instead of silently unscanned files. Resolving
         // it here instead would break plain reads for the same tenant.
         if ($claims->allowVirusScan) {
-            $fm->setVirusScanner(static function (string $localPath) use ($claims): array {
+            $fm->setVirusScanner(static function (string $localPath) use ($claims, $license): array {
                 /** @var \FluxFiles\Virus\VirusScanModule $virus */
-                $virus = ModuleRegistry::require('virus', ModuleRegistry::license(), $claims);
+                $virus = ModuleRegistry::require('virus', $license->get(), $claims);
                 return $virus->scanPath($localPath);
             });
         }
@@ -208,9 +213,9 @@ final class FileManagerFactory
         // on the first eligible write rather than here, so a plain read never pays the
         // gate cost. See fluxfiles-private-docs: design/DLP-PII-REDACTION-DESIGN.md.
         if ($claims->allowDlpScan) {
-            $fm->setDlpScanner(static function (string $localPath, string $name) use ($claims): array {
+            $fm->setDlpScanner(static function (string $localPath, string $name) use ($claims, $license): array {
                 /** @var \FluxFiles\Dlp\DlpModule $dlp */
-                $dlp = ModuleRegistry::require('dlp', ModuleRegistry::license(), $claims);
+                $dlp = ModuleRegistry::require('dlp', $license->get(), $claims);
                 return $dlp->scanPath($localPath, $claims->dlpEntityTypes, $claims->dlpMinScore);
             });
         }

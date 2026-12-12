@@ -17,7 +17,7 @@ final class SharingHandlers
         $fm = $c->fm;
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('share', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('share', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         $res = $module->createShare($fm, $diskManager, $claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $body);
         // The recipient URL. The module builds it from `share_base_url` when the
@@ -39,7 +39,7 @@ final class SharingHandlers
     {
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('share', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('share', $c->license->get(), $claims);
         return $module->listShares($diskManager, $claims, ff_str_param($_GET, 'disk', 'local'));
     }
 
@@ -48,7 +48,7 @@ final class SharingHandlers
     {
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('share', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('share', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         return $module->revokeShare($diskManager, $claims, (string) ($body['disk'] ?? 'local'), (string) ($body['jti'] ?? ''));
     }
@@ -63,7 +63,7 @@ final class SharingHandlers
     {
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('share', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('share', $c->license->get(), $claims);
         return $module->analytics(
             $diskManager,
             $claims,
@@ -86,7 +86,7 @@ final class SharingHandlers
         $diskManager = $c->diskManager;
         $claims = $c->claims;
         $auditLog = $c->auditLog;
-        $module = \FluxFiles\ModuleRegistry::require('intake', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('intake', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         // `request.send_now` mails the portal link to the client from inside the create, so it
         // needs the transport + an audit line; an installed pre-requests module ignores both.
@@ -113,7 +113,7 @@ final class SharingHandlers
     {
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('intake', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('intake', $c->license->get(), $claims);
         return $module->listPortals($diskManager, $claims, ff_str_param($_GET, 'disk', 'local'));
     }
 
@@ -122,7 +122,7 @@ final class SharingHandlers
     {
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('intake', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('intake', $c->license->get(), $claims);
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
         return $module->revokePortal($diskManager, $claims, (string) ($body['disk'] ?? 'local'), (string) ($body['jti'] ?? ''));
     }
@@ -137,7 +137,7 @@ final class SharingHandlers
     {
         $diskManager = $c->diskManager;
         $claims = $c->claims;
-        $module = \FluxFiles\ModuleRegistry::require('intake', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('intake', $c->license->get(), $claims);
         return $module->analytics(
             $diskManager,
             $claims,

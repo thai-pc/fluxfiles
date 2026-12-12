@@ -37,7 +37,7 @@ final class NotifyEndpoint
      */
     public static function test(Claims $claims, ?MailTransportInterface $mailer, array $body, ?LicenseCheckInterface $license = null, ?string $why = null): array
     {
-        self::requireAny($claims, $license ?? ModuleRegistry::license());
+        self::requireAny($claims, $license ?? (new RequestLicense())->get());
         if ($claims->notifyTo === []) {
             throw new ApiException('No notify_to recipients on this token', 400, 'notify_not_configured');
         }
@@ -103,7 +103,7 @@ final class NotifyEndpoint
         $max = max(1, min(200, (int) ($body['max_emails'] ?? 50)));
 
         // Gate first: free core (no module) must answer 501/402/403, never a config error.
-        $license ??= ModuleRegistry::license();
+        $license ??= (new RequestLicense())->get();
         $report = ['dry_run' => $dryRun, 'sent' => 0, 'coalesced' => 0, 'rate_limited' => 0, 'truncated' => false, 'items' => [], 'skipped' => []];
         $firstError = null;
         $gated = 0;
@@ -172,7 +172,7 @@ final class NotifyEndpoint
             throw new ApiException('muted must be true or false', 400, 'missing_param');
         }
         /** @var NotifyProviderInterface $module */
-        $module = ModuleRegistry::requireCapability($id, NotifyProviderInterface::class, $license ?? ModuleRegistry::license(), $claims);
+        $module = ModuleRegistry::requireCapability($id, NotifyProviderInterface::class, $license ?? (new RequestLicense())->get(), $claims);
         return $module->mute($dm, $claims, $disk, $jti, $muted);
     }
 
