@@ -1419,16 +1419,6 @@ class FileManager
     }
 
 
-    private function existingSize($fs, string $key): ?int
-    {
-        return $this->guard()->existingSize($fs, $key);
-    }
-
-    private function assertWriteFits(string $disk, int $newBytes, ?int $existingBytes): void
-    {
-        $this->guard()->assertWriteFits($disk, $newBytes, $existingBytes);
-    }
-
     /**
      * Attach a module-generated "derived" file's ownership metadata (copied from
      * its source) and register it in the search/folder index — the same
