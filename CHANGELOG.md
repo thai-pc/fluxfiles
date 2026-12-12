@@ -33,6 +33,7 @@ entry's `> Released:` line names the exact tags it shipped.
   - Editing an existing file with a dangerous extension (`x.php`) through `PUT /content` stays allowed, but is now documented and enforced as an explicit opt-in: it needs `allow_code_edit` (default off), which was already required. No new claim, no new error code.
 - **Core, internal:** the quota, virus/DLP scan and version-snapshot helpers moved from `FileManager` into `Files\WriteGuard` unchanged; `FileManager` keeps private forwarders.
 - **Core, internal:** the write bookkeeping (metadata/index sidecars, the index batch and bulk windows, version-history moves/purges, cached variants, kept pre-watermark originals, `recordModuleWrite`) moved from `FileManager` into `Files\MetaSync` unchanged (no behaviour change); `FileManager` keeps private forwarders and the public `withIndexBatch()`.
+- **Core, internal:** the URL-building code (clean-original/stream/presigned GET URLs, the permanent embed URL, the on-demand `/img` endpoint and srcset, cached variants) moved from `FileManager` into `Files\MediaUrl` unchanged (no behaviour change); `FileManager` keeps private forwarders and the public static `presignContentType()`.
 
 ## [1.0.84] — 2026-12-11
 

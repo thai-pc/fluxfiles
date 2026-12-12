@@ -44,7 +44,7 @@ final class FileContext
     /** @var string Secret for minting per-file stream tokens (gated local media). '' = feature off. */
     public string $streamSecret = '';
 
-    /** @var array<string,string> See FileManager::mediaTokenByob(). */
+    /** @var array<string,string> See Files\MediaUrl::mediaTokenByob(). */
     public array $mediaByobBlobs = [];
 
     /** @var string Base path prepended to minted stream/img URLs. Default matches standalone's
