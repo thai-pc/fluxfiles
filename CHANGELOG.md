@@ -36,6 +36,7 @@ entry's `> Released:` line names the exact tags it shipped.
 - **Core, internal:** the URL-building code (clean-original/stream/presigned GET URLs, the permanent embed URL, the on-demand `/img` endpoint and srcset, cached variants) moved from `FileManager` into `Files\MediaUrl` unchanged (no behaviour change); `FileManager` keeps private forwarders and the public static `presignContentType()`.
 - **Core, internal:** the folder listing (`list()` with paging, sort, type filter and the S3 shortcuts, plus `findDuplicates()` and the `visibleFiles()` walk) moved from `FileManager` into `Files\Listing` unchanged (no behaviour change); `FileManager` keeps the public methods and the `LIST_SORTS`/`LIST_TYPES` constants.
 - **Core, internal:** delete, trash, restore, the trash listing, purge, empty-trash and `removeKeys()` moved from `FileManager` into `Files\Trash` unchanged (no behaviour change); `FileManager` keeps the public methods and the `ModuleHost` seam.
+- **Core, internal:** `rename()`, `move()`, `copy()`, `crossCopy()`, `crossMove()`, `mkdir()` and the directory-tree relocation Trash shares moved from `FileManager` into `Files\Transfer` unchanged (no behaviour change); `FileManager` keeps the public methods, and Trash now calls Transfer directly instead of a closure back into the facade.
 
 ## [1.0.84] — 2026-12-11
 

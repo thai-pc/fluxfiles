@@ -70,7 +70,7 @@ All authenticated routes require `Authorization: Bearer <JWT>`.
 
 - `POST /api/fm/move`
   - JSON body: `disk`, `from`, `to`. Folder moves/renames relocate the **whole
-    subtree incl. empty subdirectories** (`FileManager::moveDirectoryTree`: one
+    subtree incl. empty subdirectories** (`Files\Transfer::moveDirectoryTree`: one
     atomic adapter `move()` on local/SFTP, a marker-recreating walk on S3/R2) and
     only drop the source once the destination exists. Moving a folder into its own
     subtree → `400 move_into_self`.

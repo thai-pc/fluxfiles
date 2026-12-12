@@ -588,7 +588,7 @@ test('doctor diagnoses the live bucket (write/read/presign/delete/multipart ok)'
 });
 
 // ── Folder rename/move on a real object store. There are no directories in S3,
-// so this is the branch of FileManager::moveDirectoryTree that walks the tree
+// so this is the branch of Files\Transfer::moveDirectoryTree that walks the tree
 // and recreates directory markers. Empty folders exist only as markers, which is
 // exactly what the old per-file rename loop deleted without recreating.
 // 4. The directory scenarios have the widest blast radius in the file — they are the

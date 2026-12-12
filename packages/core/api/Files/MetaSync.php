@@ -610,7 +610,7 @@ final class MetaSync
 
     /**
      * Best-effort: re-key every kept original under a folder that was renamed/moved.
-     * $moveDirectoryTree is FileManager::moveDirectoryTree (it stays in the facade until Transfer).
+     * $moveDirectoryTree is Transfer::moveDirectoryTree (passed in so MetaSync does not depend on Transfer).
      */
     public function moveWatermarkBackupsDir(string $disk, string $fromDir, string $toDir, callable $moveDirectoryTree): void
     {
