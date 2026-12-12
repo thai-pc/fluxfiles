@@ -7,7 +7,10 @@
  * rules that cross claims (R1-R3), and for a seeded fuzz of random multi-claim payloads. A
  * payload both decoders reject must be rejected by both, with the same exception class.
  *
- * It freezes today's behaviour, so the registry-driven decoder (PR 4) cannot change it.
+ * It freezes today's behaviour, so the registry-driven decoder (PR 4) cannot change it. The
+ * decoder walks the payload, so every payload is also decoded with its keys reversed and
+ * shuffled (the result must not depend on key order), and the registry-driven isAllowed() and
+ * value() are compared with the frozen pre-registry switch / the property itself.
  *
  * Usage: php tests/unit/test-claims-golden.php
  */
@@ -37,26 +40,47 @@ function check(string $label, bool $ok): void
 
 $secret = str_repeat('s', 40);
 
-/** @return array{claims?:array,threw?:string} */
+/**
+ * Everything observable about a decode: the object (private/protected state too, via an
+ * array cast), the warnings and notices it raised (as a sorted list: which claim warns first
+ * is not part of the contract), and for a throw its class, message and code (plus the
+ * ApiException error code).
+ *
+ * @return array<string,mixed>
+ */
 function outcome(callable $decode): array
 {
-    set_error_handler(static fn () => true);
+    $warnings = [];
+    set_error_handler(static function (int $no, string $str) use (&$warnings) {
+        $warnings[] = "$no: $str";
+        return true;
+    });
     try {
         $c = $decode();
-        return ['claims' => get_object_vars($c)];
+        sort($warnings);
+        return ['claims' => get_object_vars($c), 'state' => (array) $c, 'warnings' => $warnings];
     } catch (\Throwable $e) {
-        return ['threw' => get_class($e)];
+        sort($warnings);
+        return [
+            'threw' => get_class($e), 'message' => preg_replace('/, called in .+ on line \\d+/', '', $e->getMessage()), 'code' => $e->getCode(),
+            'error_code' => $e instanceof \FluxFiles\ApiException ? $e->getErrorCode() : null,
+            'warnings' => $warnings,
+        ];
     } finally {
         restore_error_handler();
     }
 }
 
-function same(array $payload, string $label, string $secret): void
+function same(array $payload, string $label, string $secret, ?string $mustThrow = null): void
 {
     $o = (object) $payload;
     $legacy = outcome(static fn () => LegacyClaimsDecoder::decode($o, $secret));
     $now = outcome(static fn () => Claims::fromJwtPayload($o, $secret));
     check($label, $legacy === $now);
+    if ($mustThrow !== null) {
+        check("$label: legacy throws $mustThrow", ($legacy['threw'] ?? null) === $mustThrow);
+        check("$label: registry decoder throws $mustThrow", ($now['threw'] ?? null) === $mustThrow);
+    }
     if ($legacy !== $now) {
         echo '    legacy: ' . substr(json_encode($legacy, JSON_PARTIAL_OUTPUT_ON_ERROR), 0, 300) . "\n";
         echo '    now:    ' . substr(json_encode($now, JSON_PARTIAL_OUTPUT_ON_ERROR), 0, 300) . "\n";
@@ -137,6 +161,54 @@ same(['byob_disks' => (object) ['mydisk' => $blob]], 'byob with secret', $secret
 same(['byob_disks' => (object) ['mydisk' => $blob]], 'byob without secret', '');
 same(['webhook_secret_enc' => $whBlob, 'webhook_secret' => 'plain'], 'webhook secrets, no server secret', '');
 
+// 3b. Sealed BYOB configs the decoder must refuse at decode time (SSRF / local driver): the
+// validation inside CredentialEncryptor::openForDisk() is part of the decode, so a decoder that
+// only decrypted would let an internal endpoint through.
+$s3Base = ['driver' => 's3', 'key' => 'k', 'secret' => 's', 'bucket' => 'b', 'region' => 'us-east-1'];
+$hostile = [
+    'loopback endpoint' => $s3Base + ['endpoint' => 'http://127.0.0.1:9000'],
+    'metadata endpoint' => $s3Base + ['endpoint' => 'http://169.254.169.254/latest'],
+    'private endpoint' => $s3Base + ['endpoint' => 'http://10.0.0.5:9000'],
+    'localhost endpoint' => $s3Base + ['endpoint' => 'http://localhost:9000'],
+    'local driver' => ['driver' => 'local', 'root' => '/etc'],
+    'sftp to loopback' => ['driver' => 'sftp', 'host' => '127.0.0.1', 'username' => 'u', 'password' => 'p'],
+    'sftp key file path' => ['driver' => 'sftp', 'host' => 'example.org', 'username' => 'u', 'private_key' => '/etc/passwd'],
+];
+foreach ($hostile as $label => $cfg) {
+    same(['byob_disks' => (object) ['d' => CredentialEncryptor::encrypt($cfg, $secret)]], "byob refused: $label", $secret, 'FluxFiles\\ApiException');
+}
+same(['byob_disks' => (object) ['good' => $blob, 'bad' => CredentialEncryptor::encrypt($hostile['loopback endpoint'], $secret)]], 'byob: one good + one hostile disk refuses the token', $secret, 'FluxFiles\\ApiException');
+
+// 3c. Two failing claims in one token: which one throws first is part of the contract.
+$obj = (object) ['x' => 1];
+$bothThrow = [
+    'sealed webhook secret vs plaintext object' => ['webhook_secret_enc' => 'garbage', 'webhook_secret' => $obj],
+    'sealed webhook secret vs later object claim' => ['upload_collision' => $obj, 'webhook_secret_enc' => 'garbage'],
+    'sealed webhook secret vs earlier object claim' => ['import_path' => $obj, 'webhook_secret_enc' => 'garbage'],
+    'sealed webhook secret vs dlp object entry' => ['dlp_scan_extensions' => [$obj], 'webhook_secret_enc' => 'garbage'],
+    'byob garbage vs object sub' => ['sub' => $obj, 'byob_disks' => (object) ['d' => 'garbage']],
+    'byob garbage vs bad prefix' => ['prefix' => '..', 'byob_disks' => (object) ['d' => 'garbage']],
+    'byob garbage vs sealed webhook secret' => ['webhook_secret_enc' => 'garbage', 'byob_disks' => (object) ['d' => 'garbage']],
+    'bad prefix vs object sub' => ['sub' => $obj, 'prefix' => '..'],
+    'bad prefix vs object webhook secret' => ['webhook_secret' => $obj, 'prefix' => 'a/../b'],
+    'bad prefix vs sealed webhook secret' => ['webhook_secret_enc' => 'garbage', 'prefix' => '..'],
+    'object pdf_level vs object upload_collision' => ['upload_collision' => $obj, 'pdf_level' => $obj],
+];
+foreach ($bothThrow as $label => $p) {
+    same($p, "two failing claims: $label", $secret);
+    same(array_reverse($p, true), "two failing claims (reversed): $label", $secret);
+}
+
+// 3d. A table row with a sanitizer id the decoder does not implement must throw, never hand back the raw value.
+$decodeClaim = new ReflectionMethod(Claims::class, 'decodeClaim');
+$decodeClaim->setAccessible(true);
+try {
+    $decodeClaim->invoke(null, 'made_up', ['madeUp', 'string', '', 'no_such_sanitizer', null, false], 'raw', (object) [], '');
+    check('unknown sanitizer id throws', false);
+} catch (\LogicException $e) {
+    check('unknown sanitizer id throws a LogicException naming it', str_contains($e->getMessage(), 'no_such_sanitizer'));
+}
+
 // 4. Seeded fuzz: random multi-claim payloads.
 mt_srand(20261212);
 $pool = array_merge($names, $extra);
@@ -147,7 +219,75 @@ for ($n = 0; $n < 2000; $n++) {
         $payload[$pool[mt_rand(0, count($pool) - 1)]] = $vals[mt_rand(0, count($vals) - 1)];
     }
     same($payload, "fuzz #$n", $secret);
+    same(array_reverse($payload, true), "fuzz #$n reversed", $secret);
+    $keys = array_keys($payload);
+    shuffle($keys);
+    same(array_replace(array_flip($keys), $payload), "fuzz #$n shuffled", $secret);
 }
+
+// 5. isAllowed(): the 18 names the frozen switch answered (property per name), plus the three
+// boolean allow_* gates the registry adds (the one deliberate widening); everything else denied.
+$legacyGates = [
+    'allow_optimize' => 'allowOptimize', 'allow_code_edit' => 'allowCodeEdit', 'allow_zip' => 'allowZip', 'allow_extract' => 'allowExtract',
+    'allow_chmod' => 'allowChmod', 'allow_download' => 'allowDownload', 'allow_share' => 'allowShare', 'allow_intake' => 'allowIntake',
+    'allow_versioning' => 'allowVersioning', 'allow_webhooks' => 'allowWebhooks', 'allow_ai_vision' => 'allowAiVision', 'allow_ocr' => 'allowOcr',
+    'allow_virus_scan' => 'allowVirusScan', 'allow_backup' => 'allowBackup', 'allow_c2pa' => 'allowC2pa', 'allow_audit_export' => 'allowAuditExport',
+    'allow_dlp_scan' => 'allowDlpScan', 'allow_legal_hold' => 'allowLegalHold',
+];
+$widened = ['allow_url_import' => 'allowUrlImport', 'allow_presign_put' => 'allowPresignPut', 'allow_chunk_upload' => 'allowChunkUpload'];
+mt_srand(7);
+$gateNames = array_keys($legacyGates + $widened);
+for ($n = 0; $n < 300; $n++) {
+    $payload = [];
+    foreach ($gateNames as $g) {
+        if (mt_rand(0, 2) > 0) {
+            $payload[$g] = [true, false, 1, 0, 'x', '', null][mt_rand(0, 6)];
+        }
+    }
+    $c = Claims::fromJwtPayload((object) $payload, $secret);
+    $bad = [];
+    foreach ($legacyGates + $widened as $g => $prop) {
+        if ($c->isAllowed($g) !== $c->$prop) {
+            $bad[] = $g;
+        }
+    }
+    foreach (array_merge($names, $extra, ['', 'allow_', 'allow_nothing', 'ALLOW_SHARE']) as $other) {
+        if (!isset($legacyGates[$other]) && !isset($widened[$other]) && $c->isAllowed($other)) {
+            $bad[] = "$other must be denied";
+        }
+    }
+    check("isAllowed() #$n" . ($bad ? ' (' . implode(',', $bad) . ')' : ''), $bad === []);
+}
+// value(): the decoded property of every claim, null for an unknown name.
+$vc = Claims::fromJwtPayload((object) ['allow_share' => true, 'share_url_ttl' => 120, 'brand_name' => ' Acme ', 'watermark_enabled' => true, 'watermark_text' => 'W'], $secret);
+$badValue = [];
+foreach (array_diff($names, ClaimRegistry::SECRET_CLAIMS) as $name) {
+    if ($vc->value($name) !== $vc->{ClaimRegistry::get($name)['property']}) {
+        $badValue[] = $name;
+    }
+}
+check('value() reads every registry claim through its property' . ($badValue ? ' (' . implode(',', $badValue) . ')' : ''), $badValue === []);
+check('value() known values', $vc->value('share_url_ttl') === 120 && $vc->value('allow_share') === true && $vc->value('brand_name') === 'Acme' && is_array($vc->value('watermark_text')));
+foreach (['nope', 'allowShare', 'ALLOW_SHARE', ''] as $unknown) {
+    try {
+        $vc->value($unknown);
+        check("value('$unknown') throws", false);
+    } catch (\InvalidArgumentException $e) {
+        check("value('$unknown') throws InvalidArgumentException", true);
+    }
+}
+check('value() of an unset unrestricted claim is null, not an error', $vc->value('allowed_ext') === null && $vc->value('variants') === null && $vc->value('ai_auto_tag') === null);
+$sealed = Claims::fromJwtPayload((object) ['byob_disks' => (object) ['d' => $blob], 'webhook_secret_enc' => $whBlob, 'webhook_secret' => 'plain'], $secret);
+check('the sealed claims decoded (so the refusal below is not vacuous)', $sealed->byobDisks !== [] && $sealed->webhookSecret === 'hook-secret-value');
+foreach (ClaimRegistry::SECRET_CLAIMS as $secretClaim) {
+    try {
+        $leak = $sealed->value($secretClaim);
+        check("value('$secretClaim') refuses", false);
+    } catch (\InvalidArgumentException $e) {
+        check("value('$secretClaim') refuses and the message carries no secret", !str_contains($e->getMessage(), 'hook-secret-value') && !str_contains($e->getMessage(), 'secret"'));
+    }
+}
+check("value('webhook_secret') is only the was-sent flag", $sealed->value('webhook_secret') === true);
 
 echo "\n";
 if ($failed > 0) {

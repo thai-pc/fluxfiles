@@ -20,7 +20,12 @@ namespace FluxFiles;
  */
 final class LicenseStatus
 {
-    /** Each module's token claim; null when it is switched on server-side (SSO: FLUXFILES_SSO_ENABLED). */
+    /**
+     * Each module's token claim; null when it is switched on server-side (SSO: FLUXFILES_SSO_ENABLED).
+     *
+     * @deprecated Derived from the ClaimRegistry table, which build() now reads (ClaimRegistry::moduleGate()).
+     *             Kept through 1.x for callers outside core; removed in 2.0.
+     */
     public const MODULE_CLAIMS = [
         'share'        => 'allow_share',
         'intake'       => 'allow_intake',
@@ -51,7 +56,7 @@ final class LicenseStatus
 
         $modules = [];
         foreach (ModuleRegistry::ids() as $id) {
-            $claim = array_key_exists($id, self::MODULE_CLAIMS) ? self::MODULE_CLAIMS[$id] : null;
+            $claim = ClaimRegistry::moduleGate($id);
             $licensed = $license->licensed($id);
             $installed = ModuleRegistry::installed($id);
             $apiLevel = ModuleRegistry::apiLevel($id);

@@ -779,185 +779,77 @@ class Claims
     }
 
     /**
+     * Decode a verified JWT payload. Table-driven: each claim present in the payload is
+     * looked up in ClaimRegistry and run through its row's sanitizer; an absent (or null)
+     * claim keeps the row's default. Three rules cross claims and stay here: R1
+     * `allow_chmod` absent defaults to `!owner_only`, R2 `srcset_widths` is clamped to
+     * `webp_max_width`, R3 a watermark forces `allow_download` off.
+     * tests/unit/test-claims-golden.php pins the result to the frozen pre-registry decoder.
+     *
      * @param object $payload JWT payload
      * @param string $secret  FLUXFILES_SECRET (needed to decrypt BYOB credentials)
      */
     public static function fromJwtPayload(object $payload, #[\SensitiveParameter] string $secret = ''): self
     {
-        // Decrypt BYOB disk credentials if present
-        $byobDisks = [];
-        if (isset($payload->byob_disks) && is_object($payload->byob_disks) && $secret !== '') {
-            foreach ($payload->byob_disks as $diskName => $encryptedBlob) {
-                $byobDisks[(string) $diskName] = CredentialEncryptor::openForDisk((string) $diskName, (string) $encryptedBlob, $secret);
+        // Constructor arguments (sub .. variants). BYOB credentials are decrypted before
+        // anything else is read, as they always were.
+        $args = [];
+        $byob = $payload->byob_disks ?? null;
+        $args[8] = $byob === null ? [] : self::decodeClaim('byob_disks', ClaimRegistry::raw('byob_disks'), $byob, $payload, $secret);
+        foreach (ClaimRegistry::CTOR_CLAIMS as $name => $pos) {
+            if ($pos === 8) {
+                continue;
+            }
+            $r = ClaimRegistry::raw($name);
+            $v = $payload->{$name} ?? null;
+            $args[$pos] = $v === null ? $r[2] : self::decodeClaim($name, $r, $v, $payload, $secret);
+        }
+        ksort($args);
+        $c = new self(...$args);
+
+        // Everything else: walk the payload, not the table (a token carries ~15 of the ~120
+        // claims), then decode in table order (which claim throws first on a hostile token is
+        // part of the contract). An absent or null claim keeps its declared default;
+        // ABSENT_ASSIGNED lists the one whose row default differs. Unknown names are not in
+        // the table.
+        $todo = [];
+        foreach ($payload as $name => $v) {
+            $pos = ClaimRegistry::position((string) $name);
+            if ($v !== null && $pos !== null && !isset(ClaimRegistry::CTOR_CLAIMS[$name])) {
+                $todo[$pos] = [(string) $name, $v];
+            }
+        }
+        ksort($todo);
+        $done = null;
+        foreach ($todo as [$name, $v]) {
+            $r = ClaimRegistry::raw($name);
+            $prop = $r[0];
+            if ($r[1] === 'group') {
+                if (isset($done[$prop])) {
+                    continue; // assembled once, from whichever of its claims came first
+                }
+                $done[$prop] = true;
+            }
+            if ($name === 'srcset_widths') {
+                continue; // R2, below
+            }
+            $c->{$prop} = self::decodeClaim($name, $r, $v, $payload, $secret);
+        }
+        foreach (ClaimRegistry::ABSENT_ASSIGNED as $name) {
+            if (!isset($payload->{$name})) {
+                $c->{ClaimRegistry::raw($name)[0]} = ClaimRegistry::raw($name)[2];
             }
         }
 
-        $c = new self(
-            (string) ($payload->sub ?? '0'),
-            (array) ($payload->perms ?? ['read']),
-            (array) ($payload->disks ?? ['local']),
-            (string) ($payload->prefix ?? ''),
-            (int) ($payload->max_upload ?? 10),
-            isset($payload->allowed_ext) ? (array) $payload->allowed_ext : null,
-            (int) ($payload->max_storage ?? 0),
-            (bool) ($payload->owner_only ?? false),
-            $byobDisks,
-            (int) ($payload->max_files ?? 0),
-            isset($payload->ai_auto_tag) ? (bool) $payload->ai_auto_tag : null,
-            (int) ($payload->rate_read ?? 0),
-            (int) ($payload->rate_write ?? 0),
-            isset($payload->variants) ? self::sanitizeVariants($payload->variants) : null
-        );
-
-        // URL-import claims (set on the instance so the constructor signature stays
-        // stable for positional callers / adapters).
-        $c->allowUrlImport = (bool) ($payload->allow_url_import ?? false);
-        $c->maxImportMb = max(0, (int) ($payload->max_import_mb ?? 0));
-        if (isset($payload->import_url_allowlist)) {
-            $list = array_values(array_filter(array_map(
-                static fn ($h) => strtolower(trim((string) $h)),
-                (array) $payload->import_url_allowlist
-            )));
-            $c->importUrlAllowlist = $list === [] ? null : $list;
-        }
-        $c->importPath = isset($payload->import_path) ? (string) $payload->import_path : null;
-        $c->importRateLimit = max(0, (int) ($payload->import_rate_limit ?? 0));
-        $c->importConcurrency = max(0, (int) ($payload->import_concurrency ?? 0));
-
-        // Media-preview claims.
-        $c->mediaPreview = isset($payload->media_preview) ? (bool) $payload->media_preview : true;
-        $c->previewUrlTtl = max(0, (int) ($payload->preview_url_ttl ?? 0));
-        $c->maxPreviewMb = max(0, (int) ($payload->max_preview_mb ?? 0));
-        $c->streamTokenTtl = max(0, (int) ($payload->stream_token_ttl ?? 0));
-
-        // On-demand WebP claims.
-        $c->webpEnabled = isset($payload->webp_enabled) ? (bool) $payload->webp_enabled : true;
-        $c->webpMaxWidth = max(0, (int) ($payload->webp_max_width ?? 0));
-        $c->webpDefaultQuality = max(0, (int) ($payload->webp_default_quality ?? 0));
-        $c->srcsetWidths = self::sanitizeSrcsetWidths($payload->srcset_widths ?? null, $c->webpMaxWidth);
-        $c->srcsetSizes = is_string($payload->srcset_sizes ?? null) ? trim((string) $payload->srcset_sizes) : '';
-        $c->allowZip = isset($payload->allow_zip) ? (bool) $payload->allow_zip : true;
-        $c->allowExtract = isset($payload->allow_extract) ? (bool) $payload->allow_extract : true;
-        $c->zipMaxMb = max(0, (int) ($payload->zip_max_mb ?? 0));
-        $c->zipMaxFiles = max(0, (int) ($payload->zip_max_files ?? 0));
-        $c->allowDownload = isset($payload->allow_download) ? (bool) $payload->allow_download : true;
-        // Default-on, EXCEPT under owner_only: chmod acts on whole folders, so a
+        // R1: default-on, EXCEPT under owner_only: chmod acts on whole folders, so a
         // tenant that is restricted to its own uploads gets it only by asking
         // (an explicit allow_chmod:true still wins).
-        $c->allowChmod = isset($payload->allow_chmod) ? (bool) $payload->allow_chmod : !$c->ownerOnly;
-        // Only accept an http(s) PTY URL — anything else (javascript:, data:, …) is
-        // dropped so it can never reach an iframe src.
-        $c->terminalPtyUrl = ClaimSanitizer::httpUrl($payload->terminal_pty_url ?? '');
-        // PDF-tools embed URL — http(s) only (so it can never reach a non-HTTP scheme).
-        $c->pdfToolsUrl = ClaimSanitizer::httpUrl($payload->pdf_tools_url ?? '');
-        // About dialog + light white-label (all free, pure UI). The UI reads the same
-        // claims from the token and re-applies these exact rules (see fm.js brand*).
-        $c->about = isset($payload->about) ? (bool) $payload->about : true;
-        $c->brandName = self::sanitizeBrandName($payload->brand_name ?? '');
-        $c->brandLogoUrl = self::sanitizeLogoUrl($payload->brand_logo_url ?? '');
-        $c->accentColor = self::sanitizeAccentColor($payload->accent_color ?? '');
-        // Office suite embed URL (Collabora/OnlyOffice) — http(s) only.
-        $c->officeUrl = ClaimSanitizer::httpUrl($payload->office_url ?? '');
-        // E-signature embed URL (DocuSeal) — http(s) only.
-        $c->esignUrl = ClaimSanitizer::httpUrl($payload->esign_url ?? '');
-        $c->allowCodeEdit = (bool) ($payload->allow_code_edit ?? false);
-        $c->allowOptimize = (bool) ($payload->allow_optimize ?? false);
-        $c->allowShare = (bool) ($payload->allow_share ?? false);
-        // Share landing claims. The TTL clamps to [10, 300] (0/absent → 60); the base
-        // URL is http(s)-only like terminal_pty_url so it can never become a
-        // javascript: link in a host UI; preview defaults on.
-        $shareTtl = (int) ($payload->share_url_ttl ?? 0);
-        $c->shareUrlTtl = $shareTtl > 0 ? max(10, min(300, $shareTtl)) : 60;
-        $c->shareBaseUrl = ClaimSanitizer::httpUrl($payload->share_base_url ?? '');
-        $c->sharePreview = isset($payload->share_preview) ? (bool) $payload->share_preview : true;
-        $c->shareAnalytics = isset($payload->share_analytics) ? (bool) $payload->share_analytics : false;
-        $c->shareBrand = self::sanitizeShareBrand($payload);
-        $c->allowIntake = (bool) ($payload->allow_intake ?? false);
-        // Intake portal link base — same http(s)-only rule as share_base_url.
-        $c->intakeBaseUrl = ClaimSanitizer::httpUrl($payload->intake_base_url ?? '');
-        $c->intakeBrand = self::sanitizeIntakeBrand($payload);
-        $c->intakeAnalytics = isset($payload->intake_analytics) ? (bool) $payload->intake_analytics : false;
-        $c->allowVersioning = (bool) ($payload->allow_versioning ?? false);
-        $c->versioningMax = max(0, (int) ($payload->versioning_max ?? 0));
-        $c->versioningMaxMb = max(0, (int) ($payload->versioning_max_mb ?? 0));
-        $c->allowWebhooks = (bool) ($payload->allow_webhooks ?? false);
-        // Only accept an http(s) webhook URL (anything else is dropped so it can never
-        // be used to reach a non-HTTP scheme).
-        $c->webhookUrl = ClaimSanitizer::httpUrl($payload->webhook_url ?? '');
-        $whEv = $payload->webhook_events ?? null;
-        if (is_array($whEv)) {
-            $c->webhookEvents = array_values(array_filter(array_map(
-                static fn ($e) => strtolower(trim((string) $e)),
-                $whEv
-            ), 'strlen'));
-        } elseif (is_string($whEv) && trim($whEv) !== '') {
-            $c->webhookEvents = array_values(array_filter(array_map('trim', explode(',', strtolower($whEv))), 'strlen'));
+        if (!isset($payload->allow_chmod)) {
+            $c->allowChmod = !$c->ownerOnly;
         }
-        // Only the encrypted form is honoured. A plaintext `webhook_secret` is readable by
-        // whoever holds the token (JWTs are signed, not encrypted), so it is never used.
-        if ($secret !== '' && is_string($payload->webhook_secret_enc ?? null) && $payload->webhook_secret_enc !== '') {
-            $c->webhookSecret = CredentialEncryptor::decryptSecret($payload->webhook_secret_enc, $secret);
-        }
-        $c->webhookSecretPlaintext = isset($payload->webhook_secret) && (string) $payload->webhook_secret !== '';
-        // E-mail notices (Intake/Share). Invalid entries are dropped, never fatal.
-        $c->notifyTo = self::sanitizeEmailList($payload->notify_to ?? null, 5);
-        $c->notifyRecipientDomains = self::sanitizeDomainList($payload->notify_recipient_domains ?? null, 10);
-        $c->notifyEvents = array_values(array_intersect(
-            self::stringList($payload->notify_events ?? null),
-            self::NOTIFY_EVENTS
-        ));
-        $nl = strtolower(trim(is_string($payload->notify_locale ?? null) ? $payload->notify_locale : ''));
-        $c->notifyLocale = in_array($nl, I18n::LOCALES, true) ? $nl : '';
-        $c->notifyFromName = is_string($payload->notify_from_name ?? null)
-            ? Mail\MailMessage::cleanLabel($payload->notify_from_name, 80) : '';
-        $c->notifyReplyTo = is_string($payload->notify_reply_to ?? null)
-            ? (string) Mail\MailMessage::validAddress($payload->notify_reply_to) : '';
-        $c->notifyAppUrl = self::sanitizeNotifyAppUrl($payload->notify_app_url ?? null);
-        $c->notifyTimezone = NotifySupport::sanitizeZone($payload->notify_timezone ?? null);
-        $c->notifyBatchWindow = isset($payload->notify_batch_window)
-            ? max(60, min(3600, (int) $payload->notify_batch_window)) : 600;
-        $c->notifyIncludeNames = isset($payload->notify_include_names) ? (bool) $payload->notify_include_names : true;
-        $c->intakeNotifyReceipt = (bool) ($payload->intake_notify_receipt ?? false);
-        $c->intakeRequestAnyRecipient = (bool) ($payload->intake_request_any_recipient ?? false);
-        $c->allowAiVision = (bool) ($payload->allow_ai_vision ?? false);
-        $c->allowOcr = (bool) ($payload->allow_ocr ?? false);
-        $c->allowVirusScan = (bool) ($payload->allow_virus_scan ?? false);
-        $c->allowBackup = (bool) ($payload->allow_backup ?? false);
-        $c->allowC2pa = (bool) ($payload->allow_c2pa ?? false);
-        $c->allowAuditExport = (bool) ($payload->allow_audit_export ?? false);
-        $c->auditRetentionDays = max(0, (int) ($payload->audit_retention_days ?? 0));
-        $c->allowDlpScan = (bool) ($payload->allow_dlp_scan ?? false);
-        $c->dlpEntityTypes = isset($payload->dlp_entity_types) ? self::sanitizeDlpEntityTypes($payload->dlp_entity_types) : null;
-        $c->dlpScanExtensions = self::sanitizeDlpScanExtensions($payload->dlp_scan_extensions ?? null);
-        $dlpMaxScanKb = (int) ($payload->dlp_max_scan_kb ?? 0);
-        $c->dlpMaxScanKb = $dlpMaxScanKb > 0 ? max(16, min(51200, $dlpMaxScanKb)) : 2048;
-        $dlpMinScore = (float) ($payload->dlp_min_score ?? 0);
-        $c->dlpMinScore = $dlpMinScore > 0 ? max(0.0, min(1.0, $dlpMinScore)) : 0.6;
-        // Legal hold: gates PLACING/RELEASING a hold only (module management routes).
-        // Enforcement of an already-placed hold (blocking delete/trash/rename/move/
-        // purge) is free/core and NEVER checks this claim — see fluxfiles-private-docs: design/RETENTION-LEGAL-HOLD-DESIGN.md §2.
-        $c->allowLegalHold = (bool) ($payload->allow_legal_hold ?? false);
-        $c->autoOptimize = (bool) ($payload->auto_optimize ?? false);
-        $c->optimizeQuality = max(0, min(95, (int) ($payload->optimize_quality ?? 0)));
-        $c->optimizeKeepOriginal = (bool) ($payload->optimize_keep_original ?? false);
-        $c->optimizeMaxMb = max(0, (int) ($payload->optimize_max_mb ?? 0));
-        $pdfLevel = strtolower((string) ($payload->pdf_level ?? 'ebook'));
-        $c->pdfLevel = in_array($pdfLevel, ['screen', 'ebook', 'printer', 'prepress', 'default'], true) ? $pdfLevel : 'ebook';
-        $collision = strtolower((string) ($payload->upload_collision ?? 'rename'));
-        $c->uploadCollision = in_array($collision, ['rename', 'overwrite', 'reject'], true) ? $collision : 'rename';
-        $c->showHidden = (bool) ($payload->show_hidden ?? false);
-        // Default FALSE (opt-in, since core 1.8.2): the UI renders the affordance only on
-        // an unlicensed, unframed server AND when the token sets this claim.
-        $c->proHints = isset($payload->pro_hints) ? (bool) $payload->pro_hints : false;
-        $c->dedupeUploads = (bool) ($payload->dedupe_uploads ?? false);
-        $c->auditReads = (bool) ($payload->audit_reads ?? false);
-        $c->stripExif = (bool) ($payload->strip_exif ?? false);
-        $c->allowPresignPut = isset($payload->allow_presign_put) ? (bool) $payload->allow_presign_put : true;
-        $c->allowChunkUpload = isset($payload->allow_chunk_upload) ? (bool) $payload->allow_chunk_upload : true;
-        $c->mediaPosters = isset($payload->media_posters) ? (bool) $payload->media_posters : false;
-        $c->retentionRules = self::sanitizeRetentionRules($payload->retention_rules ?? null);
-        $c->watermark = self::sanitizeWatermark($payload);
-        // A watermark OVERLAY exists solely to withhold the clean original — serving
+        // R2: the srcset ladder is clamped to webp_max_width.
+        $c->srcsetWidths = self::sanitizeSrcsetWidths($payload->srcset_widths ?? null, $c->webpMaxWidth);
+        // R3: a watermark OVERLAY exists solely to withhold the clean original — serving
         // it alongside (allow_download=true) would defeat the watermark entirely,
         // a contradictory/no-op state. So an overlay watermark IMPLIES preview-only:
         // force allow_download off, and list() then serves only the watermarked
@@ -968,14 +860,120 @@ class Claims
             $c->allowDownload = false;
         }
 
-        // Usage-dashboard claims.
-        $c->usageCacheTtl = max(0, (int) ($payload->usage_cache_ttl ?? 0));
-        $c->usageWarningThreshold = max(0, min(100, (int) ($payload->usage_warning_threshold ?? 0)));
-        $c->usageCriticalThreshold = max(0, min(100, (int) ($payload->usage_critical_threshold ?? 0)));
-        $c->usageTopFoldersCount = max(0, (int) ($payload->usage_top_folders_count ?? 0));
-        $c->usageFolderDepth = max(0, (int) ($payload->usage_folder_depth ?? 0));
-
         return $c;
+    }
+
+    /**
+     * Run one present claim through its row's sanitizer (an id from ClaimRegistry::SANITIZERS,
+     * optionally with arguments: `[id, ...args]`).
+     *
+     * @param array<int,mixed> $r the claim's ClaimRegistry row
+     * @param mixed            $v the claim's value, never null
+     * @return mixed
+     */
+    private static function decodeClaim(string $name, array $r, $v, object $payload, string $secret)
+    {
+        $spec = $r[3];
+        $id = is_array($spec) ? $spec[0] : $spec;
+        switch ($id) {
+            case 'bool':
+            case 'bool_or_null':
+                return (bool) $v;
+            case 'int':
+                return (int) $v;
+            case 'uint':
+                return max(0, (int) $v);
+            case 'string':
+            case 'string_or_null':
+            case 'custom:prefix':
+                return (string) $v;
+            case 'array_cast':
+                return (array) $v;
+            case 'string_trim':
+                return is_string($v) ? trim($v) : '';
+            case 'clamp':
+                return max($spec[1], min($spec[2], (int) $v));
+            case 'clamp_or':
+                $n = $r[1] === 'float' ? (float) $v : (int) $v;
+                return $n > 0 ? max($spec[1], min($spec[2], $n)) : $spec[3];
+            case 'enum':
+                $x = strtolower((string) $v);
+                return in_array($x, $spec[1], true) ? $x : $spec[2];
+            case 'enum_list':
+                return array_values(array_intersect(self::stringList($v), constant(self::class . '::' . $spec[1])));
+            case 'http_url':
+                return ClaimSanitizer::httpUrl($v);
+            case 'hex_color':
+                return self::sanitizeAccentColor($v);
+            case 'locale':
+                $nl = strtolower(trim(is_string($v) ? $v : ''));
+                return in_array($nl, I18n::LOCALES, true) ? $nl : '';
+            case 'zone':
+                return NotifySupport::sanitizeZone($v);
+            case 'email_list':
+                return self::sanitizeEmailList($v, $spec[1]);
+            case 'domain_list':
+                return self::sanitizeDomainList($v, $spec[1]);
+            case 'custom:variants':
+                return self::sanitizeVariants($v);
+            case 'custom:import_allowlist':
+                $list = array_values(array_filter(array_map(
+                    static fn ($h) => strtolower(trim((string) $h)),
+                    (array) $v
+                )));
+                return $list === [] ? null : $list;
+            case 'custom:brand_name':
+                return self::sanitizeBrandName($v);
+            case 'custom:logo_url':
+                return self::sanitizeLogoUrl($v);
+            case 'custom:label':
+                return is_string($v) ? Mail\MailMessage::cleanLabel($v, $spec[1]) : '';
+            case 'custom:email':
+                return is_string($v) ? (string) Mail\MailMessage::validAddress($v) : '';
+            case 'custom:notify_app_url':
+                return self::sanitizeNotifyAppUrl($v);
+            case 'custom:webhook_events':
+                if (is_array($v)) {
+                    return array_values(array_filter(array_map(
+                        static fn ($ev) => strtolower(trim((string) $ev)),
+                        $v
+                    ), 'strlen'));
+                }
+                if (is_string($v) && trim($v) !== '') {
+                    return array_values(array_filter(array_map('trim', explode(',', strtolower($v))), 'strlen'));
+                }
+                return $r[2];
+            case 'custom:dlp_entity_types':
+                return self::sanitizeDlpEntityTypes($v);
+            case 'custom:dlp_scan_extensions':
+                return self::sanitizeDlpScanExtensions($v);
+            case 'custom:retention_rules':
+                return self::sanitizeRetentionRules($v);
+            case 'group:byob':
+                $disks = [];
+                if (is_object($v) && $secret !== '') {
+                    foreach ($v as $diskName => $encryptedBlob) {
+                        $disks[(string) $diskName] = CredentialEncryptor::openForDisk((string) $diskName, (string) $encryptedBlob, $secret);
+                    }
+                }
+                return $disks;
+            case 'group:watermark':
+                return self::sanitizeWatermark($payload);
+            case 'group:share_brand':
+                return self::sanitizeShareBrand($payload);
+            case 'group:intake_brand':
+                return self::sanitizeIntakeBrand($payload);
+            case 'group:webhook_secret':
+                if ($name === 'webhook_secret') {
+                    return (string) $v !== ''; // only "was a plaintext secret sent"
+                }
+                // Only the encrypted form is honoured. A plaintext `webhook_secret` is readable by
+                // whoever holds the token (JWTs are signed, not encrypted), so it is never used.
+                return $secret !== '' && is_string($v) && $v !== '' ? CredentialEncryptor::decryptSecret($v, $secret) : $r[2];
+            case 'custom:srcset':
+                return null; // R2: fromJwtPayload() applies it after the loop
+        }
+        throw new \LogicException("Claim '{$name}' uses unknown sanitizer '{$id}'");
     }
 
     /**
@@ -1044,33 +1042,41 @@ class Claims
     /**
      * Generic check for a named `allow_*` feature claim — used by ModuleRegistry to
      * gate a paid module by its declared claim without hard-coding the property.
-     * Unknown claim names are denied (fail-closed). Add a case when a module needs one.
+     * Answers for every boolean `allow_*` row of ClaimRegistry; any other name (a
+     * non-gate, an unknown claim) is denied (fail-closed). Note `allow_presign_put`,
+     * `allow_chunk_upload`, `allow_zip`, `allow_extract`, `allow_download` and
+     * `allow_chmod` are default-ON gates: an absent claim answers true.
      */
     public function isAllowed(string $claim): bool
     {
-        switch ($claim) {
-            case 'allow_optimize':   return $this->allowOptimize;
-            case 'allow_code_edit':  return $this->allowCodeEdit;
-            case 'allow_zip':        return $this->allowZip;
-            case 'allow_extract':    return $this->allowExtract;
-            case 'allow_chmod':      return $this->allowChmod;
-            case 'allow_download':   return $this->allowDownload;
-            // Paid-module claims — without these the ModuleRegistry 3-layer gate
-            // (layer 3) would 403 every paid module regardless of the token.
-            case 'allow_share':      return $this->allowShare;
-            case 'allow_intake':     return $this->allowIntake;
-            case 'allow_versioning': return $this->allowVersioning;
-            case 'allow_webhooks':   return $this->allowWebhooks;
-            case 'allow_ai_vision':  return $this->allowAiVision;
-            case 'allow_ocr':        return $this->allowOcr;
-            case 'allow_virus_scan': return $this->allowVirusScan;
-            case 'allow_backup':     return $this->allowBackup;
-            case 'allow_c2pa':       return $this->allowC2pa;
-            case 'allow_audit_export': return $this->allowAuditExport;
-            case 'allow_dlp_scan':    return $this->allowDlpScan;
-            case 'allow_legal_hold': return $this->allowLegalHold;
-            default:                 return false;
+        $prop = ClaimRegistry::gateProperty($claim);
+        return $prop !== null && $this->{$prop};
+    }
+
+    /**
+     * A claim's decoded value by its raw JWT name (e.g. `share_url_ttl`), read through
+     * ClaimRegistry. A grouped claim (`watermark_text`, `share_brand_name`, …) returns the
+     * whole assembled property it feeds; `webhook_secret` is the "a plaintext secret was
+     * sent" flag. A null result always means "set, and unrestricted/unset" (`allowed_ext`,
+     * `variants`, …), never "no such claim".
+     *
+     * Never exposes secrets: the sealed claims in ClaimRegistry::SECRET_CLAIMS (decrypted BYOB
+     * credentials, the webhook HMAC secret) are refused; read them through their dedicated
+     * accessors (getByobConfig(), the webhook dispatcher).
+     *
+     * @return mixed
+     * @throws \InvalidArgumentException for an unknown claim name or a secret claim
+     */
+    public function value(string $name)
+    {
+        $prop = ClaimRegistry::property($name);
+        if ($prop === null) {
+            throw new \InvalidArgumentException("Unknown claim '{$name}'");
         }
+        if (in_array($name, ClaimRegistry::SECRET_CLAIMS, true)) {
+            throw new \InvalidArgumentException("Claim '{$name}' holds a secret and cannot be read through value()");
+        }
+        return $this->{$prop};
     }
 
     /**
