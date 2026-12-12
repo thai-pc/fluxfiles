@@ -87,7 +87,7 @@ function placeHold(StorageMetadataHandler $meta, string $disk, string $path, boo
 /**
  * Counts allHolds() calls (the one place that actually reads+parses
  * holds.json off storage) so the listing-enrichment perf test below can
- * assert FileManager::attachMetadata() loads the manifest a BOUNDED number
+ * assert Files\Listing::attachMetadata() loads the manifest a BOUNDED number
  * of times per list() call — not once per listed item.
  */
 class CountingHoldsMetadataHandler extends StorageMetadataHandler

@@ -522,7 +522,7 @@ test('gated media stream/img is wired (setStreamSecret + local disk private key)
 });
 
 test('gated media stream/img URLs are prefixed with the REST namespace, not a bare root path', function () {
-    // FileManager::gatedLocalUrl()/imgBaseUrl() default to a bare `/api/fm/...` path,
+    // Files\MediaUrl::gatedLocalUrl()/imgBaseUrl() default to a bare `/api/fm/...` path,
     // which is only reachable at the iframe's own origin for standalone/Laravel. WP's
     // REST API never resolves at a bare root — only under /wp-json/{namespace}/... —
     // so without setApiBasePath() every <img>/<video> pointed at gated media 404s in

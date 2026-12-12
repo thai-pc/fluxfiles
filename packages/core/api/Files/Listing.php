@@ -757,7 +757,7 @@ final class Listing
      * hidden keys are skipped; a listing failure ends the sequence quietly (a sweep
      * is best-effort per root). It does NOT filter by
      * `owner_only`: a listing never did. Ownership is enforced when a key is acted on
-     * ({@see removeKeys()} refuses another user's file). Collect before acting:
+     * ({@see \FluxFiles\FileManager::removeKeys()} refuses another user's file). Collect before acting:
      * trashing while a lazy listing is still being iterated skips entries.
      *
      * @return iterable<int,array{key:string,rel:string,mtime:int,size:int}> `key` is the storage key

@@ -86,7 +86,7 @@ interface MetadataRepositoryInterface
     /**
      * Batch counterpart to holdCovering() for a whole listing page — loads the
      * holds manifest/table ONCE regardless of how many paths are checked,
-     * instead of once per path. Used by FileManager::attachMetadata()'s
+     * instead of once per path. Used by Files\Listing::attachMetadata()'s
      * on_hold listing enrichment so an N-item page costs O(1) manifest reads,
      * not O(N).
      *
