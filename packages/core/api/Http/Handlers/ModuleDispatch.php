@@ -69,10 +69,11 @@ final class ModuleDispatch
     public static function server(string $id, string $interface, string $method, \FluxFiles\LicenseCheckInterface $license): object
     {
         $module = ModuleRegistry::requireServer($id, $license);
-        if ($module instanceof $interface && ModuleHost::levelOf($module::class) >= 2) {
-            return $module;
-        }
-        if (is_callable([$module, $method])) { // level-1, remove in 2.0
+        // A level-2 module is trusted for the interface's methods (it cannot implement it without
+        // them); anything else must have the method callable. A class that implements the interface
+        // but declares no level is level 1, so it is held to the callable check like any other.
+        $isLevel2 = $module instanceof $interface && ModuleHost::levelOf($module::class) >= 2;
+        if ($isLevel2 || is_callable([$module, $method])) { // level-1, remove in 2.0 (the callable half)
             return $module;
         }
         throw new ApiException("The '{$id}' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => $id]);

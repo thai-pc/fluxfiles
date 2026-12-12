@@ -112,7 +112,7 @@ final class ComplianceHandlers
         $report = ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\RetentionProvider::class, 'runRetention',
             static fn ($m, $host) => $m->runRetentionWithHost($host, $disk, $dryRun),
             static fn ($m) => $m->runRetention($fm, $disk, $dryRun),
-            null, \FluxFiles\RetentionProviderInterface::class);
+            legacyInterface: \FluxFiles\RetentionProviderInterface::class);
         if (!$dryRun) {
             foreach ($report['items'] as $it) {
                 if (in_array($it['result'], ['trashed', 'deleted'], true)) {
@@ -165,7 +165,7 @@ final class ComplianceHandlers
                 }
                 return $m->runFixityCheck($fm, $disk, $auditRows, $budget, $rebaseline);
             },
-            null, \FluxFiles\FixityProviderInterface::class);
+            legacyInterface: \FluxFiles\FixityProviderInterface::class);
         if (!empty($report['rebaselined'])) {
             // Wiping an invalid baseline discards evidence: always leave a trace.
             try {

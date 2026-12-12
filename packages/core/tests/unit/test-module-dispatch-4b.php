@@ -53,6 +53,7 @@ function test(string $n, callable $f): void {
     catch (\Throwable $e) { echo "  {$red}FAIL{$reset} {$n}: {$e->getMessage()}\n"; $failed++; }
     ModuleRegistry::reset();
     Rec::$calls = [];
+    Rec::$ret = null;
     $_GET = [];
 }
 function assertEqual($e, $a, string $m = ''): void { if ($e !== $a) throw new \RuntimeException(($m !== '' ? $m . ': ' : '') . 'expected ' . json_encode($e) . ' got ' . json_encode($a)); }
@@ -62,7 +63,7 @@ function apiCode(callable $fn): string {
     return '';
 }
 
-final class Rec { public static array $calls = []; }
+final class Rec { public static array $calls = []; public static ?array $ret = null; }
 
 final class LicAll implements LicenseCheckInterface {
     public function licensed(string $module): bool { return true; }
@@ -123,7 +124,7 @@ final class L1LegalHold implements ModuleInterface, RetentionProviderInterface {
     public function place($meta, DiskManager $d, Claims $c, string $disk, string $path, string $reason): array { Rec::$calls[] = ['place', func_get_args()]; return RET; }
     public function release($meta, Claims $c, string $disk, string $id, string $reason): array { Rec::$calls[] = ['release', func_get_args()]; return RET; }
     public function list($meta, Claims $c, string $disk, bool $inc): array { Rec::$calls[] = ['list', func_get_args()]; return RET; }
-    public function runRetention(FileManager $fm, string $disk, bool $dryRun, int $max = 500): array { Rec::$calls[] = ['runRetention', func_get_args()]; return RET; }
+    public function runRetention(FileManager $fm, string $disk, bool $dryRun, int $max = 500): array { Rec::$calls[] = ['runRetention', func_get_args()]; return Rec::$ret ?? RET; }
 }
 /** Level 2: only the new interfaces, none of the level-1 methods. */
 final class L2AuditExport implements VersionedModuleInterface, M\AuditExportProvider, M\FixityProvider {
@@ -141,7 +142,7 @@ final class L2LegalHold implements VersionedModuleInterface, M\LegalHoldProvider
     public function placeWithHost(ModuleHost $h, string $disk, string $path, string $reason): array { Rec::$calls[] = ['placeWithHost', func_get_args()]; return RET; }
     public function releaseWithHost(ModuleHost $h, string $disk, string $id, string $reason): array { Rec::$calls[] = ['releaseWithHost', func_get_args()]; return RET; }
     public function listWithHost(ModuleHost $h, string $disk, bool $inc): array { Rec::$calls[] = ['listWithHost', func_get_args()]; return RET; }
-    public function runRetentionWithHost(ModuleHost $h, string $disk, bool $dryRun, int $max = 500): array { Rec::$calls[] = ['runRetentionWithHost', func_get_args()]; return RET; }
+    public function runRetentionWithHost(ModuleHost $h, string $disk, bool $dryRun, int $max = 500): array { Rec::$calls[] = ['runRetentionWithHost', func_get_args()]; return Rec::$ret ?? RET; }
 }
 /** Has the by-name methods but not the released interfaces: retention/fixity were always gated by them. */
 final class MethodsOnlyAudit implements ModuleInterface {
@@ -219,6 +220,19 @@ final class SsoFuture implements VersionedModuleInterface {
     public static function coreApi(): int { return ModuleHost::API + 1; }
     public function login(string $r): void { Rec::$calls[] = ['FUTURE ran']; }
 }
+final class UnversionedSso implements ModuleInterface, M\SsoProvider {
+    public static function id(): string { return 'sso'; }
+    public static function claim(): string { return ''; }
+    public function login(string $r): void {}
+    public function callback(string $c, string $s): void {}
+    public function exchange(#[\SensitiveParameter] string $t): array { return []; }
+}
+final class PrivateSso implements VersionedModuleInterface {
+    public static function id(): string { return 'sso'; }
+    public static function claim(): string { return ''; }
+    public static function coreApi(): int { return 1; }
+    private function login(string $r): void {}
+}
 final class BareSso implements ModuleInterface {
     public static function id(): string { return 'sso'; }
     public static function claim(): string { return ''; }
@@ -227,15 +241,17 @@ final class BareSso implements ModuleInterface {
 $root = sys_get_temp_dir() . '/ff-md4-' . bin2hex(random_bytes(4));
 mkdir($root, 0755, true);
 register_shutdown_function(static function () use ($root) { exec('rm -rf ' . escapeshellarg($root)); });
-$dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root, 'url' => '/storage']]);
+mkdir($root . '-other', 0755, true);
+register_shutdown_function(static function () use ($root) { exec('rm -rf ' . escapeshellarg($root . '-other')); });
+$dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root, 'url' => '/storage'], 'other' => ['driver' => 'local', 'root' => $root . '-other', 'url' => '/storage2']]);
 $meta = new StorageMetadataHandler($dm);
 $secret = str_repeat('s', 40);
 $_ENV['FLUXFILES_SECRET'] = $secret;
 
-function ctx(DiskManager $dm, $meta, string $secret): RouteContext {
-    $claims = new Claims('u1', ['read', 'write', 'delete', 'audit'], ['local'], '', 50, null, 0, false);
+function ctx(DiskManager $dm, $meta, string $secret, ?Claims $claims = null): RouteContext {
+    $claims ??= new Claims('u1', ['read', 'write', 'delete', 'audit'], ['local', 'other'], '', 50, null, 0, false);
     $fm = FileManagerFactory::wire(new FileManager($dm, $claims, $meta), $claims, $dm, $meta, $secret);
-    return new RouteContext('GET', '/api/fm/audit/export', $fm, $meta, $dm, $claims, new AuditLogStorage($meta, ['local']), new ChunkUploader($dm), new QuotaManager($dm));
+    return new RouteContext('GET', '/api/fm/audit/export', $fm, $meta, $dm, $claims, new AuditLogStorage($meta, $claims->allowedDisks), new ChunkUploader($dm), new QuotaManager($dm));
 }
 function useModule(string $id, string $class): void {
     ModuleRegistry::register($id, $class);
@@ -381,25 +397,44 @@ function tagArgs(array $args, RouteContext $c): array {
     return $out;
 }
 
-test('parity: every compliance route hands a level-1 and a level-2 module the same request values', function () use ($rows, $dm, $meta, $secret) {
-    assertEqual(11, count($rows));
+/** The same table aimed at another disk: a handler that hard-codes `local` fails it. */
+$rowsOther = array_values(array_filter($rows, fn ($r) => isset($r[3]['disk']) || isset($r[4]['disk']) || str_starts_with($r[0], 'auditExport')));
+array_walk_recursive($rowsOther, static function (&$v) { if ($v === 'local') { $v = 'other'; } });
+
+function runParity(array $rows, string $tag, DiskManager $dm, $meta, string $secret, ?Claims $claims, bool $scoped): void {
     foreach ($rows as [$label, $handler, $id, $get, $body, $v1, $v2]) {
+        if ($scoped && $label === 'auditPurge') { continue; } // admin-only: refused for a scoped token (tested below)
         foreach ([1 => [$v1, 'L1'], 2 => [$v2, 'L2']] as $level => [$expect, $prefix]) {
             ModuleRegistry::reset();
             Rec::$calls = [];
             useModule($id, $prefix . ($id === 'legal-hold' ? 'LegalHold' : 'AuditExport'));
             $_GET = $get;
-            $c = ctx($dm, $meta, $secret);
+            $c = ctx($dm, $meta, $secret, $claims);
             $res = withBody($body, fn () => $handler($c));
             if ($res !== null) {
-                assertEqual(RET['ok'], $res['ok'], "{$label} L{$level}: the module's result is returned");
+                assertEqual(RET['ok'], $res['ok'], "{$tag} {$label} L{$level}: the module's result is returned");
             }
-            assertEqual(1, count(Rec::$calls), "{$label} L{$level}: exactly one module call");
+            assertEqual(1, count(Rec::$calls), "{$tag} {$label} L{$level}: exactly one module call");
             [$name, $args] = Rec::$calls[0];
-            assertEqual($expect[0], $name, "{$label} L{$level}: method");
-            assertEqual($expect[1], tagArgs($args, $c), "{$label} L{$level}: arguments");
+            assertEqual($expect[0], $name, "{$tag} {$label} L{$level}: method");
+            assertEqual($expect[1], tagArgs($args, $c), "{$tag} {$label} L{$level}: arguments");
         }
     }
+}
+
+test('parity: every compliance route hands a level-1 and a level-2 module the same request values (disk local, unscoped token)', function () use ($rows, $dm, $meta, $secret) {
+    assertEqual(11, count($rows));
+    runParity($rows, 'local', $dm, $meta, $secret, null, false);
+});
+
+test('parity: the same on disk `other` (nothing hard-codes `local`)', function () use ($rowsOther, $dm, $meta, $secret) {
+    runParity($rowsOther, 'other', $dm, $meta, $secret, null, false);
+});
+
+test('parity: a prefixed (scoped) token reaches the module with its own Claims, on both disks', function () use ($rows, $rowsOther, $dm, $meta, $secret) {
+    $scoped = new Claims('u1', ['read', 'write', 'delete', 'audit'], ['local', 'other'], 'users/1', 50, null, 0, false);
+    runParity($rows, 'scoped local', $dm, $meta, $secret, $scoped, true);
+    runParity($rowsOther, 'scoped other', $dm, $meta, $secret, $scoped, true);
 });
 
 test('a level-2 module with ONLY the new interfaces works on every route (no level-1 method needed)', function () use ($rows, $dm, $meta, $secret) {
@@ -493,6 +528,98 @@ test('the permission checks still come before the gate (a token without audit ne
     }
 });
 
+// ── route guards that live in core (they must not depend on the module) ─────
+
+test('every disk-taking route refuses a disk the token lacks (403 disk_not_allowed) before the module', function () use ($rows, $dm, $meta, $secret) {
+    foreach ($rows as [$label, $handler, $id, $get, $body]) {
+        $get = array_map(fn ($v) => $v === 'local' ? 'nope' : $v, $get);
+        $body = array_map(fn ($v) => $v === 'local' ? 'nope' : $v, $body);
+        ModuleRegistry::reset();
+        useModule($id, $id === 'legal-hold' ? L2LegalHold::class : L2AuditExport::class);
+        if (str_starts_with($label, 'auditExport') || !isset($get['disk']) && !isset($body['disk'])) { continue; } // no disk parameter
+        $_GET = $get;
+        assertEqual('disk_not_allowed', apiCode(fn () => withBody($body, fn () => $handler(ctx($dm, $meta, $secret)))), $label);
+        assertEqual([], Rec::$calls, $label);
+    }
+});
+
+test('purge: no cutoff -> 400 audit_purge_no_cutoff before the module; a token audit_retention_days supplies one', function () use ($dm, $meta, $secret) {
+    useModule('audit-export', L2AuditExport::class);
+    assertEqual('audit_purge_no_cutoff', apiCode(fn () => withBody(['disk' => 'local'], fn () => ComplianceHandlers::auditPurge(ctx($dm, $meta, $secret)))));
+    assertEqual('audit_purge_no_cutoff', apiCode(fn () => withBody(['disk' => 'local', 'before' => ''], fn () => ComplianceHandlers::auditPurge(ctx($dm, $meta, $secret)))));
+    assertEqual('audit_purge_no_cutoff', apiCode(fn () => withBody(['disk' => 'local', 'before' => 0], fn () => ComplianceHandlers::auditPurge(ctx($dm, $meta, $secret)))));
+    assertEqual([], Rec::$calls, 'the module did not run');
+    $c = Claims::fromJwtPayload((object) ['sub' => 'u1', 'perms' => ['audit'], 'disks' => ['local'], 'prefix' => '', 'audit_retention_days' => 30]);
+    $t0 = time();
+    withBody(['disk' => 'local'], fn () => ComplianceHandlers::auditPurge(ctx($dm, $meta, $secret, $c)));
+    $before = Rec::$calls[0][1][2];
+    assertTrue(abs($before - ($t0 - 30 * 86400)) <= 5, 'cutoff = now - audit_retention_days');
+});
+
+test('purge and verify are admin-only: a path-scoped token is refused 403 before the module', function () use ($dm, $meta, $secret) {
+    useModule('audit-export', L2AuditExport::class);
+    $scoped = new Claims('u1', ['audit'], ['local'], 'users/1', 50, null, 0, false);
+    assertEqual('forbidden', apiCode(fn () => withBody(['disk' => 'local', 'before' => 1000], fn () => ComplianceHandlers::auditPurge(ctx($dm, $meta, $secret, $scoped)))));
+    assertEqual('forbidden', apiCode(function () use ($dm, $meta, $secret, $scoped) { $_GET = ['disk' => 'local']; ComplianceHandlers::auditVerify(ctx($dm, $meta, $secret, $scoped)); }));
+    assertEqual([], Rec::$calls);
+});
+
+test('a live retention sweep writes one retention_<action> audit line per trashed/deleted item (both levels, scoped key); a dry run writes none', function () use ($dm, $meta, $secret) {
+    $items = [
+        ['path' => 'old/a.txt', 'action' => 'trash', 'age_days' => 40, 'result' => 'trashed'],
+        ['path' => 'old/b.txt', 'action' => 'delete', 'age_days' => 90, 'result' => 'deleted'],
+        ['path' => 'old/c.txt', 'action' => 'trash', 'age_days' => 41, 'result' => 'held'],
+    ];
+    foreach (['L1LegalHold', 'L2LegalHold'] as $cls) {
+        foreach ([false, true] as $dry) {
+            ModuleRegistry::reset();
+            useModule('legal-hold', $cls);
+            Rec::$ret = ['items' => $items] + RET;
+            $claims = new Claims('u1', ['read', 'write', 'delete', 'audit'], ['local'], 'users/1', 50, null, 0, false);
+            $m = new StorageMetadataHandler($dm);
+            $c = ctx($dm, $m, $secret, $claims);
+            withBody(['disk' => 'local', 'dry_run' => $dry], fn () => ComplianceHandlers::retentionRun($c));
+            $rows = array_values(array_filter($m->readAudit('local'), fn ($r) => str_starts_with((string) ($r['action'] ?? ''), 'retention_')));
+            if ($dry) {
+                assertEqual([], $rows, "{$cls} dry run");
+                continue;
+            }
+            $got = array_map(fn ($r) => [$r['action'], $r['file_key'], $r['detail'] ?? null], $rows);
+            sort($got);
+            assertEqual([['retention_delete', 'users/1/old/b.txt', 'age_days=90'], ['retention_trash', 'users/1/old/a.txt', 'age_days=40']], $got, "{$cls} live");
+            $m->purgeAuditBefore('local', time() + 10); // fresh log for the next iteration
+        }
+    }
+});
+
+test('ModuleHost::auditEntries: scoped to the token (path prefix) and to ITS disks, not a fixed list', function () use ($dm, $secret) {
+    $m = new StorageMetadataHandler($dm);
+    $claims = new Claims('u1', ['read', 'audit'], ['local', 'other'], 'users/1', 50, null, 0, false);
+    $c = ctx($dm, $m, $secret, $claims);
+    $log = new AuditLogStorage($m, ['local', 'other']);
+    $log->log('u1', 'upload', 'local', 'users/1/a.txt');
+    $log->log('u1', 'upload', 'other', 'users/1/b.txt');
+    $log->log('u2', 'upload', 'local', 'users/2/secret.txt');
+    $log->log('u2', 'upload', 'other', 'users/2/secret2.txt');
+    $got = array_map(fn ($r) => $r['file_key'], ModuleDispatch::host($c)->auditEntries());
+    sort($got);
+    assertEqual(['users/1/a.txt', 'users/1/b.txt'], $got, 'both disks, only the prefix');
+    // A token limited to one disk sees only that disk.
+    $one = new Claims('u1', ['read', 'audit'], ['other'], '', 50, null, 0, false);
+    $got = array_map(fn ($r) => $r['file_key'], ModuleDispatch::host(ctx($dm, $m, $secret, $one))->auditEntries());
+    sort($got);
+    assertEqual(['users/1/b.txt', 'users/2/secret2.txt'], $got, 'only its disk');
+});
+
+test('ModuleHost::auditEntries enforces the audit permission itself (a read-only host hands out nothing)', function () use ($dm, $secret) {
+    $m = new StorageMetadataHandler($dm);
+    (new AuditLogStorage($m, ['local']))->log('u1', 'upload', 'local', 'a.txt');
+    $ro = new Claims('u1', ['read', 'write', 'delete'], ['local'], '', 50, null, 0, false);
+    $host = ModuleDispatch::host(ctx($dm, $m, $secret, $ro));
+    assertEqual('permission_denied', apiCode(fn () => $host->auditEntries()));
+    assertEqual('permission_denied', apiCode(fn () => $host->auditEntries(['action' => 'upload'])));
+});
+
 // ── SSO: pre-auth ──────────────────────────────────────────────────────────
 
 test('sso: server() returns a level-2 module and a level-1 module; bare/partial modules are 501, never a fatal', function () {
@@ -507,6 +634,15 @@ test('sso: server() returns a level-2 module and a level-1 module; bare/partial 
         ModuleRegistry::register('sso', $cls);
         assertEqual('module_update_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, $method, $lic)), "{$cls}::{$method}");
     }
+});
+
+test('sso: server() judges the level: an interface at level 1 is held to the callable check; a private method is 501', function () {
+    $lic = new LicAll();
+    ModuleRegistry::register('sso', UnversionedSso::class);
+    assertTrue(ModuleDispatch::server('sso', M\SsoProvider::class, 'exchange', $lic) instanceof UnversionedSso);
+    ModuleRegistry::reset();
+    ModuleRegistry::register('sso', PrivateSso::class);
+    assertEqual('module_update_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, 'login', $lic)));
 });
 
 test('sso: server() keeps layers 1+2 (501 not installed, 402 unlicensed) and refuses a newer API level', function () {

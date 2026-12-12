@@ -22,8 +22,8 @@ use FluxFiles\ModuleHost;
 interface FixityProvider
 {
     /**
-     * @param array<int,array<string,mixed>>|callable(?int):array<int,array<string,mixed>> $auditEntries
+     * @param array<int,array<string,mixed>>|callable(?int):array<int,array<string,mixed>> $auditEntries the disk's audit rows, or a loader taking a `since` timestamp
      * @return array<string,mixed>
      */
-    public function runFixityCheckWithHost(ModuleHost $host, string $disk, $auditEntries, int $budgetBytes, bool $rebaseline): array;
+    public function runFixityCheckWithHost(ModuleHost $host, string $disk, array|callable $auditEntries, int $budgetBytes, bool $rebaseline): array;
 }

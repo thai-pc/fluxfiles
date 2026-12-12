@@ -283,13 +283,16 @@ final class ModuleHost
     /**
      * The audit history this token may see (live + archived, scoped and filtered like
      * `GET /api/fm/audit/export`; capped at AuditLogStorage::MAX_EXPORT). For the
-     * `audit-export` module's download.
+     * `audit-export` module's download. Needs the `audit` permission (403
+     * `permission_denied`), so a host built for a read-only token never hands out audit rows,
+     * whatever route the module is called from.
      *
      * @param array{action?:?string,from?:?string,to?:?string,path?:?string,actor?:?string} $filters
      * @return array<int,array<string,mixed>>
      */
     public function auditEntries(array $filters = []): array
     {
+        $this->fm->access()->assertPerm('audit');
         return (new AuditLogStorage($this->meta, $this->claims->allowedDisks))->exportAll($this->claims, $filters);
     }
 
