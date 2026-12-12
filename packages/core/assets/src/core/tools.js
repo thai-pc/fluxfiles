@@ -22,6 +22,7 @@ export function tools() {
         // FluxFiles ships no terminal of its own: the entry shows only when the token
         // carries `terminal_pty_url` (the operator's own ttyd/gotty/wetty).
         showTerminal: false,
+        _embedOpening: {},     // per dialog: a chunk load is in flight, a second click must not open twice
 
         // Self-hosted PTY server URL from the token. Only http(s) is honored (no
         // javascript:/data:). Empty → no terminal entry.
@@ -91,7 +92,20 @@ export function tools() {
             const u = String((this._tokenPayload() || {}).pdf_tools_url || '');
             return /^https?:\/\//i.test(u) ? u : '';
         },
-        openPdfTools() { if (this.pdfToolsUrl) this.showPdfTools = true; },
+        // The four embed dialogs (terminal, PDF tools, office, e-sign: template, iframes) are the
+        // lazy chunk assets/src/features/embeds; these stubs load it on first use. The flags, the
+        // URL getters and the close*() stay here: the toolbar, the registry and the key handlers
+        // read them while the chunk is unloaded. Click-time state (the office/e-sign document URL,
+        // which the token's URL claim and the selection may change while the chunk loads) is
+        // captured here and handed to the chunk.
+        async _openEmbed(method, ...args) {
+            if (this._embedOpening[method]) return;
+            this._embedOpening[method] = true;
+            let ok;
+            try { ok = await this.ensureFeature('embeds', [method]); } finally { this._embedOpening[method] = false; }
+            if (ok) this[method](...args);
+        },
+        openPdfTools() { if (this.pdfToolsUrl) return this._openEmbed('_openPdfTools'); },
         closePdfTools() { this.showPdfTools = false; },
 
         // Optional self-hosted office suite URL (Collabora/OnlyOffice) from the token.
@@ -118,11 +132,10 @@ export function tools() {
             // Substitute {url} with the file's (presigned) URL; if no placeholder, the
             // operator's server is embedded as-is.
             const base = this.officeUrl;
-            this.officeSrc = base.indexOf('{url}') !== -1
+            const src = base.indexOf('{url}') !== -1
                 ? base.replace('{url}', encodeURIComponent(this._absUrl(file.url) || ''))
                 : base;
-            this.officeFileName = file.name || '';
-            this.showOffice = true;
+            return this._openEmbed('_openOffice', src, file.name || '');
         },
         closeOffice() { this.showOffice = false; this.officeSrc = ''; },
 
@@ -146,16 +159,15 @@ export function tools() {
         openEsign(file) {
             if (!this.canEsign(file)) return;
             const base = this.esignUrl;
-            this.esignSrc = base.indexOf('{url}') !== -1
+            const src = base.indexOf('{url}') !== -1
                 ? base.replace('{url}', encodeURIComponent(this._absUrl(file.url) || ''))
                 : base;
-            this.esignFileName = file.name || '';
-            this.showEsign = true;
+            return this._openEmbed('_openEsign', src, file.name || '');
         },
         closeEsign() { this.showEsign = false; this.esignSrc = ''; },
 
         openTerminal() {
-            if (this.canTerminal) this.showTerminal = true;
+            if (this.canTerminal) return this._openEmbed('_openTerminal');
         },
         closeTerminal() {
             this.showTerminal = false;
