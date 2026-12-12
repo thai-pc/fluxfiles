@@ -34,6 +34,7 @@ entry's `> Released:` line names the exact tags it shipped.
 - **Core, internal:** the quota, virus/DLP scan and version-snapshot helpers moved from `FileManager` into `Files\WriteGuard` unchanged; `FileManager` keeps private forwarders.
 - **Core, internal:** the write bookkeeping (metadata/index sidecars, the index batch and bulk windows, version-history moves/purges, cached variants, kept pre-watermark originals, `recordModuleWrite`) moved from `FileManager` into `Files\MetaSync` unchanged (no behaviour change); `FileManager` keeps private forwarders and the public `withIndexBatch()`.
 - **Core, internal:** the URL-building code (clean-original/stream/presigned GET URLs, the permanent embed URL, the on-demand `/img` endpoint and srcset, cached variants) moved from `FileManager` into `Files\MediaUrl` unchanged (no behaviour change); `FileManager` keeps private forwarders and the public static `presignContentType()`.
+- **Core, internal:** the folder listing (`list()` with paging, sort, type filter and the S3 shortcuts, plus `findDuplicates()` and the `visibleFiles()` walk) moved from `FileManager` into `Files\Listing` unchanged (no behaviour change); `FileManager` keeps the public methods and the `LIST_SORTS`/`LIST_TYPES` constants.
 
 ## [1.0.84] — 2026-12-11
 
