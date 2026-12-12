@@ -2,7 +2,6 @@
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 export function selection(env) {
-    const { _selMemo } = env;
     return {
         // Multi-select: send selected items as array (when config.multiple)
         selectMultiple() {
@@ -20,11 +19,9 @@ export function selection(env) {
         toggleSelect(file, event) {
             if (event && (event.ctrlKey || event.metaKey)) {
                 const idx = this.selected.findIndex(s => s.key === file.key);
-                if (idx >= 0) {
-                    this.selected.splice(idx, 1);
-                } else {
-                    this.selected.push(file);
-                }
+                this._setSelected(idx >= 0
+                    ? this.selected.filter((_, i) => i !== idx)
+                    : [...this.selected, file]);
             } else {
                 this.selected = [file];
                 // Show detail panel — user clicks "Select" or picks a variant to confirm
@@ -45,14 +42,20 @@ export function selection(env) {
             }
         },
 
+        // The one place the selection changes. Replaces the backing array and applies only
+        // the keys that were added or removed to the reactive selectedMap.
+        _setSelected(arr) {
+            const next = Array.isArray(arr) ? arr : [];
+            const prev = env._selKeys;
+            const cur = new Set(next.map(s => s.key));
+            for (const k of prev) if (!cur.has(k)) delete this.selectedMap[k];
+            for (const k of cur) if (!prev.has(k)) this.selectedMap[k] = true;
+            env._selKeys = cur;
+            this._sel = next;
+        },
+
         isSelected(file) {
-            const sel = this.selected;
-            if (_selMemo.arr !== sel || _selMemo.len !== sel.length) {
-                _selMemo.arr = sel;
-                _selMemo.len = sel.length;
-                _selMemo.keys = new Set(sel.map(s => s.key));
-            }
-            return _selMemo.keys.has(file.key);
+            return !!this.selectedMap[file.key];
         },
 
         // Select all / deselect all (folders + files)
@@ -88,11 +91,7 @@ export function selection(env) {
                     const range = allItems.slice(start, end + 1);
 
                     const keys = new Set(this.selected.map(s => s.key));
-                    for (const f of range) {
-                        if (!keys.has(f.key)) {
-                            this.selected.push(f);
-                        }
-                    }
+                    this._setSelected([...this.selected, ...range.filter(f => !keys.has(f.key))]);
                     return true;
                 }
             }
@@ -110,11 +109,9 @@ export function selection(env) {
             if (event && (event.ctrlKey || event.metaKey)) {
                 // Multi-select: toggle folder in selection
                 const idx = this.selected.findIndex(s => s.key === folder.key);
-                if (idx >= 0) {
-                    this.selected.splice(idx, 1);
-                } else {
-                    this.selected.push(folder);
-                }
+                this._setSelected(idx >= 0
+                    ? this.selected.filter((_, i) => i !== idx)
+                    : [...this.selected, folder]);
             } else {
                 // Single click: select only this folder, show in detail
                 this.selected = [folder];

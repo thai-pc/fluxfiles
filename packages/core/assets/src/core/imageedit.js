@@ -26,6 +26,7 @@ export function imageedit() {
                     const idx = this.files.findIndex(f => f.key === this.detailFile.key);
                     if (idx >= 0) {
                         this.files[idx].meta = { ...this.detailFile.meta };
+                        this.metaRev++;
                     }
                 }
                 this.postMessage('FM_EVENT', {
@@ -46,6 +47,7 @@ export function imageedit() {
             if (this.detailFile) {
                 const tagsStr = this.aiTags.join(', ');
                 this.detailFile.meta = { ...this.metaForm, tags: tagsStr };
+                this.metaRev++;
                 // Save updated tags
                 this.api('PUT', '/api/fm/metadata', {
                     disk: this.currentDisk,

@@ -2,7 +2,7 @@
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 export function listview(env, FM_COLLATOR) {
-    const { _sortMemo } = env;
+    const { _sortMemo, _filterMemo } = env;
     return {
         formatSize(bytes) {
             if (!bytes) return '0 B';
@@ -93,6 +93,7 @@ export function listview(env, FM_COLLATOR) {
             const sig = this.sortBy + '|' + this.sortDir + '|' + this._listRev;
             const src = slot.src;
             if (slot.out && slot.sig === sig && src.length === arr.length) {
+                if (src === arr) return slot.out;   // the filter memo handed back the same array
                 let same = true;
                 for (let i = 0; i < arr.length; i++) {
                     if (src[i] !== arr[i]) { same = false; break; }
@@ -107,28 +108,44 @@ export function listview(env, FM_COLLATOR) {
 
         get filteredFiles() {
             const q = (this.searchQuery || '').toLowerCase();
-            const arr = this.files.filter(f => {
-                if (!this._matchTypeFilter(f)) return false;
-                // Picker with allowedTypes: hide what could not be selected anyway.
-                if (!this._typeAllowed(f)) return false;
-                if (!q) return true;
-                const name = (f.name != null && f.name !== '') ? String(f.name) : '';
-                if (name.toLowerCase().includes(q)) return true;
-                if (f.key && String(f.key).toLowerCase().includes(q)) return true;
-                if (f.meta) {
-                    const m = f.meta;
-                    const fields = [
-                        this._searchableMetaField(m.title),
-                        this._searchableMetaField(m.alt_text),
-                        this._searchableMetaField(m.caption),
-                        this._searchableMetaField(m.tags),
-                    ];
-                    for (const s of fields) {
-                        if (s && s.toLowerCase().includes(q)) return true;
+            // Every input the filter pass reads. A hit returns the same array, so the
+            // 6+ templates reading this getter share one pass (and x-for sees no change),
+            // and the sort memo below short-circuits on identity. `metaRev` covers the
+            // in-place edits of `file.meta` that the search also matches against.
+            const files = this.files;
+            const key = [q, this.typeFilter, this.config && this.config.mode,
+                this._allowedTypeList().join('\n'), this.metaRev, files.length].join('\u0001');
+            const slot = _filterMemo.files;
+            let arr;
+            if (slot.out && slot.src === files && slot.key === key) {
+                arr = slot.out;
+            } else {
+                arr = files.filter(f => {
+                    if (!this._matchTypeFilter(f)) return false;
+                    // Picker with allowedTypes: hide what could not be selected anyway.
+                    if (!this._typeAllowed(f)) return false;
+                    if (!q) return true;
+                    const name = (f.name != null && f.name !== '') ? String(f.name) : '';
+                    if (name.toLowerCase().includes(q)) return true;
+                    if (f.key && String(f.key).toLowerCase().includes(q)) return true;
+                    if (f.meta) {
+                        const m = f.meta;
+                        const fields = [
+                            this._searchableMetaField(m.title),
+                            this._searchableMetaField(m.alt_text),
+                            this._searchableMetaField(m.caption),
+                            this._searchableMetaField(m.tags),
+                        ];
+                        for (const s of fields) {
+                            if (s && s.toLowerCase().includes(q)) return true;
+                        }
                     }
-                }
-                return false;
-            });
+                    return false;
+                });
+                slot.src = files;
+                slot.key = key;
+                slot.out = arr;
+            }
             // Server-ordered pages are already in order; re-sorting them here would
             // move every new page's rows into the middle as it arrives.
             return this._listOrderLocal ? this._memoSorted(_sortMemo.files, arr, a => this._sortFiles(a)) : arr;
@@ -203,12 +220,23 @@ export function listview(env, FM_COLLATOR) {
         get filteredFolders() {
             // Folders are always listed regardless of type filter; we only apply search filter + sort.
             const q = (this.searchQuery || '').toLowerCase();
-            const arr = q ? this.folders.filter(f => {
-                const name = (f.name != null && f.name !== '') ? String(f.name) : '';
-                if (name.toLowerCase().includes(q)) return true;
-                if (f.key && String(f.key).toLowerCase().includes(q)) return true;
-                return false;
-            }) : this.folders.slice();
+            const folders = this.folders;
+            const key = q + '\u0001' + folders.length;
+            const slot = _filterMemo.folders;
+            let arr;
+            if (slot.out && slot.src === folders && slot.key === key) {
+                arr = slot.out;
+            } else {
+                arr = q ? folders.filter(f => {
+                    const name = (f.name != null && f.name !== '') ? String(f.name) : '';
+                    if (name.toLowerCase().includes(q)) return true;
+                    if (f.key && String(f.key).toLowerCase().includes(q)) return true;
+                    return false;
+                }) : folders.slice();
+                slot.src = folders;
+                slot.key = key;
+                slot.out = arr;
+            }
             if (!this._listOrderLocal) return arr;   // server order (see filteredFiles)
             // For folders, 'size'/'type' sort falls back to name (folders have no size/type).
             return this._memoSorted(_sortMemo.folders, arr, a => this._sortFolders(a));

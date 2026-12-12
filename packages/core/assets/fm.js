@@ -15,9 +15,12 @@
       // Memo slots for the sorted list getters (kept out of the reactive state on
       // purpose: writing them from a getter would re-trigger the effects reading it).
       _sortMemo: { files: { src: null, sig: "", out: null }, folders: { src: null, sig: "", out: null } },
-      // Set of selected keys behind isSelected(), rebuilt when `selected` changes
-      // identity or length (every mutation site replaces it or push/splices it).
-      _selMemo: { arr: null, len: -1, keys: null },
+      // Output of the filter pass behind filteredFiles / filteredFolders, keyed on every input
+      // it reads (see listview.js). Plain slots for the same reason as _sortMemo.
+      _filterMemo: { files: { key: null, out: null }, folders: { key: null, out: null } },
+      // Keys currently set in the reactive `selectedMap`, so _setSelected() can apply just the
+      // difference (a key that did not change must not wake the card that renders it).
+      _selKeys: /* @__PURE__ */ new Set(),
       LOCALE: window.__FM_LOCALE__ || { locale: "en", dir: "ltr", messages: {} }
     };
   }
@@ -36,7 +39,18 @@
       currentPath: "",
       files: [],
       folders: [],
-      selected: [],
+      _sel: [],
+      // backing array of the `selected` accessor (see _setSelected)
+      // { key: true } for every selected item. Cards bind `selectedMap[file.key]`, so a click
+      // wakes the one or two cards whose state changed instead of every card in the grid.
+      selectedMap: /* @__PURE__ */ Object.create(null),
+      // null prototype: a file named `constructor` or `__proto__` must not read as selected
+      get selected() {
+        return this._sel;
+      },
+      set selected(v) {
+        this._setSelected(v);
+      },
       view: "grid",
       loading: false,
       loadError: null,
@@ -51,6 +65,8 @@
       // Drag-to-move
       dragItem: null,
       // the file/folder being dragged (internal move)
+      dragKey: null,
+      // dragItem.key, read by the cards so only the dragged one re-renders
       dropTarget: null,
       // dir key currently hovered as a drop target
       token: "",
@@ -66,6 +82,8 @@
       // 'asc' | 'desc'
       _listRev: 0,
       // bumped when a listed row's sort key changes in place (see _memoSorted)
+      metaRev: 0,
+      // bumped whenever a listed row's `meta` is replaced in place (search reads it)
       typeFilter: "all",
       // 'all' | 'image' | 'video' | 'audio' | 'document' | 'other'
       sortMenuOpen: false,
@@ -102,6 +120,8 @@
       // shift-range, counts, drag of the selection) work on filteredFiles, not the DOM.
       RENDER_CHUNK: 300,
       fileRenderCap: 300,
+      folderRenderCap: 300,
+      // same cap for the folder cards (a 10k-folder listing was uncapped)
       _renderObserver: null,
       showBackToTop: false,
       _scrollTicking: false,
@@ -349,6 +369,9 @@
           } catch (_) {
           }
         });
+        for (const k of ["searchQuery", "typeFilter", "sortBy", "sortDir"]) {
+          this.$watch(k, () => this._resetRenderCaps());
+        }
         this.applyBranding();
         this.$watch("token", () => this.applyBranding());
         this.$watch("detailFile", (v) => {
@@ -828,7 +851,7 @@
         this.listCursor = null;
         if (!keepView) {
           this.listTotal = 0;
-          this.fileRenderCap = this.RENDER_CHUNK;
+          this._resetRenderCaps();
         }
         try {
           const res = await this.api("GET", this._listQuery(view));
@@ -936,6 +959,15 @@
         const all = this.filteredFiles;
         return !this.autoLoadSupported || all.length <= this.fileRenderCap ? all : all.slice(0, this.fileRenderCap);
       },
+      get visibleFolders() {
+        const all = this.filteredFolders;
+        return !this.autoLoadSupported || all.length <= this.folderRenderCap ? all : all.slice(0, this.folderRenderCap);
+      },
+      // Back to the first chunk of cards (a new search, filter or sort starts a new list).
+      _resetRenderCaps() {
+        this.fileRenderCap = this.RENDER_CHUNK;
+        this.folderRenderCap = this.RENDER_CHUNK;
+      },
       observeRenderSentinel(el) {
         if (!this.autoLoadSupported) return;
         if (this._renderObserver) this._renderObserver.disconnect();
@@ -947,8 +979,11 @@
       // Render one more chunk; the observer only fires on a change of visibility, so
       // re-check by hand after the DOM updated (a tall screen can still show the sentinel).
       _growRender(el) {
-        if (this.fileRenderCap >= this.filteredFiles.length) return;
-        this.fileRenderCap += this.RENDER_CHUNK;
+        const moreFiles = this.fileRenderCap < this.filteredFiles.length;
+        const moreFolders = this.folderRenderCap < this.filteredFolders.length;
+        if (!moreFiles && !moreFolders) return;
+        if (moreFiles) this.fileRenderCap += this.RENDER_CHUNK;
+        if (moreFolders) this.folderRenderCap += this.RENDER_CHUNK;
         this.$nextTick(() => {
           const root = el.closest(".ff-content");
           if (root && el.isConnected && el.offsetParent !== null && el.getBoundingClientRect().top - root.getBoundingClientRect().bottom < 800) {
@@ -1194,6 +1229,7 @@
       // ── Drag a file/folder onto a folder (sidebar or grid) to move it ────
       onItemDragStart(item, ev) {
         this.dragItem = item;
+        this.dragKey = item.key;
         try {
           ev.dataTransfer.effectAllowed = "move";
           ev.dataTransfer.setData("application/x-fluxfiles", item.key);
@@ -1202,6 +1238,7 @@
       },
       onItemDragEnd() {
         this.dragItem = null;
+        this.dragKey = null;
         this.dropTarget = null;
       },
       // Only react to OUR internal drags — an OS file drag (upload) has no dragItem.
@@ -1222,6 +1259,7 @@
         if (ev) ev.preventDefault();
         const dragged = this.dragItem;
         this.dragItem = null;
+        this.dragKey = null;
         this.dropTarget = null;
         const items = this.selected.some((s) => s.key === dragged.key) && this.selected.length > 1 ? [...this.selected] : [dragged];
         await this.moveItemsTo(items, targetKey);
@@ -1610,7 +1648,6 @@
 
   // src/core/selection.js
   function selection(env) {
-    const { _selMemo } = env;
     return {
       // Multi-select: send selected items as array (when config.multiple)
       selectMultiple() {
@@ -1626,11 +1663,7 @@
       toggleSelect(file, event) {
         if (event && (event.ctrlKey || event.metaKey)) {
           const idx = this.selected.findIndex((s) => s.key === file.key);
-          if (idx >= 0) {
-            this.selected.splice(idx, 1);
-          } else {
-            this.selected.push(file);
-          }
+          this._setSelected(idx >= 0 ? this.selected.filter((_, i) => i !== idx) : [...this.selected, file]);
         } else {
           this.selected = [file];
           this.detailFile = file;
@@ -1649,14 +1682,19 @@
           }
         }
       },
+      // The one place the selection changes. Replaces the backing array and applies only
+      // the keys that were added or removed to the reactive selectedMap.
+      _setSelected(arr) {
+        const next = Array.isArray(arr) ? arr : [];
+        const prev = env._selKeys;
+        const cur = new Set(next.map((s) => s.key));
+        for (const k of prev) if (!cur.has(k)) delete this.selectedMap[k];
+        for (const k of cur) if (!prev.has(k)) this.selectedMap[k] = true;
+        env._selKeys = cur;
+        this._sel = next;
+      },
       isSelected(file) {
-        const sel = this.selected;
-        if (_selMemo.arr !== sel || _selMemo.len !== sel.length) {
-          _selMemo.arr = sel;
-          _selMemo.len = sel.length;
-          _selMemo.keys = new Set(sel.map((s) => s.key));
-        }
-        return _selMemo.keys.has(file.key);
+        return !!this.selectedMap[file.key];
       },
       // Select all / deselect all (folders + files)
       selectAll() {
@@ -1686,11 +1724,7 @@
             const end = Math.max(lastIdx, currIdx);
             const range = allItems.slice(start, end + 1);
             const keys = new Set(this.selected.map((s) => s.key));
-            for (const f of range) {
-              if (!keys.has(f.key)) {
-                this.selected.push(f);
-              }
-            }
+            this._setSelected([...this.selected, ...range.filter((f) => !keys.has(f.key))]);
             return true;
           }
         }
@@ -1705,11 +1739,7 @@
       toggleFolderSelect(folder, event) {
         if (event && (event.ctrlKey || event.metaKey)) {
           const idx = this.selected.findIndex((s) => s.key === folder.key);
-          if (idx >= 0) {
-            this.selected.splice(idx, 1);
-          } else {
-            this.selected.push(folder);
-          }
+          this._setSelected(idx >= 0 ? this.selected.filter((_, i) => i !== idx) : [...this.selected, folder]);
         } else {
           this.selected = [folder];
           this.detailFile = folder;
@@ -2419,6 +2449,7 @@
           const idx = this.files.findIndex((f) => f.key === this.detailFile.key);
           if (idx >= 0) {
             this.files[idx].meta = { ...this.metaForm };
+            this.metaRev++;
           }
         } catch (err) {
           console.error("FluxFiles: Save metadata failed", err);
@@ -2457,6 +2488,7 @@
             const idx = this.files.findIndex((f) => f.key === this.detailFile.key);
             if (idx >= 0) {
               this.files[idx].meta = { ...this.detailFile.meta };
+              this.metaRev++;
             }
           }
           this.postMessage("FM_EVENT", {
@@ -2476,6 +2508,7 @@
         if (this.detailFile) {
           const tagsStr = this.aiTags.join(", ");
           this.detailFile.meta = { ...this.metaForm, tags: tagsStr };
+          this.metaRev++;
           this.api("PUT", "/api/fm/metadata", {
             disk: this.currentDisk,
             key: this.detailFile.key,
@@ -3393,6 +3426,7 @@
             caption
           });
           this.ocrTarget.meta = { ...m, caption };
+          this.metaRev++;
           if (this.detailFile && this.detailFile.key === this.ocrTarget.key) {
             this.detailFile.meta = { ...m, caption };
             this.metaForm = { ...this.metaForm, caption };
@@ -3637,7 +3671,7 @@
 
   // src/core/listview.js
   function listview(env, FM_COLLATOR2) {
-    const { _sortMemo } = env;
+    const { _sortMemo, _filterMemo } = env;
     return {
       formatSize(bytes) {
         if (!bytes) return "0 B";
@@ -3716,6 +3750,7 @@
         const sig = this.sortBy + "|" + this.sortDir + "|" + this._listRev;
         const src = slot.src;
         if (slot.out && slot.sig === sig && src.length === arr.length) {
+          if (src === arr) return slot.out;
           let same = true;
           for (let i = 0; i < arr.length; i++) {
             if (src[i] !== arr[i]) {
@@ -3732,27 +3767,45 @@
       },
       get filteredFiles() {
         const q = (this.searchQuery || "").toLowerCase();
-        const arr = this.files.filter((f) => {
-          if (!this._matchTypeFilter(f)) return false;
-          if (!this._typeAllowed(f)) return false;
-          if (!q) return true;
-          const name = f.name != null && f.name !== "" ? String(f.name) : "";
-          if (name.toLowerCase().includes(q)) return true;
-          if (f.key && String(f.key).toLowerCase().includes(q)) return true;
-          if (f.meta) {
-            const m = f.meta;
-            const fields = [
-              this._searchableMetaField(m.title),
-              this._searchableMetaField(m.alt_text),
-              this._searchableMetaField(m.caption),
-              this._searchableMetaField(m.tags)
-            ];
-            for (const s of fields) {
-              if (s && s.toLowerCase().includes(q)) return true;
+        const files = this.files;
+        const key = [
+          q,
+          this.typeFilter,
+          this.config && this.config.mode,
+          this._allowedTypeList().join("\n"),
+          this.metaRev,
+          files.length
+        ].join("");
+        const slot = _filterMemo.files;
+        let arr;
+        if (slot.out && slot.src === files && slot.key === key) {
+          arr = slot.out;
+        } else {
+          arr = files.filter((f) => {
+            if (!this._matchTypeFilter(f)) return false;
+            if (!this._typeAllowed(f)) return false;
+            if (!q) return true;
+            const name = f.name != null && f.name !== "" ? String(f.name) : "";
+            if (name.toLowerCase().includes(q)) return true;
+            if (f.key && String(f.key).toLowerCase().includes(q)) return true;
+            if (f.meta) {
+              const m = f.meta;
+              const fields = [
+                this._searchableMetaField(m.title),
+                this._searchableMetaField(m.alt_text),
+                this._searchableMetaField(m.caption),
+                this._searchableMetaField(m.tags)
+              ];
+              for (const s of fields) {
+                if (s && s.toLowerCase().includes(q)) return true;
+              }
             }
-          }
-          return false;
-        });
+            return false;
+          });
+          slot.src = files;
+          slot.key = key;
+          slot.out = arr;
+        }
         return this._listOrderLocal ? this._memoSorted(_sortMemo.files, arr, (a) => this._sortFiles(a)) : arr;
       },
       isPreviewable(file, type) {
@@ -3820,12 +3873,23 @@
       },
       get filteredFolders() {
         const q = (this.searchQuery || "").toLowerCase();
-        const arr = q ? this.folders.filter((f) => {
-          const name = f.name != null && f.name !== "" ? String(f.name) : "";
-          if (name.toLowerCase().includes(q)) return true;
-          if (f.key && String(f.key).toLowerCase().includes(q)) return true;
-          return false;
-        }) : this.folders.slice();
+        const folders = this.folders;
+        const key = q + "" + folders.length;
+        const slot = _filterMemo.folders;
+        let arr;
+        if (slot.out && slot.src === folders && slot.key === key) {
+          arr = slot.out;
+        } else {
+          arr = q ? folders.filter((f) => {
+            const name = f.name != null && f.name !== "" ? String(f.name) : "";
+            if (name.toLowerCase().includes(q)) return true;
+            if (f.key && String(f.key).toLowerCase().includes(q)) return true;
+            return false;
+          }) : folders.slice();
+          slot.src = folders;
+          slot.key = key;
+          slot.out = arr;
+        }
         if (!this._listOrderLocal) return arr;
         return this._memoSorted(_sortMemo.folders, arr, (a) => this._sortFolders(a));
       },

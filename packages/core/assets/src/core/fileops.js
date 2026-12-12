@@ -310,6 +310,7 @@ export function fileops() {
                 const idx = this.files.findIndex(f => f.key === this.detailFile.key);
                 if (idx >= 0) {
                     this.files[idx].meta = { ...this.metaForm };
+                    this.metaRev++;
                 }
             } catch (err) {
                 console.error('FluxFiles: Save metadata failed', err);
