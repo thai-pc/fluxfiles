@@ -137,6 +137,12 @@ namespace Illuminate\Http {
                 return $key === null ? $this->input : ($this->input[$key] ?? $default);
             }
 
+            /** Laravel's json(): one key of the JSON body (here the merged input). @param mixed $default @return mixed */
+            public function json(?string $key = null, $default = null)
+            {
+                return $this->input($key, $default);
+            }
+
             /** @param mixed $default @return mixed */
             public function query(?string $key = null, $default = null)
             {
@@ -241,6 +247,12 @@ namespace {
                 public function json($data, int $status = 200): \Illuminate\Http\JsonResponse
                 {
                     return new \Illuminate\Http\JsonResponse($data, $status);
+                }
+
+                /** A streamed response: the callback is kept as the content, the test runs it. */
+                public function stream(\Closure $callback, int $status = 200): \Illuminate\Http\Response
+                {
+                    return new \Illuminate\Http\Response($callback, $status);
                 }
             };
         }

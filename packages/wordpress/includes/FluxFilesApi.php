@@ -531,6 +531,8 @@ class FluxFilesApi
         // and a 403 thrown below (token_not_access) must not be audited under the
         // PREVIOUS request's identity.
         $this->lastClaims = null;
+        // One licence resolution per request (core's RequestLicense), see moduleLicense().
+        $this->requestLicense = null;
         $secret = get_option('fluxfiles_secret', '');
         $this->lastRequest = $request;
         $auth   = ($request !== null ? (string) $request->get_header('authorization') : '') ?: self::serverAuthorization();
@@ -564,6 +566,95 @@ class FluxFilesApi
     /** The request those claims belong to, for auditRefusal(). */
     private ?\WP_REST_Request $lastRequest = null;
 
+    /** The FileManager fileManager() built last, for a module host of the same request. */
+    private ?FileManager $lastFm = null;
+
+    /** This request's licence (core's RequestLicense); null on a core that predates it. */
+    private ?\FluxFiles\RequestLicense $requestLicense = null;
+
+    /**
+     * The licence every module gate of this request uses: one resolution (one verify) shared
+     * through core's RequestLicense, which asks the plugin's resolver (FluxFilesPlugin::license());
+     * else (core < 1.14, remove when the floor passes it) FluxFilesPlugin::license() per gate as before.
+     */
+    private function moduleLicense(): \FluxFiles\LicenseCheckInterface
+    {
+        if (!class_exists(\FluxFiles\RequestLicense::class)) {
+            return FluxFilesPlugin::license();
+        }
+        return ($this->requestLicense ??= new \FluxFiles\RequestLicense())->get();
+    }
+
+    /** The RequestLicense object itself (null before core 1.14), for the core APIs that take one. */
+    private function requestLicenseOrNull(): ?\FluxFiles\RequestLicense
+    {
+        if (!class_exists(\FluxFiles\RequestLicense::class)) {
+            return null;
+        }
+        $this->moduleLicense(); // creates it
+        return $this->requestLicense;
+    }
+
+    /**
+     * A FileManager that enforces $claims, for a level-2 module host and the webhook host:
+     * the one fileManager() built for this request, else a fresh one. Null on a core without
+     * ModuleHost (core < 1.14, remove when the floor passes it): there nothing needs it.
+     */
+    private function hostFileManager(\FluxFiles\Claims $claims): ?FileManager
+    {
+        if (!FluxFilesModuleBridge::coreHasHost()) {
+            return null;
+        }
+        return $this->lastFm !== null && $this->lastFm->enforces($claims) ? $this->lastFm : $this->fileManager($claims);
+    }
+
+    /** The module dispatch every module route takes, see {@see FluxFilesModuleBridge}. */
+    private function moduleCall(
+        \FluxFiles\Claims $claims,
+        string $id,
+        string $interface,
+        string $legacyMethod,
+        callable $viaHost,
+        callable $byName,
+        ?callable $mailer = null,
+        ?string $legacyInterface = null
+    ): mixed {
+        return ($this->modulePrepare($claims, $id, $interface, $legacyMethod, $viaHost, $byName, $mailer, $legacyInterface))();
+    }
+
+    /** Gate and decide now, run later (a streaming route must fail before it starts streaming). */
+    private function modulePrepare(
+        \FluxFiles\Claims $claims,
+        string $id,
+        string $interface,
+        string $legacyMethod,
+        callable $viaHost,
+        callable $byName,
+        ?callable $mailer = null,
+        ?string $legacyInterface = null
+    ): \Closure {
+        return FluxFilesModuleBridge::prepare(
+            $this->moduleLicense(),
+            $claims,
+            $id,
+            $interface,
+            $legacyMethod,
+            fn (?\FluxFiles\Mail\MailTransportInterface $transport) => FluxFilesModuleBridge::host(
+                $this->hostFileManager($claims),
+                $claims,
+                $this->diskManager,
+                $this->metaRepo,
+                new AuditLogStorage($this->metaRepo, $claims->allowedDisks),
+                $transport,
+                (string) get_option('fluxfiles_secret', '')
+            ),
+            $viaHost,
+            $byName,
+            $mailer,
+            $legacyInterface
+        );
+    }
+
     private function fileManager(\FluxFiles\Claims $claims): FileManager
     {
         $fm = new FileManager($this->diskManager, $claims, $this->metaRepo);
@@ -574,14 +665,17 @@ class FluxFilesApi
         // On-upload AI auto-tag: only for `ai_auto_tag` tokens AND a configured provider
         // (core's index.php wires it whenever a provider exists; this plugin keeps the
         // stricter, claim-gated policy).
+        // core < 1.14 takes no licence argument (a user function ignores the extra one); remove when the floor passes it.
         \FluxFiles\FileManagerFactory::wire(
             $fm,
             $claims,
             $this->diskManager,
             $this->metaRepo,
             (string) get_option('fluxfiles_secret', ''),
-            $this->aiTagger($claims)
+            $this->aiTagger($claims),
+            $this->requestLicenseOrNull()
         );
+        $this->lastFm = $fm;
 
         // WordPress's REST API only ever resolves under /wp-json/{namespace}/… — never
         // at a bare root path the way standalone's/Laravel's /api/fm/* really is at the
@@ -852,7 +946,17 @@ class FluxFilesApi
      */
     private function dispatchWebhook(\FluxFiles\Claims $claims, string $event, array $context, bool $scopePath = true): void
     {
-        $dispatch = \FluxFiles\FileManagerFactory::webhookDispatcher($claims, (string) get_option('fluxfiles_secret', ''));
+        // The request's FileManager and stores let a level-2 WebhookEvents module get its
+        // ModuleHost; core < 1.14 takes only (claims, secret) and ignores the rest (remove
+        // when the floor passes it).
+        $dispatch = \FluxFiles\FileManagerFactory::webhookDispatcher(
+            $claims,
+            (string) get_option('fluxfiles_secret', ''),
+            $this->requestLicenseOrNull(),
+            $claims->allowWebhooks && $claims->webhookUrl !== '' ? $this->hostFileManager($claims) : null,
+            $this->diskManager,
+            $this->metaRepo
+        );
         if ($dispatch === null) {
             return;
         }
@@ -2047,47 +2151,59 @@ class FluxFilesApi
         try {
             $claims = $this->claims($request);
             $this->rateLimit($claims, !in_array($op, ['list', 'analytics'], true));
-            $mod = \FluxFiles\ModuleRegistry::require($module, FluxFilesPlugin::license(), $claims);
             $secret = (string) get_option('fluxfiles_secret', '');
+            $isShare = $module === 'share';
+            $iface = $isShare ? \FluxFiles\Module\ShareProvider::class : \FluxFiles\Module\IntakeProvider::class;
             $disk = (string) ($request->get_param('disk') ?: 'local');
 
             if ($op === 'list') {
-                return $this->ok($module === 'share'
-                    ? $mod->listShares($this->diskManager, $claims, $disk)
-                    : $mod->listPortals($this->diskManager, $claims, $disk));
+                return $this->ok($this->moduleCall($claims, $module, $iface, $isShare ? 'listShares' : 'listPortals',
+                    static fn ($m, $host) => $isShare ? $m->listSharesWithHost($host, $disk) : $m->listPortalsWithHost($host, $disk),
+                    fn ($m) => $isShare
+                        ? $m->listShares($this->diskManager, $claims, $disk)
+                        : $m->listPortals($this->diskManager, $claims, $disk)));
             }
             if ($op === 'analytics') {
                 $event = $request->get_param('event');
-                return $this->ok($mod->analytics(
-                    $this->diskManager,
-                    $claims,
-                    $disk,
-                    (string) ($request->get_param('jti') ?: ''),
-                    max(1, min(500, (int) ($request->get_param('limit') ?: 100))),
-                    max(0, (int) ($request->get_param('offset') ?: 0)),
-                    $event !== null && $event !== '' ? (string) $event : null
-                ));
+                $jti = (string) ($request->get_param('jti') ?: '');
+                $limit = max(1, min(500, (int) ($request->get_param('limit') ?: 100)));
+                $offset = max(0, (int) ($request->get_param('offset') ?: 0));
+                $event = $event !== null && $event !== '' ? (string) $event : null;
+                return $this->ok($this->moduleCall($claims, $module, $iface, 'analytics',
+                    static fn ($m, $host) => $m->analyticsWithHost($host, $disk, $jti, $limit, $offset, $event),
+                    fn ($m) => $m->analytics($this->diskManager, $claims, $disk, $jti, $limit, $offset, $event)));
             }
             $body = $this->body($request);
             if ($op === 'revoke') {
                 $jti = (string) ($body['jti'] ?? '');
-                $revoked = $module === 'share'
-                    ? $mod->revokeShare($this->diskManager, $claims, $disk, $jti)
-                    : $mod->revokePortal($this->diskManager, $claims, $disk, $jti);
+                $revoked = $this->moduleCall($claims, $module, $iface, $isShare ? 'revokeShare' : 'revokePortal',
+                    static fn ($m, $host) => $isShare ? $m->revokeShareWithHost($host, $disk, $jti) : $m->revokePortalWithHost($host, $disk, $jti),
+                    fn ($m) => $isShare
+                        ? $m->revokeShare($this->diskManager, $claims, $disk, $jti)
+                        : $m->revokePortal($this->diskManager, $claims, $disk, $jti));
                 $this->logAuditQuiet($claims, $module . '_revoke', $disk, '', 'jti=' . $jti);
                 $this->dispatchWebhook($claims, $module . '_revoke', ['disk' => $disk, 'path' => '', 'name' => '']);
                 return $this->ok($revoked);
             }
 
-            $fm = $this->fileManager($claims);
-            $res = $module === 'share'
-                ? $mod->createShare($fm, $this->diskManager, $claims, $secret, $body)
-                : $mod->createPortal($fm, $this->diskManager, $claims, $secret, $body,
-                    // Document requests: the "e-mail the link to my client now" send + its audit line.
-                    is_array($body['request'] ?? null) && !empty($body['request']['send_now']) ? $this->mailer() : null,
-                    function (string $disk, string $key, string $detail) use ($claims): void {
-                        $this->logAuditQuiet($claims, 'notify_sent', $disk, $key, $detail);
-                    });
+            if ($isShare) {
+                $res = $this->moduleCall($claims, 'share', $iface, 'createShare',
+                    static fn ($m, $host) => $m->createShareWithHost($host, $body),
+                    fn ($m) => $m->createShare($this->fileManager($claims), $this->diskManager, $claims, $secret, $body));
+            } else {
+                // Document requests: the "e-mail the link to my client now" send + its audit line.
+                // The transport is built only after the gate passed (building it can log).
+                $mailer = is_array($body['request'] ?? null) && !empty($body['request']['send_now']) ? fn () => $this->mailer() : null;
+                $res = $this->moduleCall($claims, 'intake', $iface, 'createPortal',
+                    static fn ($m, $host) => $m->createPortalWithHost($host, $body),
+                    function ($m, $transport) use ($claims, $secret, $body) {
+                        return $m->createPortal($this->fileManager($claims), $this->diskManager, $claims, $secret, $body, $transport,
+                            function (string $disk, string $key, string $detail) use ($claims): void {
+                                $this->logAuditQuiet($claims, 'notify_sent', $disk, $key, $detail);
+                            });
+                    },
+                    $mailer);
+            }
             // Minting a public link is exactly what an access review must be able to see.
             $this->logAuditQuiet($claims, $module . '_create', $disk, $claims->scopePath((string) ($body['path'] ?? '')));
             $this->dispatchWebhook($claims, $module . '_create', ['disk' => $disk, 'path' => $claims->scopePath((string) ($body['path'] ?? '')), 'name' => basename((string) ($body['path'] ?? ''))]);
@@ -2254,8 +2370,9 @@ class FluxFilesApi
             $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
-            $module = \FluxFiles\ModuleRegistry::require('webhooks', FluxFilesPlugin::license(), $claims);
-            $result = $module->test($claims, (string) get_option('fluxfiles_secret', ''));
+            $result = $this->moduleCall($claims, 'webhooks', \FluxFiles\Module\WebhookDispatcher::class, 'test',
+                static fn ($m, $host) => $m->testWithHost($host),
+                static fn ($m) => $m->test($claims, (string) get_option('fluxfiles_secret', '')));
             $this->logAuditQuiet($claims, 'webhook_test', $claims->allowedDisks[0] ?? 'local', '');
             $this->dispatchWebhook($claims, 'webhook_test', ['disk' => $claims->allowedDisks[0] ?? 'local', 'path' => '', 'name' => '']);
 
@@ -2384,16 +2501,11 @@ class FluxFilesApi
             $claims = $this->claims($request);
             $this->rateLimit($claims, false);
 
-            $module = \FluxFiles\ModuleRegistry::require('versioning', FluxFilesPlugin::license(), $claims);
-            $fm = $this->fileManager($claims);
-            $result = $module->listVersions(
-                $fm,
-                $this->diskManager,
-                $claims,
-                (string) ($request->get_param('disk') ?: 'local'),
-                (string) ($request->get_param('path') ?: ''),
-                $this->metaRepo
-            );
+            $disk = (string) ($request->get_param('disk') ?: 'local');
+            $path = (string) ($request->get_param('path') ?: '');
+            $result = $this->moduleCall($claims, 'versioning', \FluxFiles\Module\VersioningProvider::class, 'listVersions',
+                static fn ($m, $host) => $m->listVersionsWithHost($host, $disk, $path),
+                fn ($m) => $m->listVersions($this->fileManager($claims), $this->diskManager, $claims, $disk, $path, $this->metaRepo));
 
             return $this->ok($result);
         } catch (\Throwable $e) {
@@ -2407,13 +2519,13 @@ class FluxFilesApi
             $claims = $this->claims($request);
             $this->rateLimit($claims, true);
 
-            $module = \FluxFiles\ModuleRegistry::require('versioning', FluxFilesPlugin::license(), $claims);
             $body = $this->body($request);
-            $fm = $this->fileManager($claims);
             $disk = (string) ($body['disk'] ?? 'local');
             $path = (string) ($body['path'] ?? '');
             $versionId = (string) ($body['version_id'] ?? '');
-            $result = $module->restore($fm, $this->diskManager, $claims, $disk, $path, $versionId, $this->metaRepo);
+            $result = $this->moduleCall($claims, 'versioning', \FluxFiles\Module\VersioningProvider::class, 'restore',
+                static fn ($m, $host) => $m->restoreWithHost($host, $disk, $path, $versionId),
+                fn ($m) => $m->restore($this->fileManager($claims), $this->diskManager, $claims, $disk, $path, $versionId, $this->metaRepo));
             $this->auditOk($claims, 'versions/restore', $body, $result);
             $this->dispatchWebhook($claims, 'version_restore', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
@@ -2434,9 +2546,10 @@ class FluxFilesApi
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
-            $module = \FluxFiles\ModuleRegistry::require('ai', FluxFilesPlugin::license(), $claims);
             $body = $this->body($request);
-            $result = $module->run($fm, $this->diskManager, new \FluxFiles\ImageOptimizer(), $claims, $body);
+            $result = $this->moduleCall($claims, 'ai', \FluxFiles\Module\AiVisionProvider::class, 'run',
+                static fn ($m, $host) => $m->runWithHost($host, $body),
+                fn ($m) => $m->run($fm, $this->diskManager, new \FluxFiles\ImageOptimizer(), $claims, $body));
             $this->auditOk($claims, 'ai-vision', $body, $result);
             $this->dispatchWebhook($claims, 'ai_vision', [
                 'disk' => (string) ($body['disk'] ?? 'local'),
@@ -2460,7 +2573,8 @@ class FluxFilesApi
             $claims = $this->claims($request);
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
-            $virus = \FluxFiles\ModuleRegistry::require('virus', FluxFilesPlugin::license(), $claims);
+            // Same scanPath signature at both levels, so the gate is all the dispatch needs.
+            $virus = FluxFilesModuleBridge::sameSignature($this->moduleLicense(), $claims, 'virus', \FluxFiles\Module\VirusScanner::class, 'scanPath');
             $body = $this->body($request);
             $disk = (string) ($body['disk'] ?? 'local');
             $path = (string) ($body['path'] ?? '');
@@ -2481,9 +2595,10 @@ class FluxFilesApi
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
-            $module = \FluxFiles\ModuleRegistry::require('ocr', FluxFilesPlugin::license(), $claims);
             $body = $this->body($request);
-            $result = $module->run($fm, $this->diskManager, $claims, $body);
+            $result = $this->moduleCall($claims, 'ocr', \FluxFiles\Module\OcrProvider::class, 'run',
+                static fn ($m, $host) => $m->runWithHost($host, $body),
+                fn ($m) => $m->run($fm, $this->diskManager, $claims, $body));
             $this->auditOk($claims, 'ocr', $body, $result);
             $this->dispatchWebhook($claims, 'ocr', [
                 'disk' => (string) ($body['disk'] ?? 'local'),
@@ -2507,9 +2622,10 @@ class FluxFilesApi
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
-            $module = \FluxFiles\ModuleRegistry::require('backup', FluxFilesPlugin::license(), $claims);
             $body = $this->body($request);
-            $result = $module->run($fm, $this->diskManager, $claims, $body);
+            $result = $this->moduleCall($claims, 'backup', \FluxFiles\Module\BackupProvider::class, 'run',
+                static fn ($m, $host) => $m->runWithHost($host, $body),
+                fn ($m) => $m->run($fm, $this->diskManager, $claims, $body));
             $this->logAudit($claims, 'backup', (string) ($body['from_disk'] ?? 'local'), (string) ($body['path'] ?? ''));
             $this->dispatchWebhook($claims, 'backup', [
                 'disk' => (string) ($body['from_disk'] ?? 'local'),
@@ -2535,9 +2651,10 @@ class FluxFilesApi
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
-            $module = \FluxFiles\ModuleRegistry::require('c2pa', FluxFilesPlugin::license(), $claims);
             $c2paBody = $this->body($request);
-            $result = $module->verify($fm, $this->diskManager, $claims, $c2paBody);
+            $result = $this->moduleCall($claims, 'c2pa', \FluxFiles\Module\C2paProvider::class, 'verify',
+                static fn ($m, $host) => $m->verifyWithHost($host, $c2paBody),
+                fn ($m) => $m->verify($fm, $this->diskManager, $claims, $c2paBody));
             $this->logAuditQuiet($claims, 'c2pa_verify', (string) ($c2paBody['disk'] ?? 'local'), $claims->scopePath((string) ($c2paBody['path'] ?? '')));
             $this->dispatchWebhook($claims, 'c2pa_verify', ['disk' => (string) ($c2paBody['disk'] ?? 'local'), 'path' => $claims->scopePath((string) ($c2paBody['path'] ?? '')), 'name' => basename((string) ($c2paBody['path'] ?? ''))]);
 
@@ -2557,9 +2674,10 @@ class FluxFilesApi
             $this->rateLimit($claims, true);
             $fm = $this->fileManager($claims);
 
-            $module = \FluxFiles\ModuleRegistry::require('c2pa', FluxFilesPlugin::license(), $claims);
             $body = $this->body($request);
-            $result = $module->sign($fm, $this->diskManager, $claims, $body);
+            $result = $this->moduleCall($claims, 'c2pa', \FluxFiles\Module\C2paProvider::class, 'sign',
+                static fn ($m, $host) => $m->signWithHost($host, $body),
+                fn ($m) => $m->sign($fm, $this->diskManager, $claims, $body));
             $this->auditOk($claims, 'c2pa/sign', $body, $result);
             $this->dispatchWebhook($claims, 'c2pa_sign', [
                 'disk' => (string) ($body['disk'] ?? 'local'),
@@ -2733,14 +2851,12 @@ class FluxFilesApi
                 throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
             }
             $fm = $this->fileManager($claims);
-            $module = \FluxFiles\ModuleRegistry::require('legal-hold', FluxFilesPlugin::license(), $claims);
             // Fail safe: only an explicit false (false, int 0, or the string 0/false/no/off) runs live; anything else is a dry run.
             $dryRun = !(($raw = $body['dry_run'] ?? true) === false || $raw === 0 || (is_string($raw) && in_array(strtolower(trim($raw, " \t\n\r")), ['0', 'false', 'no', 'off'], true)));
-            if ($module instanceof \FluxFiles\RetentionProviderInterface) {
-                $report = $module->runRetention($fm, $disk, $dryRun);
-            } else {
-                throw new ApiException('The legal-hold module needs an update', 501, 'module_update_required', ['module' => 'legal-hold']);
-            }
+            $report = $this->moduleCall($claims, 'legal-hold', \FluxFiles\Module\RetentionProvider::class, 'runRetention',
+                static fn ($m, $host) => $m->runRetentionWithHost($host, $disk, $dryRun),
+                static fn ($m) => $m->runRetention($fm, $disk, $dryRun),
+                legacyInterface: \FluxFiles\RetentionProviderInterface::class);
             $this->auditRetention($claims, $disk, $report);
             return $this->ok($report);
         } catch (\Throwable $e) {
@@ -2776,21 +2892,23 @@ class FluxFilesApi
                 throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
             }
             $fm = $this->fileManager($claims);
-            $module = \FluxFiles\ModuleRegistry::require('audit-export', FluxFilesPlugin::license(), $claims);
             // Only the audit rows since the oldest baseline, narrowed in SQL on the db backend.
             $auditRows = fn (?int $since): array => $since !== null
                 ? $this->metaRepo->readAuditWindow($disk, $since)
                 : $this->metaRepo->readAudit($disk);
-            if ($module instanceof \FluxFiles\FixityProviderInterface) {
-                // Optional 5th argument (not on the interface): see core's fixity route.
-                $rebaseline = ($body['rebaseline'] ?? false) === true;
-                if ($rebaseline && (new \ReflectionMethod($module, 'runFixityCheck'))->getNumberOfParameters() < 5) {
-                    throw new ApiException('The audit-export module needs an update', 501, 'module_update_required', ['module' => 'audit-export']);
-                }
-                $report = $module->runFixityCheck($fm, $disk, $auditRows, 1073741824, $rebaseline);
-            } else {
-                throw new ApiException('The audit-export module needs an update', 501, 'module_update_required', ['module' => 'audit-export']);
-            }
+            // `rebaseline` is an optional 5th argument at level 1 (FixityProviderInterface keeps its
+            // 4-arg shape): a level-1 module that predates it must say so, not ignore it.
+            $rebaseline = ($body['rebaseline'] ?? false) === true;
+            $budget = 1073741824;
+            $report = $this->moduleCall($claims, 'audit-export', \FluxFiles\Module\FixityProvider::class, 'runFixityCheck',
+                static fn ($m, $host) => $m->runFixityCheckWithHost($host, $disk, $auditRows, $budget, $rebaseline),
+                static function ($m) use ($fm, $disk, $auditRows, $budget, $rebaseline) {
+                    if ($rebaseline && (new \ReflectionMethod($m, 'runFixityCheck'))->getNumberOfParameters() < 5) {
+                        throw new ApiException('The audit-export module needs an update', 501, 'module_update_required', ['module' => 'audit-export']);
+                    }
+                    return $m->runFixityCheck($fm, $disk, $auditRows, $budget, $rebaseline);
+                },
+                legacyInterface: \FluxFiles\FixityProviderInterface::class);
             foreach (['changed_unexplained' => 'changed', 'missing_unexplained' => 'missing'] as $list => $what) {
                 foreach ($report[$list] as $key) {
                     $this->logAuditQuiet($claims, 'fixity_mismatch', $disk, $claims->scopePath((string) $key), $what);
@@ -2825,7 +2943,7 @@ class FluxFilesApi
             if (!$claims->hasDisk($disk)) {
                 throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
             }
-            $module = \FluxFiles\ModuleRegistry::require('audit-export', FluxFilesPlugin::license(), $claims);
+            $module = \FluxFiles\ModuleRegistry::require('audit-export', $this->moduleLicense(), $claims);
             $entries = array_merge(
                 $this->metaRepo->readAuditArchive($disk),
                 $this->metaRepo->readAudit($disk)
@@ -2848,15 +2966,18 @@ class FluxFilesApi
                 throw new ApiException('Permission denied', 403, 'forbidden');
             }
 
-            $module = \FluxFiles\ModuleRegistry::require('audit-export', FluxFilesPlugin::license(), $claims);
             $audit = new AuditLogStorage($this->metaRepo, $claims->allowedDisks);
-            $module->export($audit, $claims, [
+            $filters = [
                 'action' => $request->get_param('action'),
                 'from'   => $request->get_param('from'),
                 'to'     => $request->get_param('to'),
                 'path'   => $request->get_param('path'),
                 'actor'  => $request->get_param('actor'),
-            ], (string) ($request->get_param('format') ?: 'ndjson'));
+            ];
+            $format = (string) ($request->get_param('format') ?: 'ndjson');
+            $this->moduleCall($claims, 'audit-export', \FluxFiles\Module\AuditExportProvider::class, 'export',
+                static fn ($m, $host) => $m->exportWithHost($host, $filters, $format),
+                static fn ($m) => $m->export($audit, $claims, $filters, $format));
         } catch (ApiException $e) {
             status_header($e->getHttpCode());
             wp_send_json(['data' => null, 'error' => $e->getMessage(),
@@ -2898,9 +3019,9 @@ class FluxFilesApi
                 throw new ApiException('An explicit `before` cutoff (or a token audit_retention_days) is required', 400, 'audit_purge_no_cutoff');
             }
 
-            $module = \FluxFiles\ModuleRegistry::require('audit-export', FluxFilesPlugin::license(), $claims);
-
-            $result = $module->purge($this->metaRepo, $claims, $disk, $before);
+            $result = $this->moduleCall($claims, 'audit-export', \FluxFiles\Module\AuditExportProvider::class, 'purge',
+                static fn ($m, $host) => $m->purgeWithHost($host, $disk, $before),
+                fn ($m) => $m->purge($this->metaRepo, $claims, $disk, $before));
             $this->logAudit($claims, 'audit_purge', $disk, '', "before={$before}");
             $this->dispatchWebhook($claims, 'audit_purge', ['disk' => $disk, 'path' => '', 'name' => '']);
 
@@ -2972,12 +3093,11 @@ class FluxFilesApi
                 throw new ApiException('Missing required field: path', 400, 'missing_param');
             }
 
-            /** @var \FluxFiles\LegalHold\LegalHoldModule $module */
-            $module = \FluxFiles\ModuleRegistry::require('legal-hold', FluxFilesPlugin::license(), $claims);
-
             $path = (string) $body['path'];
             $reason = (string) ($body['reason'] ?? '');
-            $result = $module->place($this->metaRepo, $this->diskManager, $claims, $disk, $path, $reason);
+            $result = $this->moduleCall($claims, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class, 'place',
+                static fn ($m, $host) => $m->placeWithHost($host, $disk, $path, $reason),
+                fn ($m) => $m->place($this->metaRepo, $this->diskManager, $claims, $disk, $path, $reason));
             $this->logAudit($claims, 'legal_hold_place', $disk, $path, $reason);
             $this->dispatchWebhook($claims, 'legal_hold_place', ['disk' => $disk, 'path' => $path, 'name' => basename($path)]);
 
@@ -3005,12 +3125,11 @@ class FluxFilesApi
                 throw new ApiException('Missing required field: hold_id', 400, 'missing_param');
             }
 
-            /** @var \FluxFiles\LegalHold\LegalHoldModule $module */
-            $module = \FluxFiles\ModuleRegistry::require('legal-hold', FluxFilesPlugin::license(), $claims);
-
             $holdId = (string) $body['hold_id'];
             $reason = (string) ($body['reason'] ?? '');
-            $result = $module->release($this->metaRepo, $claims, $disk, $holdId, $reason);
+            $result = $this->moduleCall($claims, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class, 'release',
+                static fn ($m, $host) => $m->releaseWithHost($host, $disk, $holdId, $reason),
+                fn ($m) => $m->release($this->metaRepo, $claims, $disk, $holdId, $reason));
             $this->logAudit($claims, 'legal_hold_release', $disk, $holdId, $reason, false);
             $this->dispatchWebhook($claims, 'legal_hold_release', ['disk' => $disk, 'path' => $holdId, 'name' => $holdId], false);
 
@@ -3035,10 +3154,9 @@ class FluxFilesApi
             }
             $includeReleased = filter_var($request->get_param('include_released') ?? false, FILTER_VALIDATE_BOOLEAN);
 
-            /** @var \FluxFiles\LegalHold\LegalHoldModule $module */
-            $module = \FluxFiles\ModuleRegistry::require('legal-hold', FluxFilesPlugin::license(), $claims);
-
-            return $this->ok($module->list($this->metaRepo, $claims, $disk, $includeReleased));
+            return $this->ok($this->moduleCall($claims, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class, 'list',
+                static fn ($m, $host) => $m->listWithHost($host, $disk, $includeReleased),
+                fn ($m) => $m->list($this->metaRepo, $claims, $disk, $includeReleased)));
         } catch (\Throwable $e) {
             return $this->failure($e);
         }
