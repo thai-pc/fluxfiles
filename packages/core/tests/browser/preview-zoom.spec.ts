@@ -31,8 +31,10 @@ test('lightbox zoom: controls, level, reset, and close gating', async ({ page })
   await expect(level).toHaveText('150%');
   await expect(img).toHaveClass(/zoomed/);
 
-  // a backdrop click while zoomed must NOT close the lightbox.
-  await lb.click({ position: { x: 6, y: 6 } });
+  // a backdrop click while zoomed must NOT close the lightbox. The zoomed image
+  // covers the whole viewport, so a real mouse click at the corner would hit the
+  // image, not the backdrop: dispatch the click on the backdrop element itself.
+  await lb.dispatchEvent('click');
   await expect(lb).toBeVisible();
 
   // reset → 100%, no longer zoomed.
@@ -40,7 +42,17 @@ test('lightbox zoom: controls, level, reset, and close gating', async ({ page })
   await expect(level).toHaveText('100%');
   await expect(img).not.toHaveClass(/zoomed/);
 
-  // now a backdrop click closes it.
+  // now a backdrop click closes it. Wait for the image's 0.12s scale-down transition
+  // to finish first: mid-transition the shrinking image still covers the (6,6)
+  // corner, so the click hit the image (an unzoomed image click zooms to 200%)
+  // instead of the backdrop. Wait for the box to be unchanged across two polls.
+  let last = '';
+  await expect.poll(async () => {
+    const b = JSON.stringify(await img.boundingBox());
+    const settled = b === last;
+    last = b;
+    return settled;
+  }, { intervals: [100] }).toBe(true);
   await lb.click({ position: { x: 6, y: 6 } });
   await expect(lb).toBeHidden();
 });

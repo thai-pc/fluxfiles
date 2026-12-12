@@ -213,6 +213,22 @@ namespace Illuminate\Http {
 }
 
 namespace {
+    if (!function_exists('abort')) {
+        /** Laravel's abort(): throws an HttpException carrying the status. */
+        function abort(int $code, string $message = ''): never
+        {
+            throw new class($code, $message) extends \RuntimeException {
+                public function __construct(private int $status, string $message)
+                {
+                    parent::__construct($message, $status);
+                }
+                public function getStatusCode(): int
+                {
+                    return $this->status;
+                }
+            };
+        }
+    }
     if (!function_exists('response')) {
         /** @param mixed $content */
         function response($content = null, int $status = 200)

@@ -12,6 +12,10 @@ entry's `> Released:` line names the exact tags it shipped.
 
 > Released: not yet tagged.
 
+### Fixed
+- **Laravel adapter, assets:** `GET /fluxfiles/assets/ui/` (or `/assets/vendor`, `/assets/src`, any directory) returned HTTP 500 (`file_get_contents()` on a directory); the asset route now answers 404 for anything that is not a regular file. Pre-existing; the WordPress route and core already returned 404. Pinned in `test-laravel-smoke.php` (L12b) and the Laravel e2e.
+- **Core, tests:** `preview-zoom.spec.ts` flaked (~1 in 20 to 3 in 5): its final backdrop click at the corner landed while the image was still shrinking back from 150% (0.12 s transition), hit the image, and zoomed to 200% instead of closing. The spec now waits for the image box to settle, and dispatches the "click while zoomed" on the backdrop element (the zoomed image covers the viewport, so a corner click never reached the backdrop, making that assertion vacuous). Test-only; no product change.
+
 ### Changed
 - **Core UI, lazy chunks (no visible change):** the UI can now load a feature on demand: `assets/ui/<name>.min.js` (built by `scripts/build-ui.sh`, stamped as `FM_CHUNK_VER`, served by core, the Laravel proxy and the WordPress route, shipped in the WordPress zip and verified by `check-wp-dist.php`) is fetched once the first time it is used, with a toast and a retry when the fetch fails. The About dialog is the first chunk; one new i18n key (`error.feature_load_failed`, 16 languages). Later features reuse the loader.
 - **Core UI, lazy chunks continued (no visible change):** the code editor and the file-permissions (chmod) dialog move out of `fm.min.js` and `index.html` into the lazy chunks `editor` and `chmod` (`assets/src/features/*`), fetched on first use; core keeps `showEditor`/`showChmod`, the `canEditFile`/`canChmod` gates (the detail panel and the action registry read them) and the `openEditor()`/`openChmod()` stubs, which do nothing for a missing item and ignore a second click while the chunk loads. CodeMirror still loads from the vendored copy with the same `?v=`. First-load size (gzip, fm.min.js + index.html + fm.min.css) 86.4 to 83.9 KB.
