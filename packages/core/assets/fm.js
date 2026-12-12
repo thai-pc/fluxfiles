@@ -1809,25 +1809,9 @@
     };
   }
 
-  // src/main.js
-  var FM_ASSETS_BASE = (function() {
-    try {
-      const src = document.currentScript && document.currentScript.src;
-      if (src) {
-        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
-      }
-    } catch (e) {
-    }
-    return "../assets";
-  })();
-  var _cmStore = /* @__PURE__ */ new WeakMap();
-  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_COLLATOR = new Intl.Collator(void 0, { numeric: true });
-  var _tokenPayloadCache = { token: null, payload: {} };
-  function fluxFilesApp() {
-    const env = createEnv();
-    const { _sortMemo } = env;
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), {
+  // src/core/upload.js
+  function upload() {
+    return {
       // Upload
       // Run one upload request, waiting out the server's per-minute write limit.
       // Only that request is repeated, so a multipart upload keeps its parts.
@@ -2157,7 +2141,13 @@
           }
           throw err;
         }
-      },
+      }
+    };
+  }
+
+  // src/core/fileops.js
+  function fileops() {
+    return {
       // Delete
       async deleteSelected() {
         this.showConfirm = false;
@@ -2438,7 +2428,13 @@
       },
       hasMetaBadge(file) {
         return file.meta != null;
-      },
+      }
+    };
+  }
+
+  // src/core/imageedit.js
+  function imageedit() {
+    return {
       // AI Tag
       async aiTag() {
         if (!this.detailFile) return;
@@ -2756,7 +2752,13 @@
         } finally {
           this.wmSaving = false;
         }
-      },
+      }
+    };
+  }
+
+  // src/core/host.js
+  function hostCommands() {
+    return {
       // Commands from parent
       handleCommand(payload) {
         switch (payload.action) {
@@ -2883,7 +2885,29 @@
       // Close
       closeManager() {
         this.postMessage("FM_CLOSE", {});
-      },
+      }
+    };
+  }
+
+  // src/main.js
+  var FM_ASSETS_BASE = (function() {
+    try {
+      const src = document.currentScript && document.currentScript.src;
+      if (src) {
+        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
+      }
+    } catch (e) {
+    }
+    return "../assets";
+  })();
+  var _cmStore = /* @__PURE__ */ new WeakMap();
+  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
+  var FM_COLLATOR = new Intl.Collator(void 0, { numeric: true });
+  var _tokenPayloadCache = { token: null, payload: {} };
+  function fluxFilesApp() {
+    const env = createEnv();
+    const { _sortMemo } = env;
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), upload(), fileops(), imageedit(), hostCommands(), {
       // Utility
       // Activity log (audit) — decode the JWT payload client-side (cosmetic only;
       // the server enforces the 'audit' permission) to know whether to show it.
