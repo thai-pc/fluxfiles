@@ -36,9 +36,7 @@ $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root]]);
 $repo = new StorageMetadataHandler($dm);
 
 function prop(FileManager $fm, string $name) {
-    $r = new ReflectionProperty(FileManager::class, $name);
-    $r->setAccessible(true);
-    return $r->getValue($fm);
+    return $fm->wiring()[$name];
 }
 function fresh(Claims $c, DiskManager $dm, $repo): FileManager { return new FileManager($dm, $c, $repo); }
 function claims(): Claims { return new Claims('u', ['read', 'write'], ['local'], '', 10, null, 0); }

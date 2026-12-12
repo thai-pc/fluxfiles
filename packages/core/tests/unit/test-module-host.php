@@ -52,6 +52,9 @@ function apiCode(callable $fn): string {
     return '';
 }
 function prop(object $o, string $name) {
+    if ($o instanceof \FluxFiles\FileManager && array_key_exists($name, $o->wiring())) {
+        return $o->wiring()[$name];
+    }
     $r = new ReflectionProperty($o, $name);
     $r->setAccessible(true);
     return $r->getValue($o);

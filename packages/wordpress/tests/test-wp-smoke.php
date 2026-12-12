@@ -3828,6 +3828,10 @@ $ffPriv = function (FluxFilesApi $api, string $method, array $args = []) {
     return $m->invokeArgs($api, $args);
 };
 $ffProp = function (object $o, string $name) {
+    // wiring() exists from the core that introduced FileContext; older cores (adapter-core-floor) keep the hooks in private properties.
+    if ($o instanceof \FluxFiles\FileManager && method_exists($o, 'wiring') && array_key_exists($name, $o->wiring())) {
+        return $o->wiring()[$name];
+    }
     for ($c = new ReflectionClass($o); $c; $c = $c->getParentClass() ?: null) {   // private props live on the declaring class
         if ($c->hasProperty($name) && $c->getProperty($name)->getDeclaringClass()->getName() === $c->getName()) {
             $p = $c->getProperty($name);
