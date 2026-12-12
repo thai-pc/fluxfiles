@@ -1,4 +1,4 @@
-// Stamp the content hashes of the lazily loaded vendor trees into fm.js's
+// Stamp the content hashes of the lazily loaded vendor trees into src/main.js's
 // FM_VENDOR_VER (the ?v= of CodeMirror files). Run by scripts/build-ui.sh.
 // Hash = first 10 hex of md5 over, per file sorted by relative path:
 //   <relpath> NUL <bytes> NUL
@@ -29,12 +29,12 @@ function treeHash(name) {
     return h.digest('hex').slice(0, 10);
 }
 
-const p = join(assets, 'fm.js');
+const p = join(assets, 'src', 'main.js');
 const src = readFileSync(p, 'utf8');
 const line = `const FM_VENDOR_VER = { codemirror: '${treeHash('codemirror')}' }; // vendor-ver`;
 const out = src.replace(/^const FM_VENDOR_VER = .*\/\/ vendor-ver$/m, line);
 if (out === src && !src.includes(line)) {
-    console.error('FM_VENDOR_VER marker not found in fm.js');
+    console.error('FM_VENDOR_VER marker not found in src/main.js');
     process.exit(1);
 }
 if (out !== src) writeFileSync(p, out);

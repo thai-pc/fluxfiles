@@ -143,15 +143,15 @@ test('unknown sort / order / type → 400, never silently ignored', function () 
 });
 
 test('the extension buckets are the UI\'s fileIcon() lists, exactly', function () {
-    $js = (string) file_get_contents(__DIR__ . '/../../assets/fm.js');
+    $js = (string) file_get_contents(__DIR__ . '/../../assets/src/main.js');
     $start = strpos($js, 'fileIcon(file) {');
-    assertTrue($start !== false, 'fileIcon() found in fm.js');
+    assertTrue($start !== false, 'fileIcon() found in src/main.js');
     $body = substr($js, $start, 900);
     $ref = new \ReflectionClassConstant(FileManager::class, 'LIST_KIND_EXT');
     foreach (['image' => 'imageExts', 'video' => 'videoExts', 'audio' => 'audioExts', 'document' => 'docExts'] as $kind => $var) {
-        assertTrue((bool) preg_match('/const ' . $var . ' = \[([^\]]*)\]/', $body, $m), "{$var} in fm.js");
+        assertTrue((bool) preg_match('/const ' . $var . ' = \[([^\]]*)\]/', $body, $m), "{$var} in src/main.js");
         preg_match_all("/'([a-z0-9]+)'/", $m[1], $mm);
-        assertSame($mm[1], $ref->getValue()[$kind], "{$kind} extensions match fm.js");
+        assertSame($mm[1], $ref->getValue()[$kind], "{$kind} extensions match src/main.js");
     }
 });
 

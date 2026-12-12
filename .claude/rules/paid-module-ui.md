@@ -1,5 +1,6 @@
 ---
 paths:
+  - "packages/core/assets/src/**"
   - "packages/core/assets/fm.js"
   - "packages/core/public/index.html"
 ---
