@@ -5302,6 +5302,8 @@
       // FluxFiles ships no terminal of its own: the entry shows only when the token
       // carries `terminal_pty_url` (the operator's own ttyd/gotty/wetty).
       showTerminal: false,
+      _embedOpening: {},
+      // per dialog: a chunk load is in flight, a second click must not open twice
       // Self-hosted PTY server URL from the token. Only http(s) is honored (no
       // javascript:/data:). Empty → no terminal entry.
       get termPtyUrl() {
@@ -5370,8 +5372,25 @@
         const u = String((this._tokenPayload() || {}).pdf_tools_url || "");
         return /^https?:\/\//i.test(u) ? u : "";
       },
+      // The four embed dialogs (terminal, PDF tools, office, e-sign: template, iframes) are the
+      // lazy chunk assets/src/features/embeds; these stubs load it on first use. The flags, the
+      // URL getters and the close*() stay here: the toolbar, the registry and the key handlers
+      // read them while the chunk is unloaded. Click-time state (the office/e-sign document URL,
+      // which the token's URL claim and the selection may change while the chunk loads) is
+      // captured here and handed to the chunk.
+      async _openEmbed(method, ...args) {
+        if (this._embedOpening[method]) return;
+        this._embedOpening[method] = true;
+        let ok;
+        try {
+          ok = await this.ensureFeature("embeds", [method]);
+        } finally {
+          this._embedOpening[method] = false;
+        }
+        if (ok) this[method](...args);
+      },
       openPdfTools() {
-        if (this.pdfToolsUrl) this.showPdfTools = true;
+        if (this.pdfToolsUrl) return this._openEmbed("_openPdfTools");
       },
       closePdfTools() {
         this.showPdfTools = false;
@@ -5398,9 +5417,8 @@
       openOffice(file) {
         if (!this.canOpenOffice(file)) return;
         const base = this.officeUrl;
-        this.officeSrc = base.indexOf("{url}") !== -1 ? base.replace("{url}", encodeURIComponent(this._absUrl(file.url) || "")) : base;
-        this.officeFileName = file.name || "";
-        this.showOffice = true;
+        const src = base.indexOf("{url}") !== -1 ? base.replace("{url}", encodeURIComponent(this._absUrl(file.url) || "")) : base;
+        return this._openEmbed("_openOffice", src, file.name || "");
       },
       closeOffice() {
         this.showOffice = false;
@@ -5426,16 +5444,15 @@
       openEsign(file) {
         if (!this.canEsign(file)) return;
         const base = this.esignUrl;
-        this.esignSrc = base.indexOf("{url}") !== -1 ? base.replace("{url}", encodeURIComponent(this._absUrl(file.url) || "")) : base;
-        this.esignFileName = file.name || "";
-        this.showEsign = true;
+        const src = base.indexOf("{url}") !== -1 ? base.replace("{url}", encodeURIComponent(this._absUrl(file.url) || "")) : base;
+        return this._openEmbed("_openEsign", src, file.name || "");
       },
       closeEsign() {
         this.showEsign = false;
         this.esignSrc = "";
       },
       openTerminal() {
-        if (this.canTerminal) this.showTerminal = true;
+        if (this.canTerminal) return this._openEmbed("_openTerminal");
       },
       closeTerminal() {
         this.showTerminal = false;
@@ -5713,7 +5730,7 @@
           this.openPdfInTab();
           return;
         }
-        this.pdfViewer = true;
+        if (this.detailFile === f) this.pdfViewer = true;
       },
       closePdfViewer() {
         if (!this.pdfViewer) return;
@@ -6039,7 +6056,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "editor": "9c693519b9" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "editor": "9c693519b9", "embeds": "378ab87ad4" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

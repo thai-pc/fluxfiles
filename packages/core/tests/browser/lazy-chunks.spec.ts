@@ -289,3 +289,126 @@ test('editor: a 404 chunk toasts, nothing opens, and the next Edit loads it', as
   await open();
   await expect(page.locator('.ff-editor-modal')).toBeVisible();
 });
+
+// ── embeds (terminal, PDF tools, office, e-sign): one chunk for the four BYO iframes ──────────
+const EMBED_CLAIMS = {
+  terminal_pty_url: 'http://127.0.0.1:1/__term',
+  pdf_tools_url: 'http://127.0.0.1:1/__pdftools',
+  office_url: 'http://127.0.0.1:1/__office?u={url}',
+  esign_url: 'http://127.0.0.1:1/__esign',
+};
+const DOC = { name: 'a b.docx', key: 'a b.docx', type: 'file', url: '/files/a%20b.docx?x=1&y=2' };
+const SANDBOX = {
+  terminal: 'allow-scripts allow-same-origin allow-forms',
+  pdftools: 'allow-scripts allow-same-origin allow-forms allow-downloads allow-popups',
+  office: 'allow-scripts allow-same-origin allow-forms allow-downloads allow-popups',
+  esign: 'allow-scripts allow-same-origin allow-forms allow-downloads allow-popups',
+};
+const embedCases = [
+  { id: 'terminal', open: (vm: any) => { vm.openTerminal(); return vm.openTerminal(); }, src: /\/__term$/, title: 'terminal' },
+  { id: 'pdftools', open: (vm: any) => { vm.openPdfTools(); return vm.openPdfTools(); }, src: /\/__pdftools$/, title: 'PDF tools' },
+  { id: 'office', open: (vm: any) => { vm.openOffice(DOC); return vm.openOffice(DOC); }, src: /\/__office\?u=.*a%2520b\.docx%3Fx%3D1%26y%3D2$/, title: 'Office' },
+  { id: 'esign', open: (vm: any) => { vm.openEsign(DOC); return vm.openEsign(DOC); }, src: /\/__esign$/, title: 'E-signature' },
+];
+for (const c of embedCases) {
+  test(`embeds/${c.id}: no chunk at boot, one chunk and one iframe load for a double open, sandbox unchanged`, async ({ page }) => {
+    const chunks = trackChunks(page);
+    const loads: string[] = [];
+    await page.route('http://127.0.0.1:1/**', (r) => { loads.push(r.request().url()); return r.fulfill({ contentType: 'text/html', body: '<p>embed</p>' }); });
+    await openManager(page, mintTokenWithClaims(EMBED_CLAIMS));
+    await page.waitForLoadState('networkidle');
+    expect(chunks).toEqual([]);
+    expect(await page.locator('[data-ff-host="embeds"]').evaluate((e) => e.children.length)).toBe(0);
+    const doc = JSON.stringify(DOC);
+    const call = `(async () => { const DOC = ${doc}; const vm = window.Alpine.$data(document.querySelector('.ff-app')); await (${c.open.toString()})(vm); })()`;
+    // count the stub's chunk requests: the in-flight guard makes a double open ask once
+    await page.evaluate(() => { const vm = (window as any).Alpine.$data(document.querySelector('.ff-app')); const w = window as any; w.__ensure = 0; const o = vm.ensureFeature; vm.ensureFeature = function (...a: any[]) { w.__ensure++; return o.apply(this, a); }; });
+
+    await page.route('**/ui/embeds.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+    await page.evaluate(call);
+    const frame = page.locator(`.ff-term-modal iframe[title="${c.title}"]`);
+    await expect(frame).toBeVisible();
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]).toMatch(/\/assets\/ui\/embeds\.min\.js\?v=[0-9a-f]{10}$/);
+    await expect(frame).toHaveAttribute('src', c.src);
+    await expect(frame).toHaveAttribute('sandbox', SANDBOX[c.id as keyof typeof SANDBOX]);
+    await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+    await expect.poll(() => loads.length).toBe(1);
+    expect(await page.evaluate(() => (window as any).__ensure)).toBe(1);
+    expect(await page.locator('.ff-term-modal').count()).toBe(4);   // the four dialogs, rendered once
+    expect(await page.locator('[data-ff-host="embeds"] iframe').count()).toBe(1);
+
+    // Escape closes it, a later open reuses the chunk.
+    await page.keyboard.press('Escape');
+    await expect(frame).toHaveCount(0);
+    await page.evaluate(call);
+    await expect(frame).toBeVisible();
+    expect(chunks).toHaveLength(1);
+    expect(await page.locator('.ff-term-modal').count()).toBe(4);
+  });
+}
+
+test('embeds: invalid targets are no-ops (no chunk request); a 404 chunk toasts and the next open loads it', async ({ page }) => {
+  const chunks = trackChunks(page);
+  await page.route('http://127.0.0.1:1/**', (r) => r.fulfill({ contentType: 'text/html', body: '<p>embed</p>' }));
+  // no terminal / office claims: nothing is offered, so nothing loads
+  await openManager(page, mintTokenWithClaims({ pdf_tools_url: 'javascript:alert(1)', esign_url: 'ftp://x/' }));
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => {
+    const vm = (window as any).Alpine.$data(document.querySelector('.ff-app'));
+    vm.openTerminal(); vm.openPdfTools(); vm.openOffice({ name: 'a.docx', key: 'a.docx', type: 'file', url: '/x' }); vm.openEsign(null);
+  });
+  await page.waitForTimeout(300);
+  expect(chunks).toEqual([]);
+
+  // a valid token: 404 first, then it loads
+  await openManager(page, mintTokenWithClaims(EMBED_CLAIMS));
+  await page.route('**/ui/embeds.min.js*', (r) => r.fulfill({ status: 404, body: 'nope' }));
+  const open = () => page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).openTerminal());
+  await open();
+  await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
+  await expect(page.locator('.ff-term-modal')).toHaveCount(0);
+  await page.unroute('**/ui/embeds.min.js*');
+  await open();
+  await expect(page.locator('.ff-term-modal iframe[title="terminal"]')).toBeVisible();
+});
+
+test('embeds: a stale chunk that lacks the expected member fails like a 404', async ({ page }) => {
+  await openManager(page, mintTokenWithClaims(EMBED_CLAIMS));
+  await page.route('**/ui/embeds.min.js*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/javascript', body: "window.FluxFilesUI.__define('embeds', { methods: { _openTerminal() {} }, template: '<i></i>' });" }));
+  await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).openOffice({ name: 'a.docx', key: 'a.docx', type: 'file', url: '/x' }));
+  await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
+  expect(await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).showOffice)).toBe(false);
+});
+
+test('embeds: the document opened is the one clicked, not whatever changed while the chunk loaded', async ({ page }) => {
+  await page.route('http://127.0.0.1:1/**', (r) => r.fulfill({ contentType: 'text/html', body: '<p>embed</p>' }));
+  await openManager(page, mintTokenWithClaims(EMBED_CLAIMS));
+  await page.waitForLoadState('networkidle');
+  await page.route('**/ui/embeds.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
+  await page.evaluate(`(() => {
+    const vm = window.Alpine.$data(document.querySelector('.ff-app'));
+    const f = { name: 'first.docx', key: 'first.docx', type: 'file', url: '/files/first.docx' };
+    vm.openOffice(f);
+    setTimeout(() => { f.url = '/files/other.docx'; f.name = 'other.docx'; vm.detailFile = { name: 'zzz.docx', key: 'zzz.docx', type: 'file', url: '/z' }; }, 100);
+  })()`);
+  const frame = page.locator('.ff-term-modal iframe[title="Office"]');
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute('src', /first\.docx$/);
+  await expect(page.locator('.ff-term-disk').first()).toHaveText('first.docx');
+});
+
+test('embeds: _openOffice / _openEsign refuse a src that is not http(s) (defence in depth)', async ({ page }) => {
+  await openManager(page, mintTokenWithClaims(EMBED_CLAIMS));
+  const r = await page.evaluate(async () => {
+    const vm = (window as any).Alpine.$data(document.querySelector('.ff-app'));
+    await vm.ensureFeature('embeds', ['_openOffice']);
+    vm._openOffice('javascript:alert(1)', 'x'); vm._openEsign('data:text/html,hi', 'y');
+    const bad = [vm.showOffice, vm.showEsign, vm.officeSrc, vm.esignSrc];
+    vm._openOffice('https://o.example/doc', 'x');
+    return { bad, ok: vm.showOffice };
+  });
+  expect(r.bad).toEqual([false, false, '', '']);
+  expect(r.ok).toBe(true);
+});

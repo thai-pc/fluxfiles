@@ -86,8 +86,32 @@ test('touch devices open the PDF in a new tab instead of the overlay', async ({ 
     window.matchMedia = ((q: string) => (q === '(pointer: coarse)'
       ? ({ matches: true, media: q } as MediaQueryList) : real(q))) as typeof window.matchMedia;
   });
+  const chunks: string[] = [];
+  page.on('request', (r) => { if (/\/ui\/[a-z0-9-]+(\.min)?\.js/.test(r.url())) chunks.push(r.url()); });
   await page.locator('.ff-pdf-expand').click();
   await expect.poll(() => page.evaluate(() => (window as any).__opened.length)).toBe(1);
+  expect(chunks).toEqual([]);   // the touch path needs no lazy chunk
   expect((await page.evaluate(() => (window as any).__opened))[0]).toContain(name);
   await expect(page.locator('.ff-pdf-viewer')).toHaveCount(0);
 });
+
+// The viewer opens only for the file that was clicked: the panel may move on during the re-presign.
+for (const c of [
+  { name: 'another file is selected', change: "vm.detailFile = { name: 'other.txt', key: 'other.txt', type: 'file', url: '/o' }" },
+  { name: 'the file is deselected', change: 'vm.detailFile = null' },
+]) {
+  test(`no viewer opens when ${c.name} during the re-presign`, async ({ page }) => {
+    await openManager(page, mintToken());
+    const name = `race-${Date.now()}.pdf`;
+    await openPdfDetail(page, name);
+    await page.evaluate(`(() => {
+      const vm = window.Alpine.$data(document.querySelector('.ff-app'));
+      vm._freshPreviewUrl = () => new Promise((res) => setTimeout(res, 400));
+      vm.openPdfViewer();
+      setTimeout(() => { ${c.change}; }, 100);
+    })()`);
+    await page.waitForTimeout(900);
+    await expect(page.locator('.ff-pdf-viewer')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).pdfViewer)).toBe(false);
+  });
+}

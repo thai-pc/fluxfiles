@@ -64,7 +64,8 @@ export function pdfViewer() {
                 this.openPdfInTab();
                 return;
             }
-            this.pdfViewer = true;
+            // The panel may have moved on (another file, or deselected) during the re-presign.
+            if (this.detailFile === f) this.pdfViewer = true;
         },
         closePdfViewer() {
             if (!this.pdfViewer) return;
