@@ -6,13 +6,7 @@ export function tools() {
         // ── File permissions (chmod) — SFTP disks only ──────────────────────
         diskDriver: '',
         showChmod: false,
-        chmodFile: null,
-        chmodBits: 0,          // 0-511 (octal 000-777)
-        chmodLoading: false,
-        chmodError: '',
-        chmodText: '644',      // the editable octal field (typed value, may be mid-edit)
-        // Common modes for one-click setting (file 6xx, dir/exec 7xx).
-        chmodPresets: ['600', '640', '644', '700', '750', '755'],
+        _chmodOpening: false,  // a chunk load is in flight: a second click must not open twice
 
         // chmod is offered only on an SFTP disk and the token allows it.
         get canChmod() {
@@ -167,74 +161,14 @@ export function tools() {
             this.showTerminal = false;
         },
 
+        // The dialog itself (template, grid, presets, apply) is the lazy chunk
+        // assets/src/features/chmod; this stub loads it on first use.
         async openChmod(file) {
-            if (!file) return;
-            this.chmodFile = file;
-            this.showChmod = true;
-            this.chmodError = '';
-            this.chmodLoading = true;
-            try {
-                const data = await this.api('GET',
-                    '/api/fm/chmod?disk=' + encodeURIComponent(this.currentDisk) +
-                    '&path=' + encodeURIComponent(file.key));
-                this.chmodBits = parseInt(data.mode, 8) || 0;
-                this.chmodText = this.chmodOctal;
-            } catch (e) {
-                this.chmodError = e.message || 'Failed to read permissions';
-            } finally {
-                this.chmodLoading = false;
-            }
-        },
-        closeChmod() { this.showChmod = false; this.chmodFile = null; },
-
-        // Toggle one rwx bit. who: 0=owner,1=group,2=world; perm: 4=r,2=w,1=x.
-        chmodToggle(who, perm) {
-            const mask = perm << ((2 - who) * 3);
-            this.chmodBits ^= mask;
-            this.chmodText = this.chmodOctal; // keep the typed field in sync
-        },
-        chmodHas(who, perm) {
-            const mask = perm << ((2 - who) * 3);
-            return (this.chmodBits & mask) !== 0;
-        },
-        get chmodOctal() {
-            return ((this.chmodBits >> 6) & 7).toString() + ((this.chmodBits >> 3) & 7).toString() + (this.chmodBits & 7).toString();
-        },
-        // Symbolic rwx string (e.g. "rwxr-xr-x") — universal, needs no translation.
-        get chmodSymbolic() {
-            let s = '';
-            for (let who = 0; who < 3; who++) {
-                const b = (this.chmodBits >> ((2 - who) * 3)) & 7;
-                s += (b & 4 ? 'r' : '-') + (b & 2 ? 'w' : '-') + (b & 1 ? 'x' : '-');
-            }
-            return s;
-        },
-        // Set bits from an octal string ("755", "0644"); ignores junk so the
-        // editable field can be typed into freely without throwing or jumping.
-        chmodSetOctal(oct) {
-            const m = String(oct).trim().match(/^0?([0-7]{1,3})$/);
-            if (!m) return;
-            this.chmodBits = parseInt(m[1].padStart(3, '0'), 8) & 0o777;
-        },
-        // A preset click sets both the bits and the visible field.
-        chmodPreset(oct) { this.chmodSetOctal(oct); this.chmodText = this.chmodOctal; },
-        chmodIsPreset(oct) { return this.chmodOctal === oct; },
-
-        async applyChmod() {
-            if (!this.chmodFile) return;
-            this.chmodLoading = true;
-            this.chmodError = '';
-            try {
-                await this.api('POST', '/api/fm/chmod', {
-                    disk: this.currentDisk, path: this.chmodFile.key, mode: this.chmodOctal,
-                });
-                this.showToast(this.t('chmod.applied') || 'Permissions updated');
-                this.closeChmod();
-            } catch (e) {
-                this.chmodError = e.message || 'Failed to set permissions';
-            } finally {
-                this.chmodLoading = false;
-            }
+            if (!file || this._chmodOpening) return;
+            this._chmodOpening = true;
+            let ok;
+            try { ok = await this.ensureFeature('chmod', ['_openChmod']); } finally { this._chmodOpening = false; }
+            if (ok) await this._openChmod(file);
         },
     };
 }

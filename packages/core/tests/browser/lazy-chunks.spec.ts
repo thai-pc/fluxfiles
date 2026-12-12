@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mintToken, openManager } from './helpers';
+import { mintToken, mintTokenWithClaims, openManager } from './helpers';
 
 // The lazy UI chunks (assets/ui/<name>.min.js, loader in assets/src/lib/loader.js). The
 // first chunk is "about"; later chunks reuse the same loader, so the contract is checked
@@ -197,3 +197,42 @@ test('an unlisted chunk name is refused and loads nothing', async ({ page }) => 
   expect(scripts).toEqual([]);
   expect(await page.evaluate(() => document.scripts.length)).toBe(before);
 });
+
+// Per-item chunks (editor, chmod): nothing loads at boot, the first open fetches the chunk
+// once even on a double invocation (the stub's pending-load guard), a later open reuses it,
+// and the stub is a no-op for a null item (no chunk request at all).
+for (const c of [
+  { name: 'editor', claims: { allow_code_edit: true }, host: 'editor', modal: '.ff-editor-modal',
+    open: (vm: any) => { vm.openEditor({ name: 'a.conf', key: 'a.conf', type: 'file' }); return vm.openEditor({ name: 'a.conf', key: 'a.conf', type: 'file' }); },
+    nul: (vm: any) => vm.openEditor(null) },
+  { name: 'chmod', claims: {}, host: 'chmod', modal: '.ff-chmod-modal',
+    open: (vm: any) => { vm.diskDriver = 'sftp'; vm.openChmod({ name: 'a.sh', key: 'a.sh', type: 'file' }); return vm.openChmod({ name: 'a.sh', key: 'a.sh', type: 'file' }); },
+    nul: (vm: any) => vm.openChmod(null) },
+]) {
+  test(`${c.name}: no chunk at boot, one load for a double open, null item is a no-op`, async ({ page }) => {
+    const chunks = trackChunks(page);
+    await page.route('**/vendor/codemirror/**', (r) => r.abort());
+    await page.route('**/api/fm/content*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { path: 'x', content: 'k=v', size: 3 } }) }));
+    await page.route('**/api/fm/chmod*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { path: 'x', mode: '644' } }) }));
+    await openManager(page, mintTokenWithClaims(c.claims));
+    await page.waitForLoadState('networkidle');
+    expect(chunks).toEqual([]);
+    expect(await page.locator(`[data-ff-host="${c.host}"]`).evaluate((e) => e.children.length)).toBe(0);
+
+    await page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); await (${c.nul.toString()})(vm); })()`);
+    expect(chunks).toEqual([]);
+
+    await page.route(`**/ui/${c.name}.min.js*`, async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+    await page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); await (${c.open.toString()})(vm); })()`);
+    await expect(page.locator(c.modal)).toBeVisible();
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]).toMatch(new RegExp(`/assets/ui/${c.name}\\.min\\.js\\?v=[0-9a-f]{10}$`));
+    expect(await page.locator(c.modal).count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator(c.modal)).toBeHidden();
+    await page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); await (${c.open.toString()})(vm); })()`);
+    await expect(page.locator(c.modal)).toBeVisible();
+    expect(chunks).toHaveLength(1);
+    expect(await page.locator(c.modal).count()).toBe(1);
+  });
+}
