@@ -304,6 +304,7 @@
     "token_refresh_failed": "Sessie kon niet worden vernieuwd. Laad opnieuw",
     "ext_changed": "De bestandsextensie kan niet worden gewijzigd",
     "load_failed": "Kan deze map niet laden",
+    "feature_load_failed": "Dit deel van de interface kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.",
     "move_into_self": "Kan een map niet in zichzelf verplaatsen",
     "import_failed": "Importeren mislukt.",
     "ssrf_blocked": "Deze URL is niet toegankelijk. Alleen openbare URL's kunnen worden geïmporteerd.",

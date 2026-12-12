@@ -1,0 +1,159 @@
+import { test, expect, type Page } from '@playwright/test';
+import { mintToken, openManager } from './helpers';
+
+// The lazy UI chunks (assets/ui/<name>.min.js, loader in assets/src/lib/loader.js). The
+// first chunk is "about"; later chunks reuse the same loader, so the contract is checked
+// here once: nothing under /ui/ loads at boot, a chunk is fetched once however often it is
+// used, a failed fetch toasts and recovers on retry, and the chunk URL follows however fm.js
+// itself was served (plain path, WordPress ?rest_route= form, readable debug bundle,
+// iframe embed).
+
+const isChunk = (url: string) => /\/ui\/[a-z0-9-]+(\.min)?\.js/.test(decodeURIComponent(url));
+
+function trackChunks(page: Page): string[] {
+  const urls: string[] = [];
+  page.on('request', (r) => { if (isChunk(r.url())) urls.push(r.url()); });
+  return urls;
+}
+
+test('no chunk loads at boot; About fetches exactly one chunk, once, even on a double click', async ({ page }) => {
+  const chunks = trackChunks(page);
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  expect(chunks).toEqual([]);
+  // the host element is reserved but empty until the chunk renders into it
+  expect(await page.locator('[data-ff-host="about"]').evaluate((e) => e.children.length)).toBe(0);
+
+  await page.locator('.ff-about-link').dblclick();
+  const dlg = page.getByRole('dialog', { name: 'FluxFiles' });
+  await expect(dlg).toBeVisible();
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatch(/\/assets\/ui\/about\.min\.js\?v=[0-9a-f]{10}$/);
+  // double-click must not render the template twice
+  expect(await page.locator('.ff-about-modal').count()).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  await page.locator('.ff-about-link').click();
+  await expect(dlg).toBeVisible();
+  expect(chunks).toHaveLength(1);
+  expect(await page.locator('.ff-about-modal').count()).toBe(1);
+});
+
+test('a chunk that 404s (or the network drops) shows a toast and loads on retry', async ({ page }) => {
+  const chunks = trackChunks(page);
+  await openManager(page, mintToken());
+  const link = page.locator('.ff-about-link');
+  const dlg = page.getByRole('dialog', { name: 'FluxFiles' });
+  const toast = page.locator('.ff-toast');
+
+  await page.route('**/ui/about.min.js*', (r) => r.fulfill({ status: 404, body: 'nope' }));
+  await link.click();
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Could not load this part of the interface');
+  await expect(dlg).toHaveCount(0);
+
+  await page.unroute('**/ui/about.min.js*');
+  await page.route('**/ui/about.min.js*', (r) => r.abort('failed'));
+  await link.click();
+  await expect(toast).toContainText('Could not load this part of the interface');
+  await expect(dlg).toHaveCount(0);
+
+  await page.unroute('**/ui/about.min.js*');
+  await link.click();
+  await expect(dlg).toBeVisible();
+  expect(chunks).toHaveLength(3);
+  // the app kept working after the failures
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+});
+
+// fm.js served from a different URL shape than the plain /assets/fm.min.js: the page's
+// script tag is rewritten and a route answers it from the real files.
+const forms = [
+  {
+    name: 'WordPress ?rest_route= query form',
+    src: '/wp/?rest_route=/fluxfiles/v1/assets/fm.min.js&ver=deadbeef',
+    expect: /^http:\/\/[^/]+\/wp\/\?rest_route=%2Ffluxfiles%2Fv1%2Fassets%2Fui%2Fabout\.min\.js&ver=[0-9a-f]{10}$/,
+  },
+  {
+    name: 'readable debug bundle (fm.js)',
+    src: '/dbg/assets/fm.js?v=deadbeef',
+    expect: /^http:\/\/[^/]+\/dbg\/assets\/ui\/about\.js\?v=[0-9a-f]{10}$/,
+  },
+  {
+    name: 'prefixed route (Laravel-style)',
+    src: '/some/prefix/fluxfiles/assets/fm.min.js?v=deadbeef',
+    expect: /^http:\/\/[^/]+\/some\/prefix\/fluxfiles\/assets\/ui\/about\.min\.js\?v=[0-9a-f]{10}$/,
+  },
+];
+
+for (const form of forms) {
+  test(`chunk URL follows how fm.js was served: ${form.name}`, async ({ page }) => {
+    // Answer the proxied URLs from the real asset files.
+    const serve = async (route: any) => {
+      const u = new URL(route.request().url());
+      const rr = u.searchParams.get('rest_route');
+      const rel = (rr !== null ? rr : u.pathname).replace(/^.*\/assets\//, '');
+      await route.fulfill({ response: await route.fetch({ url: `${new URL(page.url() || 'http://127.0.0.1:8099').origin}/assets/${rel}` }) });
+    };
+    await page.route('**/wp/**', serve);
+    await page.route('**/dbg/**', serve);
+    await page.route('**/some/prefix/**', serve);
+    await page.route('**/public/index.html*', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace(/\.\.\/assets\/fm(\.min)?\.js\?v=[0-9a-f]+/, form.src);
+      expect(body).toContain(form.src);
+      await route.fulfill({ response: res, body });
+    });
+    const chunks = trackChunks(page);
+    await openManager(page, mintToken());
+    expect(chunks).toEqual([]);
+    await page.locator('.ff-about-link').click();
+    await expect(page.getByRole('dialog', { name: 'FluxFiles' })).toBeVisible();
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]).toMatch(form.expect);
+  });
+}
+
+test('works inside the iframe embed (postMessage handshake), one chunk per frame', async ({ page }) => {
+  const token = mintToken();
+  const host = `<!doctype html><html><body>
+    <iframe id="fm" src="/public/index.html" style="width:900px;height:600px;border:0"></iframe>
+    <script>
+      window.addEventListener('message', function (e) {
+        var m = e.data; if (!m || m.source !== 'fluxfiles') return;
+        if (m.type === 'FM_READY') {
+          document.getElementById('fm').contentWindow.postMessage({
+            source: 'fluxfiles', type: 'FM_CONFIG', v: 1, id: 'host-1',
+            payload: { token: ${JSON.stringify(token)}, disk: 'local', endpoint: location.origin }
+          }, '*');
+        }
+      });
+    </script>
+  </body></html>`;
+  await page.route('**/__lazy_chunks_host', (route) => route.fulfill({ contentType: 'text/html', body: host }));
+  const chunks = trackChunks(page);
+  await page.goto('/__lazy_chunks_host');
+  const frame = page.frameLocator('#fm');
+  await expect(frame.locator('.ff-app')).toBeVisible({ timeout: 15_000 });
+  await page.waitForLoadState('networkidle');
+  expect(chunks).toEqual([]);
+
+  await frame.locator('.ff-about-link').dblclick();
+  await expect(frame.getByRole('dialog', { name: 'FluxFiles' })).toBeVisible();
+  expect(chunks).toHaveLength(1);
+  await frame.getByRole('button', { name: 'Close' }).click();
+  await expect(frame.getByRole('dialog', { name: 'FluxFiles' })).toBeHidden();
+});
+
+test('an unlisted chunk name is refused without a request', async ({ page }) => {
+  const chunks = trackChunks(page);
+  await openManager(page, mintToken());
+  const ok = await page.evaluate(async () => {
+    const vm = (window as any).Alpine.$data(document.querySelector('.ff-app'));
+    return [await vm.ensureFeature('../../x'), await vm.ensureFeature('constructor')];
+  });
+  expect(ok).toEqual([false, false]);
+  expect(chunks).toEqual([]);
+});

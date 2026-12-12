@@ -1829,7 +1829,7 @@ test('FluxFilesApi registers only the plugin\x27s own routes by hand; every core
     $api = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
     preg_match_all("#register_rest_route\\(\\s*\\\$ns,\\s*(?:\\\$p\\s*\\.\\s*)?'([^']+)'#", $api, $m);
     sort($m[1]);
-    assertEqual(['/assets/(?P<file>fm\\.(?:min\\.)?(?:js|css)|codemirror-theme-material-darker\\.css|THIRD-PARTY-NOTICES\\.txt|vendor/[A-Za-z0-9._/-]+\\.(?:js|css))', '/attach', '/public/index.html', '/token'], $m[1], 'hand-written routes');
+    assertEqual(['/assets/(?P<file>fm\\.(?:min\\.)?(?:js|css)|codemirror-theme-material-darker\\.css|THIRD-PARTY-NOTICES\\.txt|vendor/[A-Za-z0-9._/-]+\\.(?:js|css)|ui/[a-z0-9-]+(?:\\.min)?\\.js)', '/attach', '/public/index.html', '/token'], $m[1], 'hand-written routes');
     $start = strpos($api, 'public static function registerRoutes(): void');
     $body = substr($api, $start, strpos($api, "\n    }\n", $start) - $start);
     assertTrue(str_contains($body, 'FluxFilesRoutes::register($ns, $p, $api);'), 'registerRoutes() registers the generated core routes');
@@ -2252,6 +2252,25 @@ test('M-1: CodeMirror is vendored, not pulled from a CDN into the JWT origin', f
     assertTrue(strpos($sp, '(?:/[a-zA-Z0-9._') !== false, 'the Laravel asset route spans slashes');
     $build = file_get_contents(__DIR__ . '/../../../scripts/build-wordpress.sh');
     assertTrue(strpos($build, 'assets/vendor') !== false, 'the plugin build bundles assets/vendor');
+});
+
+test('lazy UI chunks (assets/ui, FM_CHUNK_VER) are reachable through the WP asset route and shipped by the build', function () {
+    $api = (string) file_get_contents(__DIR__ . '/../includes/FluxFilesApi.php');
+    assertTrue(preg_match("#'/assets/\\(\\?P<file>(.+?)\\)'#", $api, $rm) === 1, 'asset route found');
+    $re = '#^(?:' . str_replace('#', '\\#', $rm[1]) . ')$#';
+    $main = (string) file_get_contents(__DIR__ . '/../../core/assets/src/main.js');
+    assertTrue(preg_match('/^const FM_CHUNK_VER = \\{(.*)\\}; \\/\\/ chunk-ver$/m', $main, $cm) === 1, 'FM_CHUNK_VER found');
+    assertTrue(preg_match_all("/([a-z0-9-]+): '[0-9a-f]{10}'/", $cm[1], $names) > 0, 'at least one chunk');
+    foreach ($names[1] as $n) {
+        assertTrue(preg_match($re, "ui/$n.min.js") === 1 && preg_match($re, "ui/$n.js") === 1, "route admits ui/{$n}[.min].js");
+    }
+    foreach (['ui/../fm.js', 'ui/a.js.map', 'ui/x/y.js', 'ui/A.js', 'ui/.min.js.php'] as $bad) {
+        assertTrue(preg_match($re, $bad) !== 1, "route rejects $bad");
+    }
+    $build = (string) file_get_contents(__DIR__ . '/../../../scripts/build-wordpress.sh');
+    assertTrue(strpos($build, 'assets/ui') !== false, 'the plugin build bundles assets/ui');
+    $dist = (string) file_get_contents(__DIR__ . '/../../../scripts/check-wp-dist.php');
+    assertTrue(strpos($dist, 'FM_CHUNK_VER') !== false, 'check-wp-dist.php verifies the shipped chunks');
 });
 
 // The plugin version lives in three places WordPress and wordpress.org read

@@ -197,10 +197,11 @@ class FluxFilesApi
             'callback'            => [$api, 'serveUiHtml'],
         ]);
         // fm.js/fm.css plus the vendored lazy-loaded libraries under
-        // assets/vendor/ (Alpine) — fm.js derives its base from its
+        // assets/vendor/ (Alpine) and the lazy UI chunks assets/ui/<name>[.min].js
+        // (fm.js's FM_CHUNK_VER) — fm.js derives its base from its
         // own script src, which is this route. No '..' can match, and
         // serveUiAsset() re-checks containment with realpath().
-        register_rest_route($ns, '/assets/(?P<file>fm\.(?:min\.)?(?:js|css)|codemirror-theme-material-darker\.css|THIRD-PARTY-NOTICES\.txt|vendor/[A-Za-z0-9._/-]+\.(?:js|css))', [
+        register_rest_route($ns, '/assets/(?P<file>fm\.(?:min\.)?(?:js|css)|codemirror-theme-material-darker\.css|THIRD-PARTY-NOTICES\.txt|vendor/[A-Za-z0-9._/-]+\.(?:js|css)|ui/[a-z0-9-]+(?:\.min)?\.js)', [
             'methods'             => 'GET',
             // public: static UI assets (fixed allow-listed filenames), no data
             'permission_callback' => '__return_true',
@@ -3537,7 +3538,7 @@ class FluxFilesApi
     public function serveUiAsset(\WP_REST_Request $request)
     {
         $file = (string) $request->get_param('file');
-        // Regex on the route already restricts to fm[.min].js / fm[.min].css / the CodeMirror theme / vendor/*.{js,css}.
+        // Regex on the route already restricts to fm[.min].js / fm[.min].css / the CodeMirror theme / vendor/*.{js,css} / ui/<name>[.min].js.
         $assetsDir = FluxFilesPlugin::corePath('assets');
         if ($assetsDir === null) {
             return $this->error('Assets not bundled', 500);
@@ -3604,7 +3605,7 @@ class FluxFilesApi
      * hex) of the file's md5 (fm.js / fm.css / Alpine, as the page links them), or
      * - for the lazily loaded vendor/codemirror files - of that
      * vendor tree's content hash (fm.js's FM_VENDOR_VER; same algorithm as
-     * scripts/vendor-ver.mjs). Needs no newer core API: it only reads the files.
+     * scripts/stamp-ver.mjs). Needs no newer core API: it only reads the files.
      */
     public static function assetVersionMatches(string $filePath, string $assetsDir, string $v): bool
     {

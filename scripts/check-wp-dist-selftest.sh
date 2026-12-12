@@ -50,6 +50,7 @@ plant script-cdn       templates/ui-index.php '<script src="https://cdn.example/
 plant script-protocol  templates/ui-index.php '<script src="//cdn.example/x.js"></script>'
 plant link-external    templates/ui-index.php '<link rel="stylesheet" href="//cdn.example/x.css">'
 plant css-import       assets/fm.css '@import url("https://cdn.example/x.css");'
+plant chunk-stale        assets/ui/about.min.js '// edited after the hash was stamped'
 plant js-src           assets/fm.js "s.src = '//cdn.example/x.js';"
 plant moved-function   api/FileManager.php '<?php function runRetention($a) { return 1; }'
 plant paid-module      vendor/fluxfiles/share/x.php '<?php'
@@ -104,6 +105,15 @@ if php "$ROOT/scripts/check-wp-dist.php" "$dir/bad.zip" >/dev/null 2>&1; then
     echo "FAIL strip-api-guard: the guard accepted a core file without the ABSPATH line"; fails=$((fails + 1))
 else
     echo "ok   strip-api-guard rejected"
+fi
+
+# A lazy chunk fm.min.js names (FM_CHUNK_VER) that the zip does not ship.
+dir="$WORK/chunk-missing"; mkdir -p "$dir"
+(cd "$dir" && unzip -q "$ZIP" && rm fluxfiles/assets/ui/about.min.js && zip -qr bad.zip fluxfiles)
+if php "$ROOT/scripts/check-wp-dist.php" "$dir/bad.zip" >/dev/null 2>&1; then
+    echo "FAIL chunk-missing: the guard accepted a zip without a stamped chunk"; fails=$((fails + 1))
+else
+    echo "ok   chunk-missing rejected"
 fi
 
 # An executable bit on a shipped file.

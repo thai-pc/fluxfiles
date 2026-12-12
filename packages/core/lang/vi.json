@@ -304,6 +304,7 @@
     "token_refresh_failed": "Không thể làm mới phiên. Vui lòng tải lại",
     "ext_changed": "Không thể thay đổi phần mở rộng của tệp",
     "load_failed": "Không tải được thư mục này",
+    "feature_load_failed": "Không tải được phần này của giao diện. Hãy kiểm tra kết nối và thử lại.",
     "move_into_self": "Không thể di chuyển thư mục vào chính nó",
     "import_failed": "Nhập thất bại.",
     "ssrf_blocked": "Không truy cập được URL này. Chỉ nhập được URL công khai.",

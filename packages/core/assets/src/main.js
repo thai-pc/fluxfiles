@@ -36,6 +36,8 @@ import { editorState, editor } from './core/editor.js';
 import { lightbox, pdfViewer } from './core/lightbox.js';
 import { zipOptimize } from './core/zip.js';
 import { quota } from './core/quota.js';
+import { features } from './core/features.js';
+import { createLoader } from './lib/loader.js';
 
 // Base URL of the assets/ directory this very file was served from. The lazy
 // loader (core/editor.js, CodeMirror) fetches vendored copies relative to it rather
@@ -43,9 +45,10 @@ import { quota } from './core/quota.js';
 // fm.js is served from an absolute route, where a '../' relative to the *page*
 // resolves somewhere else entirely. `document.currentScript` is evaluated while
 // this file is being parsed, so it is still the <script> tag that loaded us.
+const FM_SCRIPT_SRC = (document.currentScript && document.currentScript.src) || '';
 const FM_ASSETS_BASE = (function () {
     try {
-        const src = document.currentScript && document.currentScript.src;
+        const src = FM_SCRIPT_SRC;
         if (src) {
             // Strip the filename and any ?v= cache-buster.
             return new URL('.', src.split('?')[0]).href.replace(/\/$/, '');
@@ -64,6 +67,12 @@ const _cmStore = new WeakMap();
 // fails when they no longer match the files.
 const FM_VENDOR_VER = { codemirror: 'c85a77bda6' }; // vendor-ver
 
+// Content hashes of the lazy UI chunks (assets/ui/<name>.min.js), the ?v= of their URL and
+// the allow-list of chunk names. Rewritten by scripts/build-ui.sh (stamp-ver.mjs);
+// tests/unit/test-vendor-ver.php fails when they no longer match the files.
+const FM_CHUNK_VER = { about: '1229efea91' }; // chunk-ver
+const FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER });
+
 // Decoded JWT payload, memoised per token string. Read by tokenAllows() and every
 // *Gate getter during renders (26 call sites); kept outside the Alpine component so
 // filling it never writes reactive state while a template is evaluating.
@@ -74,7 +83,7 @@ function fluxFilesApp() {
 
     // Parts keep the order the members had in the old single object literal. compose()
     // copies descriptors, so getters stay getters (see lib/compose.js).
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(FM_ASSETS_BASE), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(_cmStore, FM_ASSETS_BASE, FM_VENDOR_VER), quota());
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(_cmStore, FM_ASSETS_BASE, FM_VENDOR_VER), quota(), features(FM_LOADER));
 }
 
 // The bundle is an IIFE, so expose the component factory that index.html

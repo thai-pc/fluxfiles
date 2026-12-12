@@ -1,7 +1,7 @@
 // File permissions (chmod), terminal, About/white-label dialog, and the PDF / office / e-sign embeds.
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
-export function tools(FM_ASSETS_BASE) {
+export function tools() {
     return {
         // ── File permissions (chmod) — SFTP disks only ──────────────────────
         diskDriver: '',
@@ -47,21 +47,6 @@ export function tools(FM_ASSETS_BASE) {
         // applied as a CSS custom property value, never concatenated into CSS text.
         showAbout: false,
         _aboutOpener: null,
-        // Third-party notices: a copy of THIRD-PARTY-NOTICES.md ships as a plain-text asset
-        // next to fm.js (tests/unit/test-notices-asset.php keeps it identical), so the link
-        // matches the installed version without the UI ever knowing that version.
-        get aboutNoticesUrl() {
-            return FM_ASSETS_BASE + '/THIRD-PARTY-NOTICES.txt';
-        },
-        // Product docs on the landing site, in the UI language (the landing's 16 languages
-        // equal lang/*.json; English lives at the root). Unknown language -> English.
-        get aboutDocsUrl() {
-            const base = 'https://fluxfiles.thai-pc.com/';
-            const l = String(this.locale || '').toLowerCase().split(/[-_]/)[0];
-            const langs = ['ar', 'de', 'es', 'fr', 'hi', 'it', 'ja', 'ko', 'nl', 'pt', 'ru', 'th', 'tr', 'vi', 'zh'];
-            return base + (langs.includes(l) ? l + '/' : '') + 'docs/';
-        },
-
         get aboutEnabled() {
             const v = (this._tokenPayload() || {}).about;
             return v === undefined || v === null ? true : !!v;
@@ -96,28 +81,12 @@ export function tools(FM_ASSETS_BASE) {
                 root.classList.remove('ff-branded');
             }
         },
-        openAbout(ev) {
+        // The dialog itself (template, closeAbout, trapAboutFocus, the notices/docs links) is
+        // the lazy chunk assets/src/features/about; this stub loads it on first use.
+        async openAbout(ev) {
             if (!this.aboutEnabled) return;
             this._aboutOpener = (ev && ev.currentTarget) || document.activeElement;
-            this.showAbout = true;
-            this.$nextTick(() => { const b = this.$refs.aboutClose; if (b) b.focus(); });
-        },
-        closeAbout() {
-            this.showAbout = false;
-            const o = this._aboutOpener;
-            this._aboutOpener = null;
-            if (o && typeof o.focus === 'function') o.focus();
-        },
-        // Keep Tab/Shift+Tab inside the dialog while it is open.
-        trapAboutFocus(ev) {
-            const box = this.$refs.aboutDialog;
-            if (!box) return;
-            const f = Array.from(box.querySelectorAll('a[href], button:not([disabled])')).filter((el) => el.offsetParent !== null);
-            if (!f.length) return;
-            const first = f[0], last = f[f.length - 1];
-            if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
-            else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
-            else if (!box.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+            if (await this.ensureFeature('about')) this._openAbout();
         },
 
         // Optional self-hosted PDF-tools URL (Stirling-PDF) from the token. When set, a

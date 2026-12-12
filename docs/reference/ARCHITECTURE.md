@@ -83,7 +83,7 @@ core/
 │         UrlImporter, BucketDoctor, ChunkUploader, Jwt/ImageCompat shims, …
 ├── embed.php           PHP token helpers: fluxfiles_token() / fluxfiles_byob_token()
 ├── router.php          dev server; also serves /fluxfiles.js (core's own copy, equal to packages/sdk)
-├── assets/             fm.js + fm.css — Alpine.js UI, served as the committed fm.min.js/fm.min.css from scripts/build-ui.sh (vendored Alpine/CodeMirror under assets/vendor/)
+├── assets/             fm.js + fm.css — Alpine.js UI, served as the committed fm.min.js/fm.min.css from scripts/build-ui.sh (vendored Alpine/CodeMirror under assets/vendor/; on-demand UI features such as the About dialog under assets/ui/)
 ├── public/             index.html (the iframe entry document), share.html + intake.html (redirect stubs to /api/fm/&lt;id&gt;/page)
 ├── lang/               16 locale JSON files
 ├── config/disks.php    disk definitions (env-driven)

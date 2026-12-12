@@ -304,6 +304,7 @@
     "token_refresh_failed": "Não foi possível renovar a sessão. Recarregue a página",
     "ext_changed": "Não é possível alterar a extensão do arquivo",
     "load_failed": "Não foi possível carregar esta pasta",
+    "feature_load_failed": "Não foi possível carregar esta parte da interface. Verifique a ligação e tente novamente.",
     "move_into_self": "Não é possível mover uma pasta para dentro dela mesma",
     "import_failed": "Falha na importação.",
     "ssrf_blocked": "Esta URL não está acessível. Apenas URLs públicas podem ser importadas.",
