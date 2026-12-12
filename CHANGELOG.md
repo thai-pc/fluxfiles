@@ -13,6 +13,7 @@ entry's `> Released:` line names the exact tags it shipped.
 > Released: not yet tagged.
 
 ### Changed
+- **Core UI, action registry (no visible change):** the desktop context menu is now built from one table of actions (`assets/src/actions/registry.js`: id, i18n label, icon, visibility/enablement predicates reusing the existing gates, handler) instead of 12 hand-written buttons; the entries, their order, labels, disabled state and handlers are unchanged for every token, item type and paid-module gate (pinned by `tests/browser/action-registry.spec.ts`). The other surfaces move over in later steps.
 - **Core UI, rendering performance (no visible change):** the file list's filter pass is memoised (one pass per change instead of six), folder cards get a render cap like file cards (caps reset on search/filter/sort), selection is tracked per key so a click re-renders only the cards that changed, and file cards use `content-visibility:auto`.
 - **Core, module writes (behaviour change):** `writeScopedFile()` / `writeScopedStream()` (the write primitive paid modules use, also `ModuleHost::writeFile()` / `writeStream()`) now run the same guard order as every other write, in one place (`Files\WriteGuard`): disk, permission, scope, reserved paths, `show_hidden`, name rules, `owner_only`, legal hold, quota, scanners. Three checks that used to rely on the calling module are now enforced by core:
   - `owner_only`: a module that wrote over another user's file without calling `assertCanModifyScopedPath()` first now gets `403 owner_only` and nothing is written;

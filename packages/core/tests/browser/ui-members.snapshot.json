@@ -58,6 +58,7 @@
   "_typeExt",
   "_updateThemeClass",
   "_updateUrlPath",
+  "actionsFor",
   "addReqItem",
   "aiTag",
   "aiTestHint",
