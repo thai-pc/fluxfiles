@@ -436,6 +436,7 @@
     "path_case_mismatch": "Bu ad, kayıtlı dosya adından büyük/küçük harf veya aksan bakımından farklı — tam adı kullanın",
     "presign_post_unsupported": "Bu depolama form (POST) yüklemelerini desteklemiyor — parçalı yükleme kullanın",
     "presign_overwrite_versioned": "Bu dosya zaten var ve sürüm geçmişi bulunuyor, bu yüzden doğrudan yüklemeyle değiştirilemez — standart yüklemeyi kullanın",
+    "chunk_overwrite_versioned": "Bu dosya zaten var ve sürüm geçmişi bulunuyor, bu yüzden doğrudan yüklemeyle değiştirilemez — standart yüklemeyi kullanın",
     "invalid_sort": "Bilinmeyen sıralama seçeneği.",
     "invalid_order": "Sıralama artan veya azalan olmalıdır.",
     "invalid_type": "Bilinmeyen dosya türü filtresi.",

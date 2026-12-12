@@ -18,9 +18,11 @@ use FluxFiles\TempDir;
  * pre-write steps for a WriteIntent with no side effects; the quota, scan and
  * version helpers below were moved here from FileManager unchanged.
  *
- * check() is adopted by the module write primitives (writeScopedFile/Stream) here;
- * the other write paths adopt it in the following PRs and keep their own order until
- * then.
+ * check() is adopted by the module write primitives (writeScopedFile/Stream);
+ * upload, putContent, presign and the chunk preflight use the narrower steps below
+ * (uploadTarget, checkUploadTarget, checkEdit, assertNoUnsnapshottableOverwrite) because
+ * their key can change mid-flight (collision rename, optimize rename). The other write
+ * paths adopt the guard in the following PRs and keep their own order until then.
  *
  * @internal Not part of the public API: reach it through FileManager.
  */
@@ -64,6 +66,84 @@ final class WriteGuard
             $this->assertWriteFits($intent->disk, $intent->bytes, $intent->existingBytes); // 12 Q
         }
         return $key;
+    }
+
+    /**
+     * Steps 4-8 for an upload-shaped target ($dirUser/$name): scope, system path, the
+     * final key's leaf is the very name that was validated, final-leaf rules, show_hidden.
+     * Also re-runs the name character/length rule (V), so a name that changed after the
+     * first check (collision rename, auto-optimize rename) is never judged by less than
+     * the original was. Returns the scoped key.
+     */
+    public function uploadTarget(string $disk, string $dirUser, string $name): string
+    {
+        $this->names->assertValidName($name);                                       // 8 V
+        $scoped = $this->access->scopedPath(rtrim($dirUser, '/') . '/' . $name);    // 4 S
+        $this->access->assertNotSystem($scoped, $disk);                             // 6 Y
+        // Every name check ran on $name, but the write goes to $scoped:
+        // scopedPath() drops `.`/`..`/empty segments, so a name of `..` (or '')
+        // collapses and the LAST segment of `path` becomes the file name
+        // unchecked (`path=shell.php` + `name=..` → shell.php). The final key's
+        // leaf must be the very name that was validated, and is re-checked.
+        if (NamePolicy::leafOf($scoped) !== $name) {
+            throw new ApiException('Name contains invalid characters', 400, 'name_invalid');
+        }
+        $this->names->assertFileLeaf($scoped);                                      // 8 FL, E, SF, HN
+        $this->access->assertNotHidden($scoped);                                    // 7 H
+        return $scoped;
+    }
+
+    /**
+     * Steps 9-12 for an upload, before any scan or transform: a 'reject' policy refuses
+     * an existing name; an overwrite of an existing file honours owner_only and legal
+     * hold; then quota (this file counted as new). A 'rename' policy picks its free name
+     * later, so there is nothing to refuse here and no extra existence probe.
+     */
+    public function checkUploadTarget($fs, string $disk, string $scopedKey, string $name, int $bytes): void
+    {
+        $collision = $this->ctx->claims->uploadCollision;
+        if (($collision === 'reject' || $collision === 'overwrite') && $fs->fileExists($scopedKey)) {
+            if ($collision === 'reject') {
+                throw new ApiException('A file with this name already exists', 409, 'name_conflict', ['name' => $name]);
+            }
+            $this->access->assertOwner($disk, $scopedKey);                          // 10 O
+            $this->access->assertNoActiveHold($disk, $scopedKey);                   // 11 L
+        }
+        $this->quotaCheck($disk, $bytes, 1);                                        // 12 Q
+    }
+
+    /**
+     * Steps 6, 7, 10, 11 and the extension policy for an in-place edit of an EXISTING
+     * file (putContent). The always-dangerous-extension rule (SF) is deliberately not
+     * applied: editing an existing .php/.sh/.env on a server you manage is the whole
+     * point of the editor (open question P16 in PLAN-3.6-FILEMANAGER). Returns the
+     * scoped key.
+     */
+    public function checkEdit(string $disk, string $path): string
+    {
+        $scoped = $this->access->scopedPath($path);                                 // 4 S
+        $this->access->assertNotSystem($scoped, $disk);                             // 6 Y
+        $this->access->assertNotHidden($scoped);                                    // 7 H
+        // Overwriting a file's content is a destructive modify — honour owner_only,
+        // like delete/rename/move/crop/watermark do (it was missing here).
+        $this->access->assertOwner($disk, $scoped);                                 // 10 O
+        $this->access->assertNoActiveHold($disk, $scoped);                          // 11 L
+        $this->names->assertExt(strtolower(pathinfo($scoped, PATHINFO_EXTENSION))); // 8 E
+        return $scoped;
+    }
+
+    /**
+     * Step 14 for a write whose bytes never pass through this server (presigned PUT/POST,
+     * S3 multipart): the pre-overwrite snapshot cannot be taken at the moment of
+     * replacement, and taking it at mint time would miss any edit made during the URL's
+     * lifetime, so an overwrite is refused while Versioning is wired. $code is the error
+     * code of the calling route.
+     */
+    public function assertNoUnsnapshottableOverwrite(string $code): void
+    {
+        if ($this->ctx->versionKeeper !== null) {
+            throw new ApiException('This file has version history and cannot be replaced by a direct upload', 409, $code);
+        }
     }
 
     /** Step 12 for a write of $bytes to $scopedKey (byte delta over an existing file; files+1 when new). */

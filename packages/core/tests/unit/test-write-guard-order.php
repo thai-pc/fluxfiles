@@ -148,33 +148,36 @@ foreach (['json', 'db'] as $backend) {
         expectCode(fn() => up($fm, '', 'a.txt'), 'owner_only');
     });
 
-    // KNOWN GAP P1: the scan runs before Y/FL/H/O/L, so a write that is refused anyway
-    // still costs a full clamd/DLP pass; the index write (trackParents) runs before O/L.
-    test("$backend: KNOWN GAP P1: upload scans before system/owner checks", function () use ($backend) {
+    // P1 (fixed in FM-4): the scan runs after Y/FL/H/T/O/L, so a write that is refused anyway
+    // no longer costs a clamd/DLP pass; the index write (trackParents) runs after the write.
+    test("$backend: P1: upload scans only after the system/owner checks", function () use ($backend) {
         [$fm, $dm, $c, $meta] = fixture($backend);
         $scans = 0;
         $fm->setVirusScanner(function () use (&$scans) { $scans++; return ['clean' => false, 'threat' => 'T']; });
-        // FLIP (FM-4): expect 'system_path' and $scans === 0.
-        expectCode(fn() => up($fm, '_fluxfiles', 'a.txt'), 'virus_detected', 'scan runs before the system-path check');
-        check($scans === 1, 'P1: scanner currently runs once for an upload that is refused anyway');
+        expectCode(fn() => up($fm, '_fluxfiles', 'a.txt'), 'system_path', 'Y before SC');
+        check($scans === 0, 'P1: a system-path upload is not scanned');
 
         $scans = 0;
         $dm->disk('local')->write('a.txt', 'bob');
         $meta->save('local', 'a.txt', ['uploaded_by' => 'bob']);
         $c->ownerOnly = true; $c->uploadCollision = 'overwrite';
-        // FLIP (FM-4): expect 'owner_only' and $scans === 0.
-        expectCode(fn() => up($fm, '', 'a.txt'), 'virus_detected', 'scan runs before the owner check');
-        check($scans === 1, 'P1: scanner currently runs before owner_only');
+        expectCode(fn() => up($fm, '', 'a.txt'), 'owner_only', 'O before SC');
+        check($scans === 0, 'P1: an owner_only refusal is not scanned');
+        $c->ownerOnly = false;
+        expectCode(fn() => up($fm, '', 'fresh.txt'), 'virus_detected', 'a permitted upload is still scanned');
+        check($scans === 1, 'P1: scanner runs once for an upload that passed every check');
     });
-    test("$backend: KNOWN GAP P1: upload indexes parent folders before the owner check", function () use ($backend) {
+    test("$backend: P1: a refused upload leaves no folder-index entry", function () use ($backend) {
         [$fm, $dm, $c, $meta] = fixture($backend);
         if (!method_exists($meta, 'dirsCreated')) { echo "SKIP no dirsCreated()\n"; return; }
         $dm->disk('local')->write('newdir/a.txt', 'bob');
         $meta->save('local', 'newdir/a.txt', ['uploaded_by' => 'bob']);
         $c->ownerOnly = true; $c->uploadCollision = 'overwrite';
         expectCode(fn() => up($fm, 'newdir', 'a.txt'), 'owner_only');
-        // FLIP (FM-4): bookkeeping runs only after the write, so a refused upload leaves no entry.
-        check(in_array('newdir', array_map('strval', array_keys($meta->dirsCreated('local'))), true), 'P1: refused upload currently leaves a folder-index entry');
+        check(!in_array('newdir', array_map('strval', array_keys($meta->dirsCreated('local'))), true), 'P1: bookkeeping runs only after the write, so a refused upload leaves no entry');
+        $c->ownerOnly = false;
+        up($fm, 'newdir', 'b.txt');
+        check(in_array('newdir', array_map('strval', array_keys($meta->dirsCreated('local'))), true), 'P1: a successful upload still indexes its folder');
     });
 
     // ───────────────────────── putContent: D F P Y H O L E Z Q SC K W ─────────────────────────
@@ -217,41 +220,90 @@ foreach (['json', 'db'] as $backend) {
         expectCode(fn() => $fm->validateChunkUpload('local', 'a.txt', 1), 'owner_only', 'O before Q');
     });
 
-    // KNOWN GAP P5: a chunk upload with collision=overwrite replaces a versioned file with
-    // neither a snapshot nor a refusal; presign refuses the same case (presign_overwrite_versioned).
-    test("$backend: KNOWN GAP P5: chunk overwrite of a versioned file is not refused", function () use ($backend) {
+    // P5 (fixed in FM-4): a chunk upload with collision=overwrite used to replace a versioned file with
+    // neither a snapshot nor a refusal; it now refuses like presign (chunk_overwrite_versioned).
+    test("$backend: P5: chunk overwrite of a versioned file is refused", function () use ($backend) {
         [$fm, $dm, $c] = fixture($backend);
         $dm->disk('local')->write('a.txt', 'old');
         $c->uploadCollision = 'overwrite';
         $snapshots = 0;
         $fm->setVersionKeeper(function () use (&$snapshots) { $snapshots++; return null; });
-        // FLIP (FM-4): expect throw 'chunk_overwrite_versioned' (mirrors presign).
-        expectCode(fn() => $fm->validateChunkUpload('local', 'a.txt', 3), 'OK', 'P5: no refusal today');
-        check($snapshots === 0, 'P5: no snapshot is taken either');
+        expectCode(fn() => $fm->validateChunkUpload('local', 'a.txt', 3), 'chunk_overwrite_versioned', 'P5');
+        expectCode(fn() => $fm->validateChunkUpload('local', 'new.txt', 3), 'OK', 'a new key is fine');
+        // The tus finish writes through upload(), which snapshots itself: not refused.
+        expectCode(fn() => $fm->validateChunkUpload('local', 'a.txt', 3, false, true), 'OK', 'tus preflight');
+        check($snapshots === 0, 'P5: the preflight itself takes no snapshot');
     });
 
     // ───────────────────────── presign: P4 ─────────────────────────
 
-    // KNOWN GAP P4: presign counts quotaCheck(bytes, files=0) and only when max_storage > 0,
-    // so a tenant limited only by max_files can exceed it. The chunk preflight counts the new file.
-    test("$backend: KNOWN GAP P4: presign ignores max_files, chunk preflight enforces it", function () use ($backend) {
+    // P4 (fixed in FM-4): presign used to count quotaCheck(bytes, files=0) and only when max_storage > 0,
+    // so a tenant limited only by max_files could exceed it. It now counts the new file like the chunk preflight.
+    test("$backend: P4: presign enforces max_files like the chunk preflight", function () use ($backend) {
         [$fm, $dm, $c] = fixture($backend);
         $dm->disk('local')->write('one.txt', '1');
         $c->maxFiles = 1;
         expectCode(fn() => $fm->validateChunkUpload('local', 'two.txt', 1), 'too_many_files', 'chunk path counts the new file');
-        $dm2 = new DiskManager(['s3' => [
-            'driver' => 's3', 'bucket' => 'b', 'region' => 'us-east-1', 'key' => 'k', 'secret' => 's',
-            'endpoint' => 'http://127.0.0.1:1', 'use_path_style_endpoint' => true,
-        ]]);
-        $c2 = new Claims('alice', ['read', 'write'], ['s3'], '', 50, null, 0);
-        $c2->maxFiles = 1;
-        $fm2 = new FileManager($dm2, $c2, new StorageMetadataHandler($dm2));
-        $fm2->setQuotaManager(new QuotaManager($dm2));
-        // FLIP (FM-4): expect 'too_many_files' once presign counts files+1 (needs a listing, so
-        // the S3 fake must then serve one; keep this case as the "no quota walk at all" pin until then).
-        $res = null;
-        $code = outcome(function () use ($fm2, &$res) { $res = $fm2->presign('s3', 'two.txt', 'PUT', 300, 1); });
-        check($code === 'OK' && is_array($res) && isset($res['url']), "P4: presign mints a URL without any file-count check (got $code)");
+        // Fake S3 whose bucket already holds one object under the tenant prefix.
+        $mk = function (int $maxFiles, string $collision = 'rename') {
+            $dm2 = new DiskManager(['s3' => ['driver' => 's3', 'bucket' => 'b', 'region' => 'us-east-1', 'key' => 'k', 'secret' => 's']]);
+            $handler = function (\Aws\CommandInterface $cmd) {
+                if ($cmd->getName() === 'ListObjectsV2') {
+                    return \GuzzleHttp\Promise\Create::promiseFor(new \Aws\Result([
+                        'Contents' => [['Key' => 'one.txt', 'Size' => 1, 'LastModified' => new \DateTimeImmutable('2026-01-01')]],
+                        'CommonPrefixes' => [],
+                    ]));
+                }
+                if (in_array($cmd->getName(), ['HeadObject', 'GetObject'], true) && ($cmd['Key'] ?? '') === 'one.txt') {
+                    return \GuzzleHttp\Promise\Create::promiseFor(new \Aws\Result([
+                        'Metadata' => [], 'ContentLength' => 1, 'LastModified' => new \DateTimeImmutable('2026-01-01'),
+                    ]));
+                }
+                return \GuzzleHttp\Promise\Create::rejectionFor(new \Aws\S3\Exception\S3Exception(
+                    'Not Found', $cmd, ['code' => 'NotFound', 'response' => new \GuzzleHttp\Psr7\Response(404)]
+                ));
+            };
+            $client = new \Aws\S3\S3Client(['version' => 'latest', 'region' => 'us-east-1',
+                'credentials' => ['key' => 'k', 'secret' => 's'], 'handler' => $handler]);
+            foreach (['s3Clients' => ['s3' => $client],
+                      'disks' => ['s3' => new \League\Flysystem\Filesystem(new \League\Flysystem\AwsS3V3\AwsS3V3Adapter($client, 'b'))]] as $prop => $val) {
+                $p = new ReflectionProperty($dm2, $prop);
+                $p->setAccessible(true);
+                $p->setValue($dm2, $val);
+            }
+            $c2 = new Claims('alice', ['read', 'write'], ['s3'], '', 50, null, 0);
+            $c2->maxFiles = $maxFiles;
+            $c2->uploadCollision = $collision;
+            $fm2 = new FileManager($dm2, $c2, new StorageMetadataHandler($dm2));
+            $fm2->setQuotaManager(new QuotaManager($dm2));
+            return $fm2;
+        };
+        expectCode(fn() => $mk(1)->presign('s3', 'two.txt', 'PUT', 300, 1), 'too_many_files', 'P4: PUT counts the new file');
+        expectCode(fn() => $mk(1)->presign('s3', 'two.txt', 'POST', 300, 1), 'too_many_files', 'P4: POST counts the new file');
+        expectCode(fn() => $mk(2)->presign('s3', 'two.txt', 'PUT', 300, 1), 'OK', 'room for one more');
+        expectCode(fn() => $mk(1, 'overwrite')->presign('s3', 'one.txt', 'PUT', 300, 1), 'OK', 'an overwrite adds no file');
+    });
+    // P2 (fixed in FM-4): the auto-optimize rename (.jpg -> .webp is one byte longer) is judged by
+    // the name character/length rules too, not only by allowed_ext / dangerous-ext.
+    test("$backend: P2: auto-optimize rename is judged by the name rules", function () use ($backend) {
+        [$fm, $dm, $c] = fixture($backend);
+        $c->autoOptimize = true;
+        $fm->setUploadOptimizer(fn(string $bytes, int $q) => ['data' => 'w', 'ext' => 'webp']);
+        $long = str_repeat('n', 236) . '.jpg'; // 240 bytes -> 241 once renamed to .webp
+        expectCode(fn() => up($fm, '', $long, pngBytes()), 'name_too_long', 'P2');
+        check(!$dm->disk('local')->fileExists($long) && !$dm->disk('local')->fileExists(substr($long, 0, -4) . '.webp'), 'P2: nothing written');
+        $res = up($fm, '', 'ok.jpg', pngBytes());
+        check($res['name'] === 'ok.webp', 'a legal rename still works');
+    });
+    // P3 (hardened in FM-4): uniqueName() already cuts the base to stay inside the length limit, so the
+    // plan's overflow could not actually happen; the renamed key now also goes through every name rule
+    // (WriteGuard::uploadTarget) as a safety net. A 240-byte name that collides still gets a legal name.
+    test("$backend: P3: collision rename of a 240-byte name stays inside the limit", function () use ($backend) {
+        [$fm, $dm] = fixture($backend);
+        $long = str_repeat('n', 236) . '.txt'; // 240 bytes: valid on its own
+        $dm->disk('local')->write($long, 'x');
+        $res = up($fm, '', $long);
+        check($res['name'] !== $long && strlen($res['name']) <= 240, 'renamed to a legal name: ' . strlen($res['name']));
     });
 
     // ───────────────────────── writeScopedFile / Stream: P7 P8 ─────────────────────────

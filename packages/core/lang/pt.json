@@ -436,6 +436,7 @@
     "path_case_mismatch": "Este nome difere do nome salvo em maiúsculas ou acentos — use o nome exato",
     "presign_post_unsupported": "Este armazenamento não suporta envios por formulário (POST) — use o envio em partes",
     "presign_overwrite_versioned": "Este arquivo já existe e tem histórico de versões, por isso não pode ser substituído por um envio direto — use o envio padrão",
+    "chunk_overwrite_versioned": "Este arquivo já existe e tem histórico de versões, por isso não pode ser substituído por um envio direto — use o envio padrão",
     "invalid_sort": "Opção de ordenação desconhecida.",
     "invalid_order": "A ordem deve ser crescente ou decrescente.",
     "invalid_type": "Filtro de tipo de arquivo desconhecido.",

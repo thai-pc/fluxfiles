@@ -436,6 +436,7 @@
     "path_case_mismatch": "Este nombre difiere del nombre guardado en mayúsculas o acentos — usa el nombre exacto",
     "presign_post_unsupported": "Este almacenamiento no admite subidas por formulario (POST): usa la subida por partes",
     "presign_overwrite_versioned": "Este archivo ya existe y tiene historial de versiones, por lo que no se puede reemplazar con una subida directa — usa la subida estándar",
+    "chunk_overwrite_versioned": "Este archivo ya existe y tiene historial de versiones, por lo que no se puede reemplazar con una subida directa — usa la subida estándar",
     "invalid_sort": "Opción de orden desconocida.",
     "invalid_order": "El orden debe ser ascendente o descendente.",
     "invalid_type": "Filtro de tipo de archivo desconocido.",

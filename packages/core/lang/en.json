@@ -436,6 +436,7 @@
     "path_case_mismatch": "This name differs from the stored file name in letter case or accents — use the exact name",
     "presign_post_unsupported": "This storage does not support form (POST) uploads — use chunked upload",
     "presign_overwrite_versioned": "This file already exists and has version history, so it cannot be replaced by a direct upload — use the standard upload",
+    "chunk_overwrite_versioned": "This file already exists and has version history, so it cannot be replaced by a direct upload — use the standard upload",
     "invalid_sort": "Unknown sort option.",
     "invalid_order": "Sort order must be ascending or descending.",
     "invalid_type": "Unknown file type filter.",

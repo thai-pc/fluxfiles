@@ -116,7 +116,7 @@ final class TusServer
         // Quota, file count, name collision, owner_only and legal hold — the same
         // pre-flight the S3 chunk API runs. Without it the bytes were staged on
         // the SERVER's disk first and only refused at the very end.
-        $fm->validateChunkUpload($disk, $scoped, $length, true);
+        $fm->validateChunkUpload($disk, $scoped, $length, true, true);
 
         $this->sweep();
         if ($this->activeFor($claims->userId, $claims->pathPrefix) >= self::MAX_ACTIVE_PER_USER) {
