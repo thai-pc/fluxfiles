@@ -15,97 +15,40 @@ use League\Flysystem\StorageAttributes;
 
 class FileManager
 {
-    /** @var DiskManager */
-    private $disks;
+    /** Shared dependencies and wired hooks (the setters below write into it). */
+    private Files\FileContext $ctx;
 
-    /** @var Claims */
+    /** @var Claims Kept on the facade too: a paid module reads this property by reflection. */
     private $claims;
 
-    private MetadataRepositoryInterface $meta;
-
-    /** @var ImageOptimizer */
-    private $imageOptimizer;
-
-    /** @var QuotaManager|null */
-    private $quotaManager = null;
-
-    /** @var AiTagger|null */
-    private $aiTagger = null;
-
-    /** @var callable|null On-upload image optimizer: fn(string $bytes, int $quality): ?array{data,ext}.
-     *            Set ONLY when the paid Optimize module is installed + licensed, so the
-     *            free core never optimizes (the `auto_optimize` claim is inert without it). */
-    private $uploadOptimizer = null;
-
-    /** @var string Secret for minting per-file stream tokens (gated local media). '' = feature off. */
-    private $streamSecret = '';
     /** @internal See markFactoryWired(). */
     private bool $factoryWired = false;
-
-    /** @var array<string,string> See mediaTokenByob(). */
-    private array $mediaByobBlobs = [];
-
-    /** @var string Base path prepended to minted stream/img URLs. Default matches standalone's
-     *            and Laravel's real route mount (`/api/fm`, root-relative to the iframe's own
-     *            origin). WordPress overrides this to its REST-namespaced absolute URL
-     *            (`rest_url('fluxfiles/v1') . '/api/fm'`) via setApiBasePath(), since its
-     *            REST API is never reachable at a bare root path. */
-    private $apiBasePath = '/api/fm';
-
-    /** @var callable|null Snapshot the current bytes of a file about to be overwritten,
-     *            for the paid Versioning module. `fn(string $disk, string $scopedKey, $fs): void`.
-     *            Set ONLY when the module is installed + licensed, so the free core keeps
-     *            no versions. Called before an overwrite in putContent / upload. */
-    private $versionKeeper = null;
-
-    /** @var callable|null Erase all version history of a file being permanently deleted,
-     *            for the paid Versioning module. `fn(string $disk, string $scopedKey, $fs): void`.
-     *            Set ONLY when the module is installed + licensed. Without this, `/delete`
-     *            would remove the live file but leave a restorable version behind — not
-     *            actually permanent. Called from delete() for the single-file case. */
-    private $versionPurger = null;
-
-    /** @var callable|null Relocate the version history of a file whose key changes,
-     *            for the paid Versioning module. `fn(string $disk, string $fromScopedKey,
-     *            string $toScopedKey, $fs): void`. Set ONLY when the module is installed +
-     *            licensed. Versions are stored under a hash of the scoped key, so without
-     *            this a rename/move orphans the history under the OLD key forever — never
-     *            listed, never purged. Called from rename() / move() / restore(). */
-    private $versionMover = null;
-
-    /** @var callable|null Virus scan of a locally-staged file, for the paid Virus module:
-     *            `fn(string $localPath): array{clean:bool, threat:?string}`. Set ONLY when
-     *            the `allow_virus_scan` claim is on — and the wiring layer resolves the
-     *            module gate INSIDE the callback, so a tenant who asked for scanning but
-     *            has no working scanner gets an error on write rather than silently
-     *            unscanned files. Never set → no scan, no cost. */
-    private $virusScanner = null;
-
-    /** @var callable|null PII scan of a locally-staged file, for the paid DLP module:
-     *            `fn(string $localPath, string $name): array{clean:bool, entities:string[]}`.
-     *            Set ONLY when the `allow_dlp_scan` claim is on — same "resolve the
-     *            module/licence gate INSIDE the callback" contract as $virusScanner,
-     *            so a tenant who asked for scanning but has no working engine gets an
-     *            error on write rather than silently unscanned files. Extension/size
-     *            eligibility (§2.1 of fluxfiles-private-docs: design/DLP-PII-REDACTION-DESIGN.md) is checked in
-     *            assertNoPii() BEFORE this is ever invoked. Never set → no scan, no cost. */
-    private $dlpScanner = null;
 
     public function __construct(
         DiskManager $disks,
         Claims $claims,
         MetadataRepositoryInterface $meta
     ) {
-        $this->disks = $disks;
+        $this->ctx = new Files\FileContext($disks, $claims, $meta);
         $this->claims = $claims;
-        $this->meta = $meta;
-        // Per-tenant variant widths come from the token (null = built-in defaults).
-        $this->imageOptimizer = new ImageOptimizer($claims->variants);
+    }
+
+    /**
+     * @internal The wired hooks and settings by name (quotaManager, aiTagger,
+     * uploadOptimizer, streamSecret, apiBasePath, versionKeeper, versionPurger,
+     * versionMover, virusScanner, dlpScanner). Adapter smokes use it instead of
+     * reflecting on private properties.
+     *
+     * @return array<string,mixed>
+     */
+    public function wiring(): array
+    {
+        return $this->ctx->wiring();
     }
 
     public function setQuotaManager(QuotaManager $qm): void
     {
-        $this->quotaManager = $qm;
+        $this->ctx->quotaManager = $qm;
     }
 
     /**
@@ -114,7 +57,7 @@ class FileManager
      */
     private function quotaCheck(string $disk, int $bytes, int $files): void
     {
-        $this->quotaManager?->check(
+        $this->ctx->quotaManager?->check(
             $disk, $this->claims->pathPrefix, $bytes, $files,
             $this->claims->maxStorageMb, $this->claims->maxFiles
         );
@@ -122,7 +65,7 @@ class FileManager
 
     public function setAiTagger(AiTagger $ai): void
     {
-        $this->aiTagger = $ai;
+        $this->ctx->aiTagger = $ai;
     }
 
     /**
@@ -133,7 +76,7 @@ class FileManager
      */
     public function setUploadOptimizer(callable $fn): void
     {
-        $this->uploadOptimizer = $fn;
+        $this->ctx->uploadOptimizer = $fn;
     }
 
     /**
@@ -144,7 +87,7 @@ class FileManager
      */
     public function setVersionKeeper(callable $fn): void
     {
-        $this->versionKeeper = $fn;
+        $this->ctx->versionKeeper = $fn;
     }
 
     /**
@@ -155,7 +98,7 @@ class FileManager
      */
     public function setVersionPurger(callable $fn): void
     {
-        $this->versionPurger = $fn;
+        $this->ctx->versionPurger = $fn;
     }
 
     /**
@@ -167,7 +110,7 @@ class FileManager
      */
     public function setVersionMover(callable $fn): void
     {
-        $this->versionMover = $fn;
+        $this->ctx->versionMover = $fn;
     }
 
     /**
@@ -178,7 +121,7 @@ class FileManager
      */
     public function setVirusScanner(callable $fn): void
     {
-        $this->virusScanner = $fn;
+        $this->ctx->virusScanner = $fn;
     }
 
     /**
@@ -190,7 +133,7 @@ class FileManager
      */
     public function setDlpScanner(callable $fn): void
     {
-        $this->dlpScanner = $fn;
+        $this->ctx->dlpScanner = $fn;
     }
 
     /**
@@ -210,7 +153,7 @@ class FileManager
      */
     private function assertNoPii(string $localPath, string $name): void
     {
-        if ($this->dlpScanner === null) {
+        if ($this->ctx->dlpScanner === null) {
             return;
         }
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
@@ -228,7 +171,7 @@ class FileManager
         if ($size > $maxBytes) {
             return; // confirmed oversized — skip, not block (§9.3)
         }
-        $verdict = ($this->dlpScanner)($localPath, $name);
+        $verdict = ($this->ctx->dlpScanner)($localPath, $name);
         if (!is_array($verdict) || ($verdict['clean'] ?? false) !== true) {
             $entities = (is_array($verdict) && is_array($verdict['entities'] ?? null))
                 ? array_values(array_map('strval', $verdict['entities']))
@@ -252,10 +195,10 @@ class FileManager
      */
     private function assertNoVirus(string $localPath, string $name): void
     {
-        if ($this->virusScanner === null) {
+        if ($this->ctx->virusScanner === null) {
             return;
         }
-        $verdict = ($this->virusScanner)($localPath);
+        $verdict = ($this->ctx->virusScanner)($localPath);
         if (!is_array($verdict) || ($verdict['clean'] ?? false) !== true) {
             $threat = is_array($verdict) ? (string) ($verdict['threat'] ?? '') : '';
             throw new ApiException(
@@ -270,9 +213,9 @@ class FileManager
     /** @return array{0:bool,1:bool} [needVirus, needPii] for staging a copy of $scopedPath. */
     private function copyScanNeeds($fs, string $scopedPath): array
     {
-        $needVirus = $this->virusScanner !== null;
+        $needVirus = $this->ctx->virusScanner !== null;
         $needPii = false;
-        if ($this->dlpScanner !== null) {
+        if ($this->ctx->dlpScanner !== null) {
             $ext = strtolower(pathinfo($scopedPath, PATHINFO_EXTENSION));
             if (in_array($ext, $this->claims->dlpScanExtensions, true)) {
                 $size = (int) $fs->fileSize($scopedPath);
@@ -350,7 +293,7 @@ class FileManager
         try {
             $stream = $scannedTmp !== null ? @fopen($scannedTmp, 'rb') : $srcFs->readStream($srcKey);
             if (!is_resource($stream)) {
-                throw new ApiException('Could not stage content for scanning', 500, $this->virusScanner !== null ? 'virus_failed' : 'dlp_failed');
+                throw new ApiException('Could not stage content for scanning', 500, $this->ctx->virusScanner !== null ? 'virus_failed' : 'dlp_failed');
             }
             try {
                 $dstFs->writeStream($dstKey, $stream, $config);
@@ -369,11 +312,11 @@ class FileManager
     /** Snapshot the current bytes of $scopedKey before an overwrite (no-op if no keeper). */
     private function keepVersion(string $disk, string $scopedKey, $fs): void
     {
-        if ($this->versionKeeper === null) {
+        if ($this->ctx->versionKeeper === null) {
             return;
         }
         try {
-            ($this->versionKeeper)($disk, $scopedKey, $fs);
+            ($this->ctx->versionKeeper)($disk, $scopedKey, $fs);
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: version snapshot failed — ' . $e->getMessage());
         }
@@ -382,11 +325,11 @@ class FileManager
     /** Erase version history of $scopedKey on permanent delete (no-op if no purger). */
     private function purgeVersions(string $disk, string $scopedKey, $fs): void
     {
-        if ($this->versionPurger === null) {
+        if ($this->ctx->versionPurger === null) {
             return;
         }
         try {
-            ($this->versionPurger)($disk, $scopedKey, $fs);
+            ($this->ctx->versionPurger)($disk, $scopedKey, $fs);
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: version purge failed — ' . $e->getMessage());
         }
@@ -395,11 +338,11 @@ class FileManager
     /** Relocate version history from $fromKey to $toKey on rename/move (no-op if no mover). */
     private function moveVersions(string $disk, string $fromKey, string $toKey, $fs): void
     {
-        if ($this->versionMover === null || $fromKey === $toKey) {
+        if ($this->ctx->versionMover === null || $fromKey === $toKey) {
             return;
         }
         try {
-            ($this->versionMover)($disk, $fromKey, $toKey, $fs);
+            ($this->ctx->versionMover)($disk, $fromKey, $toKey, $fs);
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: version move failed — ' . $e->getMessage());
         }
@@ -413,7 +356,7 @@ class FileManager
      */
     private function moveVersionsDir(string $disk, string $fromDir, string $toDir, $fs): void
     {
-        if ($this->versionMover === null) {
+        if ($this->ctx->versionMover === null) {
             return;
         }
         $fromDir = rtrim($fromDir, '/');
@@ -441,7 +384,7 @@ class FileManager
      */
     private function purgeVersionsDir(string $disk, string $dir, $fs): void
     {
-        if ($this->versionPurger === null) {
+        if ($this->ctx->versionPurger === null) {
             return;
         }
         try {
@@ -465,7 +408,7 @@ class FileManager
      */
     private function purgeTrashedVersions(string $disk, array $entry, $fs): void
     {
-        if ($this->versionPurger === null) {
+        if ($this->ctx->versionPurger === null) {
             return;
         }
         $origin = (string) ($entry['original_key'] ?? '');
@@ -523,7 +466,7 @@ class FileManager
      */
     public function setStreamSecret(#[\SensitiveParameter] string $secret): void
     {
-        $this->streamSecret = $secret;
+        $this->ctx->streamSecret = $secret;
     }
 
     /**
@@ -557,7 +500,7 @@ class FileManager
      */
     public function setApiBasePath(string $base): void
     {
-        $this->apiBasePath = rtrim($base, '/');
+        $this->ctx->apiBasePath = rtrim($base, '/');
     }
 
     /** Sort keys list() accepts ('' = key order, the original API behaviour). */
@@ -606,7 +549,7 @@ class FileManager
         // The per-entry dotfile filter below only hides a dot-NAMED child; listing
         // a dot-directory by path (`.ssh`) would still enumerate its contents.
         $this->assertNotHidden($scoped);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         // S3/R2, a later page that resumes among the FILES (folders sort first, so
         // they were all on earlier pages): ask the bucket for the keys after the
@@ -717,7 +660,7 @@ class FileManager
                 'next_cursor' => $nextCursor,
                 'total'       => $total,
                 // Lets the UI show driver-specific actions (e.g. chmod on SFTP).
-                'disk_driver' => $this->disks->config($disk)['driver'] ?? '',
+                'disk_driver' => $this->ctx->disks->config($disk)['driver'] ?? '',
             ];
         }
 
@@ -735,13 +678,13 @@ class FileManager
      */
     private function listS3Prefixes(string $disk, string $scoped): ?array
     {
-        $cfg = $this->disks->config($disk);
+        $cfg = $this->ctx->disks->config($disk);
         if (($cfg['driver'] ?? '') !== 's3') {
             return null;
         }
         $prefix = trim($scoped, '/') === '' ? '' : trim($scoped, '/') . '/';
         try {
-            $client = $this->disks->s3Client($disk);
+            $client = $this->ctx->disks->s3Client($disk);
             $params = ['Bucket' => (string) ($cfg['bucket'] ?? ''), 'Prefix' => $prefix, 'Delimiter' => '/', 'MaxKeys' => 1000];
             $out = [];
             do {
@@ -813,7 +756,7 @@ class FileManager
         $created = [];
         if ($sort === 'date') {
             try {
-                $created = $this->meta->dirsCreated($disk);
+                $created = $this->ctx->meta->dirsCreated($disk);
                 $this->listDirsMemo = $created; // attachMetadata() of this same list() reuses it
             } catch (\Throwable $e) {
                 $created = [];
@@ -878,7 +821,7 @@ class FileManager
     private function hiddenFromListing(string $name, bool $isFile, string $path, $fs, string $disk = ''): bool
     {
         // Adapter-written guard files (disk config `hidden_files`), disk-root only.
-        if ($isFile && $disk !== '' && ReservedPaths::isGuardKey($this->disks->config($disk), $path)) {
+        if ($isFile && $disk !== '' && ReservedPaths::isGuardKey($this->ctx->disks->config($disk), $path)) {
             return true;
         }
         // Hide internal system directories (any spelling the filesystem resolves to them).
@@ -925,7 +868,7 @@ class FileManager
      */
     private function listS3FilesAfter(string $disk, $fs, string $scoped, string $absCursor, int $limit, string $type = 'all'): ?array
     {
-        $cfg = $this->disks->config($disk);
+        $cfg = $this->ctx->disks->config($disk);
         if (($cfg['driver'] ?? '') !== 's3') {
             return null;
         }
@@ -937,7 +880,7 @@ class FileManager
             if (!$fs->fileExists($absCursor)) {
                 return null;
             }
-            $client = $this->disks->s3Client($disk);
+            $client = $this->ctx->disks->s3Client($disk);
             $params = ['Bucket' => (string) ($cfg['bucket'] ?? ''), 'Prefix' => $prefix, 'Delimiter' => '/',
                 'StartAfter' => $absCursor, 'MaxKeys' => min(1000, $limit + 1)];
             $out = [];
@@ -985,9 +928,9 @@ class FileManager
                 $fileKeys[] = $it['key'];
             }
         }
-        $metaMap = !empty($fileKeys) ? $this->meta->getBulk($disk, $fileKeys) : [];
+        $metaMap = !empty($fileKeys) ? $this->ctx->meta->getBulk($disk, $fileKeys) : [];
         // Folder created timestamps live in our own dirs index (works on S3/R2 too).
-        $dirsCreated = $this->listDirsMemo ?? $this->meta->dirsCreated($disk);
+        $dirsCreated = $this->listDirsMemo ?? $this->ctx->meta->dirsCreated($disk);
         $this->listDirsMemo = null;
 
         // Legal hold enrichment — free/core, unconditional (docs/RETENTION-LEGAL-HOLD-
@@ -996,7 +939,7 @@ class FileManager
         // costs a single manifest read + N in-memory lookups — not N separate
         // holdCovering() calls, each of which used to re-read+re-parse the entire
         // manifest (O(N) redundant reads for an N-item page).
-        $holdMap = $this->meta->holdsCoveringMany($disk, array_column($items, 'key'));
+        $holdMap = $this->ctx->meta->holdsCoveringMany($disk, array_column($items, 'key'));
         $canSeeHoldDetail = $this->claims->hasPerm('audit');
         // Which variants/posters exist, from ONE listing per `_variants/` folder
         // instead of 3–4 fileExists() per file — on S3/R2/SFTP each of those is a
@@ -1130,14 +1073,14 @@ class FileManager
         // gates per tenant. Quota was checked on the (larger) original — still safe.
         $autoSaved = 0;
         if ($this->claims->autoOptimize
-            && $this->uploadOptimizer !== null
-            && $this->imageOptimizer->isImage($name)
+            && $this->ctx->uploadOptimizer !== null
+            && $this->ctx->imageOptimizer->isImage($name)
             && (int) ($file['size'] ?? 0) <= self::AUTO_OPTIMIZE_MAX
         ) {
             $bytes = @file_get_contents($file['tmp_name']);
             if ($bytes !== false && $bytes !== '') {
                 $quality = $this->claims->optimizeQuality > 0 ? $this->claims->optimizeQuality : 82;
-                $opt = ($this->uploadOptimizer)($bytes, $quality);
+                $opt = ($this->ctx->uploadOptimizer)($bytes, $quality);
                 if (is_array($opt) && isset($opt['data']) && strlen($opt['data']) < strlen($bytes)) {
                     $newName = preg_replace('/\.[^.\/]+$/', '', $name) . '.' . ($opt['ext'] ?? 'webp');
                     // Re-apply the same upload guards to the new name (allowed_ext / dangerous-ext).
@@ -1166,7 +1109,7 @@ class FileManager
         }
         $this->assertFileLeaf($scoped);
         $this->assertNotHidden($scoped);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         // Content dedup (SHA-256) — OPT-IN via the `dedupe_uploads` claim. Off by
         // default so an identical re-upload is kept as a copy (handled by the
@@ -1176,7 +1119,7 @@ class FileManager
         $hash = hash_file('sha256', $file['tmp_name']);
         if ($hash !== false && !$forceUpload && $this->claims->dedupeUploads) {
             $ownerFilter = $this->claims->ownerOnly ? $this->claims->userId : null;
-            $existing = $this->meta->findByHash($disk, $hash, $this->claims->pathPrefix, $ownerFilter);
+            $existing = $this->ctx->meta->findByHash($disk, $hash, $this->claims->pathPrefix, $ownerFilter);
             if ($existing) {
                 $existingKey = $existing['file_key'];
                 $isSystem = ReservedPaths::isReservedKey($existingKey);
@@ -1191,7 +1134,7 @@ class FileManager
                     ]])[0];
                 }
                 // Stale / invalid hash entry — purge so it doesn't keep blocking uploads.
-                $this->meta->delete($disk, $existingKey);
+                $this->ctx->meta->delete($disk, $existingKey);
             }
         }
 
@@ -1213,7 +1156,7 @@ class FileManager
         }
 
         // Track parent directories for global folder search (best-effort)
-        $this->meta->trackParents($disk, $scoped);
+        $this->ctx->meta->trackParents($disk, $scoped);
 
         // Overwriting an existing file (collision=overwrite or force_upload) →
         // honour owner_only like delete/rename/move/crop/watermark/putContent do
@@ -1247,7 +1190,7 @@ class FileManager
             $this->beginIndexBatch($disk);
             try {
                 if ($hash !== false) {
-                    $this->meta->saveHash($disk, $scoped, $hash);
+                    $this->ctx->meta->saveHash($disk, $scoped, $hash);
                 }
 
                 // Store ownership + MIME, and image dimensions (so listings and the
@@ -1266,21 +1209,21 @@ class FileManager
                 if ($mime) {
                     $attrs['mime'] = $mime;
                 }
-                if ($this->imageOptimizer->isImage($name)) {
+                if ($this->ctx->imageOptimizer->isImage($name)) {
                     $dims = @getimagesize($file['tmp_name']);
                     if (is_array($dims) && isset($dims[0], $dims[1])) {
                         $attrs['width']  = (int) $dims[0];
                         $attrs['height'] = (int) $dims[1];
                     }
                 }
-                $this->meta->save($disk, $scoped, $attrs);
+                $this->ctx->meta->save($disk, $scoped, $attrs);
             } finally {
                 $this->endIndexBatch($disk);
             }
         } catch (\Throwable $e) {
             if (!$existedBefore) {
                 try { $fs->delete($scoped); } catch (\Throwable $e2) { /* keep the original error */ }
-                try { $this->meta->delete($disk, $scoped); } catch (\Throwable $e2) { /* ditto */ }
+                try { $this->ctx->meta->delete($disk, $scoped); } catch (\Throwable $e2) { /* ditto */ }
             }
             throw $e;
         }
@@ -1299,7 +1242,7 @@ class FileManager
         }
         // assertNoVirus() above is fail-closed, so reaching here with a scanner
         // wired means these exact bytes were scanned and came back clean.
-        if ($this->virusScanner !== null) {
+        if ($this->ctx->virusScanner !== null) {
             $result['virus_scanned'] = true;
         }
         if ($autoSaved > 0) {
@@ -1309,9 +1252,9 @@ class FileManager
         }
 
         // Generate image variants (thumb, medium, large as WebP)
-        if ($this->imageOptimizer->isImage($name)) {
+        if ($this->ctx->imageOptimizer->isImage($name)) {
             try {
-                $variants = $this->imageOptimizer->process($fs, $scoped, $file['tmp_name']);
+                $variants = $this->ctx->imageOptimizer->process($fs, $scoped, $file['tmp_name']);
                 $result['variants'] = $this->variantUrls($disk, $variants);
             } catch (\Throwable $e) {
                 \FluxFiles\Log::warn('FluxFiles: Image optimization failed — ' . $e->getMessage());
@@ -1321,7 +1264,7 @@ class FileManager
             // Optional tools, best-effort: a missing gs/ffmpeg or a failed render just
             // leaves the generic icon.
             $raster = MediaPoster::render($file['tmp_name'], $name);
-            $poster = $raster !== null ? $this->imageOptimizer->writePosterThumb($fs, $scoped, $raster) : null;
+            $poster = $raster !== null ? $this->ctx->imageOptimizer->writePosterThumb($fs, $scoped, $raster) : null;
             if ($poster !== null && $this->claims->allowDownload) {
                 $result['poster'] = $this->fileUrl($disk, $poster['key']);
             }
@@ -1330,17 +1273,17 @@ class FileManager
         // Auto-tag with AI if enabled. The token's `ai_auto_tag` claim overrides the
         // server default per tenant (true/false); when unset, inherit the env flag.
         $autoTag = $this->claims->aiAutoTag ?? (($_ENV['FLUXFILES_AI_AUTO_TAG'] ?? '') === 'true');
-        if ($this->aiTagger !== null
-            && $this->imageOptimizer->isImage($name)
+        if ($this->ctx->aiTagger !== null
+            && $this->ctx->imageOptimizer->isImage($name)
             && $autoTag
         ) {
             try {
                 $imageData = file_get_contents($file['tmp_name']);
                 $mime = mime_content_type($file['tmp_name']) ?: 'image/jpeg';
-                $aiResult = $this->aiTagger->analyze($imageData, $mime);
+                $aiResult = $this->ctx->aiTagger->analyze($imageData, $mime);
 
                 if ($aiResult) {
-                    $this->meta->save($disk, $scoped, [
+                    $this->ctx->meta->save($disk, $scoped, [
                         'title'    => $aiResult['title'] ?? null,
                         'alt_text' => $aiResult['alt_text'] ?? null,
                         'caption'  => $aiResult['caption'] ?? null,
@@ -1357,7 +1300,7 @@ class FileManager
             }
         }
 
-        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
+        $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return $this->unscopeItems([$result])[0];
     }
 
@@ -1388,7 +1331,7 @@ class FileManager
         $this->assertOwner($disk, $scoped);
         $this->assertNotDiskRoot($scoped);
         $this->assertNoActiveHold($disk, $scoped);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         $isDir = false;
         $isFile = false;
@@ -1415,14 +1358,14 @@ class FileManager
                 $this->deleteWatermarkBackupsDir($disk, $scoped);
                 $this->purgeVersionsDir($disk, $scoped, $fs); // walk BEFORE the tree is gone
                 $fs->deleteDirectory($scoped);
-                $this->meta->deleteChildren($disk, $scoped);
-                $this->meta->deleteDirPrefix($disk, $scoped);
+                $this->ctx->meta->deleteChildren($disk, $scoped);
+                $this->ctx->meta->deleteDirPrefix($disk, $scoped);
             } else {
                 $this->deleteVariants($disk, $scoped);
                 $this->deleteWatermarkBackup($disk, $scoped);
                 $this->purgeVersions($disk, $scoped, $fs);
                 $fs->delete($scoped);
-                $this->meta->delete($disk, $scoped);
+                $this->ctx->meta->delete($disk, $scoped);
             }
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: delete failed (delete_failed) — ' . $e->getMessage());
@@ -1455,7 +1398,7 @@ class FileManager
      */
     private function setTrashVisibility(string $disk, $fs, string $path, bool $isDir, string $visibility): void
     {
-        $cfg = $this->disks->config($disk);
+        $cfg = $this->ctx->disks->config($disk);
         if (($cfg['driver'] ?? '') !== 's3' || !empty($cfg['endpoint']) || ($cfg['visibility'] ?? 'private') !== 'public') {
             return;
         }
@@ -1488,11 +1431,11 @@ class FileManager
         $this->assertNoActiveHold($disk, $scoped);
 
         // A corrupt trash manifest cannot take the new entry: refuse BEFORE anything moves.
-        if ($this->meta instanceof Metadata\TrashPreflight) {
-            $this->meta->assertTrashWritable($disk);
+        if ($this->ctx->meta instanceof Metadata\TrashPreflight) {
+            $this->ctx->meta->assertTrashWritable($disk);
         }
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $isDir = false;
         try { $isDir = $fs->directoryExists($scoped); } catch (\Throwable $e) { /* not a dir */ }
 
@@ -1511,7 +1454,7 @@ class FileManager
         try { $size = (int) $fs->fileSize($scoped); } catch (\Throwable $e) { /* best effort */ }
 
         // Snapshot metadata before it is removed from the active index.
-        $metaSnapshot = $this->meta->get($disk, $scoped) ?: [];
+        $metaSnapshot = $this->ctx->meta->get($disk, $scoped) ?: [];
 
         try {
             $fs->move($scoped, $trashDir . '/' . $basename);
@@ -1547,9 +1490,9 @@ class FileManager
         $this->deleteWatermarkBackup($disk, $scoped);
 
         // Drop the active metadata; the trash entry (written last) is the commit point.
-        $this->meta->delete($disk, $scoped);
+        $this->ctx->meta->delete($disk, $scoped);
         try {
-            $this->meta->addTrash($disk, $id, [
+            $this->ctx->meta->addTrash($disk, $id, [
                 'original_key' => $scoped,
                 'disk'         => $disk,
                 'basename'     => $basename,
@@ -1565,7 +1508,7 @@ class FileManager
             try {
                 $fs->move($trashDir . '/' . $basename, $scoped);
                 if ($metaSnapshot !== []) {
-                    $this->meta->save($disk, $scoped, $metaSnapshot);
+                    $this->ctx->meta->save($disk, $scoped, $metaSnapshot);
                 }
             } catch (\Throwable $e2) {
                 \FluxFiles\Log::warn("FluxFiles: trash entry {$id} could not be recorded or undone for '{$scoped}' (payload under _fluxfiles/trash/{$id}; run `fluxfiles trash:reconcile`) — " . $e2->getMessage());
@@ -1605,7 +1548,7 @@ class FileManager
                     continue;
                 }
                 // Snapshot metadata for real files (variant files have none).
-                $meta = (strpos($rel, '_variants/') === false) ? ($this->meta->get($disk, $item->path()) ?: []) : [];
+                $meta = (strpos($rel, '_variants/') === false) ? ($this->ctx->meta->get($disk, $item->path()) ?: []) : [];
                 $total += (int) ($item->fileSize() ?? 0); // listContents already carries it
                 $files[] = ['rel' => $rel, 'meta' => $meta];
             }
@@ -1629,11 +1572,11 @@ class FileManager
         $this->moveVersionsDir($disk, $scoped, $trashDir . '/payload', $fs); // see the file case
         $this->deleteWatermarkBackupsDir($disk, $scoped);
 
-        $this->meta->deleteChildren($disk, $scoped);
-        $this->meta->deleteDirPrefix($disk, $scoped);
+        $this->ctx->meta->deleteChildren($disk, $scoped);
+        $this->ctx->meta->deleteDirPrefix($disk, $scoped);
 
         try {
-            $this->meta->addTrash($disk, $id, [
+            $this->ctx->meta->addTrash($disk, $id, [
                 'original_key' => $scoped,
                 'disk'         => $disk,
                 'basename'     => basename($scoped),
@@ -1650,11 +1593,11 @@ class FileManager
                 $this->moveDirectoryTree($disk, $fs, $trashDir . '/payload', $scoped);
                 foreach ($files as $f) {
                     if (!empty($f['meta'])) {
-                        $this->meta->save($disk, $scoped . '/' . $f['rel'], $f['meta']);
+                        $this->ctx->meta->save($disk, $scoped . '/' . $f['rel'], $f['meta']);
                     }
                 }
-                $this->meta->trackDir($disk, $scoped);
-                $this->meta->trackParents($disk, $scoped);
+                $this->ctx->meta->trackDir($disk, $scoped);
+                $this->ctx->meta->trackParents($disk, $scoped);
             } catch (\Throwable $e2) {
                 \FluxFiles\Log::warn("FluxFiles: trash entry {$id} could not be recorded or undone for '{$scoped}' (payload under _fluxfiles/trash/{$id}; run `fluxfiles trash:reconcile`) — " . $e2->getMessage());
             }
@@ -1674,7 +1617,7 @@ class FileManager
         $this->assertPerm('write');
         $this->assertSafeTrashId($id);
 
-        $entry = $this->meta->getTrash($disk, $id);
+        $entry = $this->ctx->meta->getTrash($disk, $id);
         if ($entry === null) {
             throw new ApiException('Trash item not found', 404, 'not_found');
         }
@@ -1710,7 +1653,7 @@ class FileManager
             $this->assertRelocationExt((string) ($entry['original_key'] ?? $target), $target);
         }
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $this->assertTargetAvailable($fs, $target);
 
         $trashDir = '_fluxfiles/trash/' . $id;
@@ -1740,7 +1683,7 @@ class FileManager
         }
 
         if (!empty($entry['meta'])) {
-            $this->meta->save($disk, $target, $entry['meta']);
+            $this->ctx->meta->save($disk, $target, $entry['meta']);
         }
         // History travelled into the trash next to the payload — bring it back. An
         // entry trashed before that still has it under the original key: re-key it
@@ -1748,10 +1691,10 @@ class FileManager
         // module refuses to take it from under a live file).
         $this->moveVersions($disk, $trashDir . '/' . $payloadName, $target, $fs);
         $this->moveVersions($disk, (string) ($entry['original_key'] ?? $target), $target, $fs);
-        $this->meta->trackParents($disk, $target);
+        $this->ctx->meta->trackParents($disk, $target);
 
         try { $fs->deleteDirectory($trashDir); } catch (\Throwable $e) { /* best effort */ }
-        $this->meta->removeTrash($disk, $id);
+        $this->ctx->meta->removeTrash($disk, $id);
 
         return ['restored' => true, 'key' => $this->outKey($target)];
     }
@@ -1798,7 +1741,7 @@ class FileManager
                 }
                 try { $fs->createDirectory($target . '/' . $rel); } catch (\Throwable $e) { /* best effort */ }
                 // trackDir ignores reserved segments, so `_variants/` stays out of the index.
-                $this->meta->trackDir($disk, $target . '/' . $rel);
+                $this->ctx->meta->trackDir($disk, $target . '/' . $rel);
                 $this->bulkTick($disk, $bulk);
             }
 
@@ -1809,15 +1752,15 @@ class FileManager
                 }
                 $dst = $target . '/' . $rel;
                 if (!empty($f['meta'])) {
-                    $this->meta->save($disk, $dst, $f['meta']);
+                    $this->ctx->meta->save($disk, $dst, $f['meta']);
                 }
                 // Rebuild the folder tree in the dirs index for real files.
                 if (strpos($rel, '_variants/') === false) {
-                    $this->meta->trackParents($disk, $dst);
+                    $this->ctx->meta->trackParents($disk, $dst);
                 }
                 $this->bulkTick($disk, $bulk);
             }
-            $this->meta->trackDir($disk, $target);
+            $this->ctx->meta->trackDir($disk, $target);
         } finally {
             $this->bulkClose($disk, $bulk);
         }
@@ -1831,7 +1774,7 @@ class FileManager
         }
 
         try { $fs->deleteDirectory($trashDir); } catch (\Throwable $e) { /* best effort */ }
-        $this->meta->removeTrash($disk, $id);
+        $this->ctx->meta->removeTrash($disk, $id);
 
         return ['restored' => true, 'key' => $this->outKey($target)];
     }
@@ -1846,7 +1789,7 @@ class FileManager
      */
     private function assertRestoreFits(string $disk, array $entry, string $trashDir, $fs): void
     {
-        if ($this->quotaManager === null || ($this->claims->maxStorageMb <= 0 && $this->claims->maxFiles <= 0)) {
+        if ($this->ctx->quotaManager === null || ($this->claims->maxStorageMb <= 0 && $this->claims->maxFiles <= 0)) {
             return;
         }
         $bytes = 0;
@@ -1875,7 +1818,7 @@ class FileManager
         if (trim($this->claims->pathPrefix, '/') === '') {
             $bytes = 0;
         }
-        $this->quotaManager->check(
+        $this->ctx->quotaManager->check(
             $disk, $this->claims->pathPrefix, $bytes, $files,
             $bytes > 0 ? $this->claims->maxStorageMb : 0,
             $files > 0 ? $this->claims->maxFiles : 0
@@ -1888,7 +1831,7 @@ class FileManager
         $this->assertDisk($disk);
         $this->assertPerm('delete');
         $out = [];
-        foreach ($this->meta->allTrash($disk) as $id => $e) {
+        foreach ($this->ctx->meta->allTrash($disk) as $id => $e) {
             // An all-digit trash id comes back as an int array key; removeTrash() and
             // the client both expect the string id.
             $id = (string) $id;
@@ -1915,7 +1858,7 @@ class FileManager
         $this->assertDisk($disk);
         $this->assertPerm('delete');
         $this->assertSafeTrashId($id);
-        $entry = $this->meta->getTrash($disk, $id);
+        $entry = $this->ctx->meta->getTrash($disk, $id);
         if ($entry === null) {
             throw new ApiException('Trash item not found', 404, 'not_found');
         }
@@ -1925,7 +1868,7 @@ class FileManager
         // not the internal _fluxfiles/trash/<id>/… path it currently lives at.
         $this->assertNoActiveHold($disk, (string) ($entry['original_key'] ?? ''));
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         // Permanent delete → the version history (Versioning module) goes too,
         // same as `/delete`; otherwise "trash then purge" leaves the old bytes
         // restorable under `_fluxfiles/versions/` (erasure + storage leak).
@@ -1938,7 +1881,7 @@ class FileManager
             \FluxFiles\Log::warn("FluxFiles: purging trash item {$id} failed — " . $e->getMessage());
             throw new ApiException('Could not delete the trashed item', 500, 'purge_failed');
         }
-        $this->meta->removeTrash($disk, $id);
+        $this->ctx->meta->removeTrash($disk, $id);
 
         return ['purged' => true];
     }
@@ -1953,19 +1896,19 @@ class FileManager
     {
         $this->assertDisk($disk);
         $this->assertPerm('delete');
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $n = 0;
         $held = 0;
         $failed = 0;
         // trash.json is rewritten once per batch window, not once per purged item.
         $bulk = $this->bulkOpen($disk);
         try {
-            foreach ($this->meta->allTrash($disk) as $id => $e) {
+            foreach ($this->ctx->meta->allTrash($disk) as $id => $e) {
                 $id = (string) $id; // see listTrash(): all-digit ids arrive as int keys
                 if (!$this->trashVisible($e)) {
                     continue;
                 }
-                if ($this->meta->holdBlocking($disk, (string) ($e['original_key'] ?? '')) !== null) {
+                if ($this->ctx->meta->holdBlocking($disk, (string) ($e['original_key'] ?? '')) !== null) {
                     $held++;
                     continue;
                 }
@@ -1978,7 +1921,7 @@ class FileManager
                     $failed++;
                     continue;
                 }
-                $this->meta->removeTrash($disk, $id);
+                $this->ctx->meta->removeTrash($disk, $id);
                 $n++;
                 $this->bulkTick($disk, $bulk);
             }
@@ -2070,7 +2013,7 @@ class FileManager
 
         $this->assertSafeFilename($newName);
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         $dir = dirname($scoped);
         $newPath = ($dir !== '.' && $dir !== '') ? $dir . '/' . $newName : $newName;
@@ -2135,8 +2078,8 @@ class FileManager
                 $this->moveDirectoryTree($disk, $fs, $scoped, $newPath);
             }
             // Move metadata for children
-            $this->meta->renameChildren($disk, $scoped, $newPath);
-            $this->meta->renameDirPrefix($disk, $scoped, $newPath);
+            $this->ctx->meta->renameChildren($disk, $scoped, $newPath);
+            $this->ctx->meta->renameDirPrefix($disk, $scoped, $newPath);
             // Version history is keyed by scoped path — re-key every child's.
             $this->moveVersionsDir($disk, $scoped, $newPath, $fs);
             $this->moveWatermarkBackupsDir($disk, $scoped, $newPath);
@@ -2148,8 +2091,8 @@ class FileManager
                 $tmpPath = $scoped . '.fxcase-' . bin2hex(random_bytes(4));
                 $fs->move($scoped, $tmpPath);
                 $fs->move($tmpPath, $newPath);
-                $caseMeta = $this->meta->get($disk, $scoped) ?: [];
-                $this->meta->delete($disk, $scoped);
+                $caseMeta = $this->ctx->meta->get($disk, $scoped) ?: [];
+                $this->ctx->meta->delete($disk, $scoped);
                 $this->copyMetadata($disk, $scoped, $disk, $newPath, true, $caseMeta, false, true);
             } else {
                 $fs->move($scoped, $newPath);
@@ -2162,7 +2105,7 @@ class FileManager
             // Move version history (Versioning module) with the file
             $this->moveVersions($disk, $scoped, $newPath, $fs);
 
-            $this->meta->trackParents($disk, $newPath);
+            $this->ctx->meta->trackParents($disk, $newPath);
         }
 
         return [
@@ -2182,7 +2125,7 @@ class FileManager
         if ($oldKey === $newKey || mb_strtolower($oldKey) !== mb_strtolower($newKey)) {
             return false;
         }
-        $cfg = $this->disks->config($disk);
+        $cfg = $this->ctx->disks->config($disk);
         if (($cfg['driver'] ?? '') !== 'local' || empty($cfg['root'])) {
             return false;
         }
@@ -2209,7 +2152,7 @@ class FileManager
         $this->assertNotSystem($scopedTo, $disk);
         $this->assertNameNotHidden(self::leafOf($scopedTo));
         $this->assertNotHidden($scopedTo);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $this->assertTargetAvailable($fs, $scopedTo);
         $isDir = false;
         try {
@@ -2231,8 +2174,8 @@ class FileManager
 
         // Keep metadata + folder index best-effort in sync
         if ($isDir) {
-            $this->meta->renameChildren($disk, $scopedFrom, $scopedTo);
-            $this->meta->renameDirPrefix($disk, $scopedFrom, $scopedTo);
+            $this->ctx->meta->renameChildren($disk, $scopedFrom, $scopedTo);
+            $this->ctx->meta->renameDirPrefix($disk, $scopedFrom, $scopedTo);
             $this->moveVersionsDir($disk, $scopedFrom, $scopedTo, $fs);
             $this->moveWatermarkBackupsDir($disk, $scopedFrom, $scopedTo);
         } else {
@@ -2240,7 +2183,7 @@ class FileManager
             $this->moveVariants($disk, $scopedFrom, $disk, $scopedTo);
             $this->moveWatermarkBackup($disk, $scopedFrom, $scopedTo);
             $this->moveVersions($disk, $scopedFrom, $scopedTo, $fs);
-            $this->meta->trackParents($disk, $scopedTo);
+            $this->ctx->meta->trackParents($disk, $scopedTo);
         }
 
         return ['key' => $this->outKey($scopedTo)];
@@ -2260,7 +2203,7 @@ class FileManager
         $this->assertNotSystem($scopedTo, $disk);
         $this->assertNameNotHidden(self::leafOf($scopedTo));
         $this->assertNotHidden($scopedTo);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $this->assertTargetAvailable($fs, $scopedTo);
 
         // Recursive folder copy isn't supported; without this guard the adapter
@@ -2298,7 +2241,7 @@ class FileManager
         [$needVirus, $needPii] = $this->copyScanNeeds($fs, $scopedFrom);
         $scanned = null;
         if ($needVirus || $needPii) {
-            $srcMeta = $this->meta->get($disk, $scopedFrom) ?: [];
+            $srcMeta = $this->ctx->meta->get($disk, $scopedFrom) ?: [];
             $writeConfig = $this->s3WriteConfig($disk, $scopedTo, $srcMeta);
             $scanned = $this->stageScannedCopy($fs, $scopedFrom);
         }
@@ -2311,9 +2254,9 @@ class FileManager
 
         $this->copyMetadata($disk, $scopedFrom, $disk, $scopedTo, true, null, true);
         $this->copyVariants($disk, $scopedFrom, $disk, $scopedTo);
-        $this->meta->trackParents($disk, $scopedTo);
+        $this->ctx->meta->trackParents($disk, $scopedTo);
 
-        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
+        $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return ['key' => $this->outKey($scopedTo)];
     }
 
@@ -2348,8 +2291,8 @@ class FileManager
         $this->assertNotHidden($scopedDst);
         $this->assertRelocationExt($scopedSrc, $scopedDst);
 
-        $srcFs = $this->disks->disk($srcDisk);
-        $dstFs = $this->disks->disk($dstDisk);
+        $srcFs = $this->ctx->disks->disk($srcDisk);
+        $dstFs = $this->ctx->disks->disk($dstDisk);
 
         $this->assertNotCrossDiskFolder($srcFs, $scopedSrc);
         // Clean 404 for a missing source (else readStream throws a raw 500).
@@ -2369,16 +2312,16 @@ class FileManager
         // Stream the file across disks; an S3 destination gets the source's headers in the PUT.
         // With a scanner wired the bytes come from the scanned temp file (TOCTOU).
         // Meta/config are built before staging so a throw can't leak the temp file.
-        $srcMeta = $this->meta->get($srcDisk, $scopedSrc) ?: [];
+        $srcMeta = $this->ctx->meta->get($srcDisk, $scopedSrc) ?: [];
         $writeConfig = $this->s3WriteConfig($dstDisk, $scopedDst, $srcMeta);
         $scanned = $this->stageScannedCopy($srcFs, $scopedSrc);
         $this->writeCopyStream($srcFs, $scopedSrc, $dstFs, $scopedDst, $scanned, $writeConfig);
 
         $this->copyMetadata($srcDisk, $scopedSrc, $dstDisk, $scopedDst, true, $srcMeta, true);
         $this->copyVariants($srcDisk, $scopedSrc, $dstDisk, $scopedDst);
-        $this->meta->trackParents($dstDisk, $scopedDst);
+        $this->ctx->meta->trackParents($dstDisk, $scopedDst);
 
-        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
+        $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return [
             'key'      => $this->outKey($scopedDst),
             'url'      => $this->downloadUrl($dstDisk, $scopedDst),
@@ -2411,8 +2354,8 @@ class FileManager
         $this->assertNotHidden($scopedDst);
         $this->assertRelocationExt($scopedSrc, $scopedDst);
 
-        $srcFs = $this->disks->disk($srcDisk);
-        $dstFs = $this->disks->disk($dstDisk);
+        $srcFs = $this->ctx->disks->disk($srcDisk);
+        $dstFs = $this->ctx->disks->disk($dstDisk);
 
         $this->assertNotCrossDiskFolder($srcFs, $scopedSrc);
         // Clean 404 for a missing source; don't silently clobber the destination.
@@ -2432,7 +2375,7 @@ class FileManager
         // Virus/PII scan (paid modules) before the bytes enter the destination disk.
         // Written from the scanned temp file (TOCTOU); the source is deleted below
         // only after this write succeeded. Meta/config first so a throw can't leak the temp.
-        $srcMeta = $this->meta->get($srcDisk, $scopedSrc) ?: [];
+        $srcMeta = $this->ctx->meta->get($srcDisk, $scopedSrc) ?: [];
         $writeConfig = $this->s3WriteConfig($dstDisk, $scopedDst, $srcMeta);
         $scanned = $this->stageScannedCopy($srcFs, $scopedSrc);
         $this->writeCopyStream($srcFs, $scopedSrc, $dstFs, $scopedDst, $scanned, $writeConfig);
@@ -2450,9 +2393,9 @@ class FileManager
         // an unrelated file later created at the same source key.
         $this->purgeVersions($srcDisk, $scopedSrc, $srcFs);
 
-        $this->meta->trackParents($dstDisk, $scopedDst);
+        $this->ctx->meta->trackParents($dstDisk, $scopedDst);
 
-        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
+        $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return [
             'key'      => $this->outKey($scopedDst),
             'url'      => $this->downloadUrl($dstDisk, $scopedDst),
@@ -2539,7 +2482,7 @@ class FileManager
      */
     private function hasRealDirectories(string $disk): bool
     {
-        $driver = $this->disks->config($disk)['driver'] ?? 'local';
+        $driver = $this->ctx->disks->config($disk)['driver'] ?? 'local';
         return $driver === 'local' || $driver === 'sftp';
     }
 
@@ -2555,14 +2498,14 @@ class FileManager
      */
     private function copyMetadata(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $sameBytes = true, ?array $srcMeta = null, bool $fresh = false, bool $moved = false): void
     {
-        $existing = $srcMeta ?? $this->meta->get($srcDisk, $srcKey);
+        $existing = $srcMeta ?? $this->ctx->meta->get($srcDisk, $srcKey);
         if ($existing) {
-            $this->meta->save($dstDisk, $dstKey, $existing);
+            $this->ctx->meta->save($dstDisk, $dstKey, $existing);
         }
         // save() only carries the sidecar fields; without this a rename left the
         // index entry without file_hash/mime/size/dims and turned null text into "".
         if ($sameBytes) {
-            $this->meta->copyIndexEntry($srcDisk, $srcKey, $dstDisk, $dstKey, $moved, $fresh);
+            $this->ctx->meta->copyIndexEntry($srcDisk, $srcKey, $dstDisk, $dstKey, $moved, $fresh);
         }
     }
 
@@ -2574,7 +2517,7 @@ class FileManager
      */
     private function s3WriteConfig(string $disk, string $key, array $data): array
     {
-        if (($this->disks->config($disk)['driver'] ?? '') !== 's3') {
+        if (($this->ctx->disks->config($disk)['driver'] ?? '') !== 's3') {
             return [];
         }
         // The stored Content-Type comes from the extension, never sniffed from the
@@ -2582,7 +2525,7 @@ class FileManager
         // served from a public bucket as text/html. Anything not safe inline (.svg,
         // .html, …) is stored with `Content-Disposition: attachment` too.
         $out = self::s3TypeHeaders($key);
-        $m = $this->meta->s3WriteMetadata($disk, $key, $data);
+        $m = $this->ctx->meta->s3WriteMetadata($disk, $key, $data);
         if ($m) {
             $out['Metadata'] = $m;
         }
@@ -2612,10 +2555,10 @@ class FileManager
      */
     private function s3WriteConfigFor(string $disk, string $key, bool $exists): array
     {
-        if (($this->disks->config($disk)['driver'] ?? '') !== 's3') {
+        if (($this->ctx->disks->config($disk)['driver'] ?? '') !== 's3') {
             return [];
         }
-        $data = $exists ? ($this->meta->get($disk, $key) ?: []) : ['uploaded_by' => $this->claims->userId];
+        $data = $exists ? ($this->ctx->meta->get($disk, $key) ?: []) : ['uploaded_by' => $this->claims->userId];
         return $this->s3WriteConfig($disk, $key, $data);
     }
 
@@ -2629,7 +2572,7 @@ class FileManager
      */
     public function chunkInitMetadata(string $disk, string $key): array
     {
-        if (!($this->meta instanceof Metadata\OwnerInObjectHeaders)) {
+        if (!($this->ctx->meta instanceof Metadata\OwnerInObjectHeaders)) {
             return [];
         }
         return $this->s3WriteConfig($disk, $key, ['uploaded_by' => $this->claims->userId])['Metadata'] ?? [];
@@ -2642,9 +2585,9 @@ class FileManager
         // travelled with the bytes. Rewriting them would copy the object a second
         // time — only the index entry follows.
         if ($srcDisk === $dstDisk
-            && ($this->disks->config($srcDisk)['driver'] ?? '') === 's3') {
-            $this->meta->copyIndexEntry($srcDisk, $srcKey, $dstDisk, $dstKey, true);
-            $this->meta->delete($srcDisk, $srcKey);
+            && ($this->ctx->disks->config($srcDisk)['driver'] ?? '') === 's3') {
+            $this->ctx->meta->copyIndexEntry($srcDisk, $srcKey, $dstDisk, $dstKey, true);
+            $this->ctx->meta->delete($srcDisk, $srcKey);
             return;
         }
         // Same disk: the save + delete become one index write.
@@ -2654,7 +2597,7 @@ class FileManager
         }
         try {
             $this->copyMetadata($srcDisk, $srcKey, $dstDisk, $dstKey, true, $srcMeta, false, true);
-            $this->meta->delete($srcDisk, $srcKey);
+            $this->ctx->meta->delete($srcDisk, $srcKey);
         } finally {
             if ($batch) {
                 $this->endIndexBatch($srcDisk);
@@ -2669,15 +2612,15 @@ class FileManager
      */
     private function beginIndexBatch(string $disk): void
     {
-        if ($this->meta instanceof Metadata\IndexBatching) {
-            $this->meta->beginIndexBatch($disk);
+        if ($this->ctx->meta instanceof Metadata\IndexBatching) {
+            $this->ctx->meta->beginIndexBatch($disk);
         }
     }
 
     private function endIndexBatch(string $disk): void
     {
-        if ($this->meta instanceof Metadata\IndexBatching) {
-            $this->meta->endIndexBatch($disk);
+        if ($this->ctx->meta instanceof Metadata\IndexBatching) {
+            $this->ctx->meta->endIndexBatch($disk);
         }
     }
 
@@ -2703,8 +2646,8 @@ class FileManager
         if (!$b['open'] || ++$b['n'] < self::BULK_BATCH_ENTRIES && microtime(true) - $b['t'] < self::BULK_BATCH_SECONDS) {
             return;
         }
-        if ($this->meta instanceof Metadata\IndexBatching) {
-            $this->meta->checkpointIndexBatch($disk); // also when an outer batch holds the lock
+        if ($this->ctx->meta instanceof Metadata\IndexBatching) {
+            $this->ctx->meta->checkpointIndexBatch($disk); // also when an outer batch holds the lock
         }
         $b['open'] = false;
         $this->endIndexBatch($disk);
@@ -2794,7 +2737,7 @@ class FileManager
         $pattern = '/^' . preg_quote(pathinfo($key, PATHINFO_BASENAME), '/')
             . '_w\d+(?:_h\d+)?_q\d+(?:_cover)?_[A-Za-z0-9]{0,12}(?:_[A-Za-z0-9]{1,12})?\.(?:webp|avif)$/';
         try {
-            $fs = $this->disks->disk($disk);
+            $fs = $this->ctx->disks->disk($disk);
             if (!$fs->directoryExists($variantsDir)) {
                 return;
             }
@@ -2819,14 +2762,14 @@ class FileManager
         string $dstKey,
         bool $deleteSource
     ): void {
-        $srcFs = $this->disks->disk($srcDisk);
-        $dstFs = $this->disks->disk($dstDisk);
+        $srcFs = $this->ctx->disks->disk($srcDisk);
+        $dstFs = $this->ctx->disks->disk($dstDisk);
         $sizes = ['thumb', 'medium', 'large'];
 
         // Cross-disk with a scanner wired: don't stream raw `_variants/` bytes from a
         // possibly-unscanned source disk into a scanned one. Variants are a
         // regenerable cache, so skipping is safe (same-disk transfers are unaffected).
-        if ($srcDisk !== $dstDisk && ($this->virusScanner !== null || $this->dlpScanner !== null)) {
+        if ($srcDisk !== $dstDisk && ($this->ctx->virusScanner !== null || $this->ctx->dlpScanner !== null)) {
             return;
         }
 
@@ -2860,7 +2803,7 @@ class FileManager
     private function deleteVariants(string $disk, string $key): void
     {
         $this->deleteTransformCache($disk, $key);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $sizes = ['thumb', 'medium', 'large'];
         foreach ($sizes as $size) {
             // Delete both the current (extension-aware) and legacy (extension-less)
@@ -2879,7 +2822,7 @@ class FileManager
 
     private function deleteVariantsDir(string $disk, string $dirPath): void
     {
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $variantsDir = ($dirPath !== '.' && $dirPath !== '') ? $dirPath . '/_variants' : '_variants';
         try {
             if ($fs->directoryExists($variantsDir)) {
@@ -2926,7 +2869,7 @@ class FileManager
         $scoped = $this->scopedPath($path);
         $this->assertNotSystem($scoped, $disk);
         $this->assertNotHidden($scoped);   // as upload's validateUserPath() does
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         // Refuse to "create" a folder that already exists (as a folder OR a file
         // with that name). Flysystem's createDirectory is idempotent and would
@@ -2938,8 +2881,8 @@ class FileManager
 
         $fs->createDirectory($scoped);
 
-        $this->meta->trackDir($disk, $scoped);
-        $this->meta->trackParents($disk, $scoped);
+        $this->ctx->meta->trackDir($disk, $scoped);
+        $this->ctx->meta->trackParents($disk, $scoped);
 
         return ['created' => true];
     }
@@ -2970,13 +2913,13 @@ class FileManager
         $this->assertNotSystem($scopedSrc, $disk);
         $this->assertNotHidden($scopedSrc);
         $this->assertOwner($disk, $scopedSrc);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         $imageData = $fs->read($scopedSrc);
         $ext = strtolower(pathinfo($scopedSrc, PATHINFO_EXTENSION));
         $format = in_array($ext, ['jpg', 'jpeg']) ? 'jpg' : ($ext === 'webp' ? 'webp' : 'png');
 
-        $result = $this->imageOptimizer->crop($imageData, $x, $y, $width, $height, $format);
+        $result = $this->ctx->imageOptimizer->crop($imageData, $x, $y, $width, $height, $format);
         $scopedDst = $savePath ? $this->scopedPath($savePath) : $scopedSrc;
         $this->assertNotSystem($scopedDst, $disk);
         $this->assertNotHidden($scopedDst);
@@ -2998,7 +2941,7 @@ class FileManager
             // "Save as copy" creates a new file — carry over metadata (title/tags/
             // uploaded_by) and register it in the search + folder index, same as copy().
             $this->copyMetadata($disk, $scopedSrc, $disk, $scopedDst, false);
-            $this->meta->trackParents($disk, $scopedDst);
+            $this->ctx->meta->trackParents($disk, $scopedDst);
         }
 
         $tmpFile = TempDir::file('ffcrop_');
@@ -3006,7 +2949,7 @@ class FileManager
 
         $variants = null;
         try {
-            $variants = $this->variantUrls($disk, $this->imageOptimizer->process($fs, $scopedDst, $tmpFile));
+            $variants = $this->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scopedDst, $tmpFile));
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: Variant regeneration after crop failed — ' . $e->getMessage());
         } finally {
@@ -3048,11 +2991,11 @@ class FileManager
         $this->assertNotSystem($scopedSrc, $disk);
         $this->assertNotHidden($scopedSrc);
         $this->assertOwner($disk, $scopedSrc);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scopedSrc)) {
             throw new ApiException('File not found', 404, 'not_found');
         }
-        if (!$this->imageOptimizer->isImage($scopedSrc)) {
+        if (!$this->ctx->imageOptimizer->isImage($scopedSrc)) {
             throw new ApiException('Not an image', 415, 'not_image');
         }
 
@@ -3086,7 +3029,7 @@ class FileManager
         // Always burn from the clean original when we have one (re-edit = re-burn
         // from scratch at the new position), else from the source itself.
         $sourceBytes = $hasBackup ? (string) $fs->read($backupKey) : (string) $fs->read($scopedSrc);
-        $result = $this->imageOptimizer->burnWatermark($sourceBytes, $wm, $format);
+        $result = $this->ctx->imageOptimizer->burnWatermark($sourceBytes, $wm, $format);
 
         $this->assertNotSystem($scopedDst, $disk);
         if (!$inPlace) {
@@ -3100,7 +3043,7 @@ class FileManager
         $this->writeScopedFile($disk, $scopedDst, $result['data']);
         if ($inPlace) {
             // Flag so the UI can offer "Remove watermark" (restore from backup).
-            $this->meta->save($disk, $scopedDst, ['watermarked' => true]);
+            $this->ctx->meta->save($disk, $scopedDst, ['watermarked' => true]);
             // Bind the backup to the bytes just burned, so it can never be restored
             // onto a different file that later reuses this key.
             // A backup without its sidecar is never trusted, so if the sidecar can't be
@@ -3114,7 +3057,7 @@ class FileManager
             // "Save as copy" creates a new file — carry over metadata (title/tags/
             // uploaded_by) and register it in the search + folder index, same as copy().
             $this->copyMetadata($disk, $scopedSrc, $disk, $scopedDst, false);
-            $this->meta->trackParents($disk, $scopedDst);
+            $this->ctx->meta->trackParents($disk, $scopedDst);
         }
 
         // Regenerate variants for the new bytes (best-effort), like cropImage.
@@ -3122,7 +3065,7 @@ class FileManager
         $variants = null;
         try {
             file_put_contents($tmpFile, $result['data']);
-            $variants = $this->variantUrls($disk, $this->imageOptimizer->process($fs, $scopedDst, $tmpFile));
+            $variants = $this->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scopedDst, $tmpFile));
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: Variant regen after watermark failed — ' . $e->getMessage());
         } finally {
@@ -3189,7 +3132,7 @@ class FileManager
     private function deleteWatermarkBackup(string $disk, string $scopedKey, $fs = null): void
     {
         try {
-            $fs = $fs ?? $this->disks->disk($disk);
+            $fs = $fs ?? $this->ctx->disks->disk($disk);
             foreach ([$this->watermarkBackupKey($scopedKey), $this->watermarkSumKey($scopedKey)] as $k) {
                 if ($fs->fileExists($k)) {
                     $fs->delete($k);
@@ -3204,7 +3147,7 @@ class FileManager
     private function deleteWatermarkBackupsDir(string $disk, string $scopedDir): void
     {
         try {
-            $fs = $this->disks->disk($disk);
+            $fs = $this->ctx->disks->disk($disk);
             foreach ([$this->watermarkBackupKey(rtrim($scopedDir, '/')), $this->watermarkSumKey(rtrim($scopedDir, '/'))] as $d) {
                 if ($fs->directoryExists($d)) {
                     $fs->deleteDirectory($d);
@@ -3219,7 +3162,7 @@ class FileManager
     private function moveWatermarkBackup(string $disk, string $from, string $to): void
     {
         try {
-            $fs = $this->disks->disk($disk);
+            $fs = $this->ctx->disks->disk($disk);
             foreach ([[$this->watermarkBackupKey($from), $this->watermarkBackupKey($to)],
                       [$this->watermarkSumKey($from), $this->watermarkSumKey($to)]] as [$k, $t]) {
                 if ($fs->fileExists($k)) {
@@ -3235,7 +3178,7 @@ class FileManager
     private function moveWatermarkBackupsDir(string $disk, string $fromDir, string $toDir): void
     {
         try {
-            $fs = $this->disks->disk($disk);
+            $fs = $this->ctx->disks->disk($disk);
             foreach ([[$this->watermarkBackupKey(rtrim($fromDir, '/')), $this->watermarkBackupKey(rtrim($toDir, '/'))],
                       [$this->watermarkSumKey(rtrim($fromDir, '/')), $this->watermarkSumKey(rtrim($toDir, '/'))]] as [$f, $t]) {
                 if ($fs->directoryExists($f)) {
@@ -3263,7 +3206,7 @@ class FileManager
         $scoped = $this->scopedPath($path);
         $this->assertNotSystem($scoped, $disk);
         $this->assertNotHidden($scoped);   // as watermark() does
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         // Must target an existing file: otherwise a stale backup would RECREATE a
         // deleted file (bypassing owner_only, quota and scanning).
         if (!$fs->fileExists($scoped)) {
@@ -3282,14 +3225,14 @@ class FileManager
         $fs->write($scoped, $original, $this->s3WriteConfigFor($disk, $scoped, true));
         $fs->delete($backupKey);
         $this->deleteWatermarkBackup($disk, $scoped); // sidecar
-        $this->meta->save($disk, $scoped, ['watermarked' => false]);
+        $this->ctx->meta->save($disk, $scoped, ['watermarked' => false]);
 
         // Regenerate variants from the restored original (best-effort).
         $tmpFile = TempDir::file('ffwm_');
         $variants = null;
         try {
             file_put_contents($tmpFile, $original);
-            $variants = $this->variantUrls($disk, $this->imageOptimizer->process($fs, $scoped, $tmpFile));
+            $variants = $this->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scoped, $tmpFile));
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: Variant regen after watermark removal failed — ' . $e->getMessage());
         } finally {
@@ -3309,7 +3252,7 @@ class FileManager
         $this->assertDisk($disk);
         $this->assertPerm('write');
 
-        if ($this->aiTagger === null) {
+        if ($this->ctx->aiTagger === null) {
             throw new ApiException('AI tagging is not configured', 400, 'ai_not_configured');
         }
 
@@ -3320,18 +3263,18 @@ class FileManager
         // It rewrites title/alt/caption/tags — the same metadata edit the
         // metadata endpoints refuse on a held file.
         $this->assertNoActiveHold($disk, $scoped);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         $name = basename($scoped);
-        if (!$this->imageOptimizer->isImage($name)) {
+        if (!$this->ctx->imageOptimizer->isImage($name)) {
             throw new ApiException('AI tagging is only available for images', 400, 'ai_images_only');
         }
 
         $imageData = $fs->read($scoped);
         $mime = $fs->mimeType($scoped);
 
-        $aiResult = $this->aiTagger->analyze($imageData, $mime);
-        $existing = $this->meta->get($disk, $scoped);
+        $aiResult = $this->ctx->aiTagger->analyze($imageData, $mime);
+        $existing = $this->ctx->meta->get($disk, $scoped);
 
         // Merge instead of clobber: a re-tag (or a second AI provider) must not wipe
         // tags the user added by hand. Dedup case-insensitively, keep first-seen casing.
@@ -3353,7 +3296,7 @@ class FileManager
             'tags'     => implode(', ', $mergedTags),
         ];
 
-        $this->meta->save($disk, $scoped, $data);
+        $this->ctx->meta->save($disk, $scoped, $data);
 
         return [
             'tags'     => $mergedTags,
@@ -3426,7 +3369,7 @@ class FileManager
         $this->assertNotSystem($scoped);
         $this->assertNotHidden($scoped);
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scoped)) {
             throw new ApiException('File not found', 404, 'not_found');
         }
@@ -3472,7 +3415,7 @@ class FileManager
             throw new ApiException('Content is too large', 413, 'edit_too_large',
                 ['max_mb' => round(self::MAX_EDIT_BYTES / 1048576)]);
         }
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scoped)) {
             throw new ApiException('File not found (the editor edits existing files only)', 404, 'not_found');
         }
@@ -3482,14 +3425,14 @@ class FileManager
         // to an existing path — a webshell pasted into a .php is exactly what ClamAV
         // catches — so this path is scanned like an upload. The content is already
         // capped at MAX_EDIT_BYTES, so staging it to a temp is bounded.
-        if ($this->virusScanner !== null || $this->dlpScanner !== null) {
+        if ($this->ctx->virusScanner !== null || $this->ctx->dlpScanner !== null) {
             $editTmp = TempDir::file('ffedit');
             if ($editTmp === false || @file_put_contents($editTmp, $content) === false) {
                 if (is_string($editTmp)) { @unlink($editTmp); }
                 // Same staging step feeds both scanners — attribute the failure code to
                 // whichever is actually active (virus takes precedence when both are on,
                 // matching its historical error code at this call site).
-                $code = $this->virusScanner !== null ? 'virus_failed' : 'dlp_failed';
+                $code = $this->ctx->virusScanner !== null ? 'virus_failed' : 'dlp_failed';
                 throw new ApiException('Could not stage content for scanning', 500, $code);
             }
             try {
@@ -3507,9 +3450,9 @@ class FileManager
         // the editor's repeated saves are the prime "give me the old one back" case.
         $this->keepVersion($disk, $scoped, $fs);
         $fs->write($scoped, $content, $this->s3WriteConfigFor($disk, $scoped, true));
-        $this->meta->save($disk, $scoped, ['size' => strlen($content), 'modified' => time()]);
-        $this->meta->saveHash($disk, $scoped, hash('sha256', $content));
-        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
+        $this->ctx->meta->save($disk, $scoped, ['size' => strlen($content), 'modified' => time()]);
+        $this->ctx->meta->saveHash($disk, $scoped, hash('sha256', $content));
+        $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return ['path' => $path, 'size' => strlen($content)];
     }
 
@@ -3528,7 +3471,7 @@ class FileManager
         $this->assertNotSystem($scoped);
         $this->assertNotHidden($scoped);
 
-        [$conn, $root] = $this->disks->sftpConnection($disk);
+        [$conn, $root] = $this->ctx->disks->sftpConnection($disk);
         $location = ($root !== '' ? $root . '/' : '') . $scoped;
         $stat = $conn->stat($location);
         if (!is_array($stat) || !isset($stat['mode'])) {
@@ -3564,7 +3507,7 @@ class FileManager
         $this->assertOwner($disk, $scoped);
         $this->assertNoActiveHold($disk, $scoped);
 
-        [$conn, $root] = $this->disks->sftpConnection($disk);
+        [$conn, $root] = $this->ctx->disks->sftpConnection($disk);
         $location = ($root !== '' ? $root . '/' : '') . $scoped;
         $stat = $conn->stat($location);
         if ($stat === false) {
@@ -3621,14 +3564,14 @@ class FileManager
         $scoped = $this->scopedPath($path);
         $this->assertNotSystem($scoped);
         $this->assertNotHidden($scoped);
-        $config = $this->disks->config($disk);
+        $config = $this->ctx->disks->config($disk);
 
         if (($config['driver'] ?? '') !== 's3') {
             // Gated local / SFTP media has no S3-style presigned URL — mint a fresh
             // tokened /api/fm/stream URL instead so a <video>/<audio> element on
             // these disks can also recover from an expired stream token (the same
             // /api/fm/presign call the S3 branch below serves).
-            if ($method === 'GET' && ($this->isGatedLocal($config) || (($config['driver'] ?? '') === 'sftp' && $this->streamSecret !== ''))) {
+            if ($method === 'GET' && ($this->isGatedLocal($config) || (($config['driver'] ?? '') === 'sftp' && $this->ctx->streamSecret !== ''))) {
                 $streamTtl = $this->claims->streamTokenTtl > 0 ? $this->claims->streamTokenTtl : 3600;
                 return [
                     'url'        => $this->gatedLocalUrl($disk, $scoped),
@@ -3648,7 +3591,7 @@ class FileManager
                 $this->quotaCheck($disk, $sizeBytes, 0);
             }
 
-            $fs = $this->disks->disk($disk);
+            $fs = $this->ctx->disks->disk($disk);
             $exists = false;
             try {
                 $exists = $fs->fileExists($scoped);
@@ -3673,14 +3616,14 @@ class FileManager
                 // The bytes never pass through this server, so the pre-overwrite snapshot
                 // (Versioning) cannot be taken at the moment of replacement. Taking it at
                 // mint time would miss any edit made during the URL's lifetime, so refuse.
-                if ($this->versionKeeper !== null) {
+                if ($this->ctx->versionKeeper !== null) {
                     throw new ApiException('This file has version history and cannot be replaced by a direct upload', 409, 'presign_overwrite_versioned');
                 }
             }
             $metadata = $this->presignMetadata($disk, $scoped, $exists);
         }
 
-        $client = $this->disks->s3Client($disk);
+        $client = $this->ctx->disks->s3Client($disk);
         $bucket = $config['bucket'] ?? '';
 
         if ($method === 'POST') {
@@ -3841,7 +3784,7 @@ class FileManager
         $this->assertDisk($disk);
         $this->assertPerm('read');
         $root = $this->scopedPath('');
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         $bySize = [];
         $scanned = 0;
@@ -3851,7 +3794,7 @@ class FileManager
             }
             $key = $item->path();
             if (!$this->isPathVisibleToToken($key)
-                || ReservedPaths::isGuardKey($this->disks->config($disk), $key)) {
+                || ReservedPaths::isGuardKey($this->ctx->disks->config($disk), $key)) {
                 continue;
             }
             $size = (int) ($item->fileSize() ?? 0);
@@ -3937,7 +3880,7 @@ class FileManager
     {
         $this->assertDisk($disk);
         $this->assertPerm($perm);
-        return $this->disks->disk($disk);
+        return $this->ctx->disks->disk($disk);
     }
 
     /** A tenant-relative path as its real storage key (prefix applied, dot segments removed). */
@@ -3962,7 +3905,7 @@ class FileManager
     public function isHeld(string $disk, string $key): bool
     {
         $this->assertDisk($disk);
-        return $this->meta->holdBlocking($disk, $key) !== null;
+        return $this->ctx->meta->holdBlocking($disk, $key) !== null;
     }
 
     /**
@@ -3980,7 +3923,7 @@ class FileManager
     {
         $fs = $this->filesystemFor($disk, $perm);
         $root = $this->scopedPath($relRoot);
-        return $this->walkVisibleFiles($fs, $root, $this->disks->config($disk));
+        return $this->walkVisibleFiles($fs, $root, $this->ctx->disks->config($disk));
     }
 
     private function walkVisibleFiles(\League\Flysystem\FilesystemOperator $fs, string $root, array $diskConfig = []): \Generator
@@ -4066,7 +4009,7 @@ class FileManager
         $scoped = $this->scopedPath($path);
         $this->assertNotSystem($scoped);
         $this->assertNotHidden($scoped);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scoped)) {
             throw new ApiException('File not found', 404, 'not_found');
         }
@@ -4103,7 +4046,7 @@ class FileManager
         $scoped = $this->scopedPath($path);
         $this->assertNotSystem($scoped);
         $this->assertNotHidden($scoped);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         // A path with no object at all is a 404, not a 200 full of nulls: callers (the
         // MCP write tool, any "does it exist?" probe) read a 200 as "it is there". A
@@ -4247,7 +4190,7 @@ class FileManager
      */
     private function getFileVariants(string $disk, string $key, array $known = []): ?array
     {
-        if (!$this->imageOptimizer->isImage($key)) {
+        if (!$this->ctx->imageOptimizer->isImage($key)) {
             return null;
         }
 
@@ -4310,13 +4253,13 @@ class FileManager
                 continue;
             }
             $key = (string) $it['key'];
-            if ($this->imageOptimizer->isImage($key) || MediaPoster::kindFor($key) !== null) {
+            if ($this->ctx->imageOptimizer->isImage($key) || MediaPoster::kindFor($key) !== null) {
                 $dir = dirname($this->variantKey($key, 'thumb'));
                 $count[$dir] = ($count[$dir] ?? 0) + 1;
             }
         }
         $known = [];
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         foreach ($count as $dir => $n) {
             if ($n < self::VARIANT_LISTING_MIN) {
                 continue;
@@ -4343,7 +4286,7 @@ class FileManager
         if (isset($known[$dir])) {
             return isset($known[$dir][$variantKey]);
         }
-        return $this->disks->disk($disk)->fileExists($variantKey);
+        return $this->ctx->disks->disk($disk)->fileExists($variantKey);
     }
 
     /**
@@ -4379,7 +4322,7 @@ class FileManager
     {
         return ($config['driver'] ?? '') === 'local'
             && !empty($config['private'])
-            && $this->streamSecret !== '';
+            && $this->ctx->streamSecret !== '';
     }
 
     /**
@@ -4390,15 +4333,15 @@ class FileManager
      */
     private function mediaRouteUrl(string $route, string $token): string
     {
-        $sep = strpos($this->apiBasePath, '?') !== false ? '&' : '?';
-        return $this->apiBasePath . $route . $sep . 'token=' . rawurlencode($token);
+        $sep = strpos($this->ctx->apiBasePath, '?') !== false ? '&' : '?';
+        return $this->ctx->apiBasePath . $route . $sep . 'token=' . rawurlencode($token);
     }
 
     /** Mint the /api/fm/stream?token=… URL for one file on a gated local disk. */
     private function gatedLocalUrl(string $disk, string $path): string
     {
         $byob = $this->mediaTokenByob($disk);
-        $token = StreamToken::mint($disk, $path, $this->claims->userId, $this->mediaTokenTtl($disk), $this->streamSecret, $this->claims->auditReads, $byob);
+        $token = StreamToken::mint($disk, $path, $this->claims->userId, $this->mediaTokenTtl($disk), $this->ctx->streamSecret, $this->claims->auditReads, $byob);
         return $this->mediaRouteUrl('/stream', $token);
     }
 
@@ -4424,7 +4367,7 @@ class FileManager
             return null;
         }
         unset($config['_pinned_ip']); // re-resolved when the endpoint opens the blob
-        return $this->mediaByobBlobs[$disk] ??= CredentialEncryptor::encrypt($config, $this->streamSecret);
+        return $this->ctx->mediaByobBlobs[$disk] ??= CredentialEncryptor::encrypt($config, $this->ctx->streamSecret);
     }
 
     /**
@@ -4434,8 +4377,8 @@ class FileManager
      */
     private function imgBaseUrl(string $disk, string $path, ?string $version = null): ?string
     {
-        if (!$this->claims->webpEnabled || $this->streamSecret === ''
-            || !$this->imageOptimizer->isImage($path)) {
+        if (!$this->claims->webpEnabled || $this->ctx->streamSecret === ''
+            || !$this->ctx->imageOptimizer->isImage($path)) {
             return null;
         }
         $ttl = $this->mediaTokenTtl($disk);
@@ -4445,7 +4388,7 @@ class FileManager
             $path,
             $this->claims->userId,
             $ttl,
-            $this->streamSecret,
+            $this->ctx->streamSecret,
             $maxWidth,
             $this->claims->webpDefaultQuality,
             $this->claims->watermark,
@@ -4568,7 +4511,7 @@ class FileManager
         $maxFiles = $this->claims->zipMaxFiles > 0 ? $this->claims->zipMaxFiles : self::ZIP_DEFAULT_MAX_FILES;
         $maxBytes = ($this->claims->zipMaxMb > 0 ? $this->claims->zipMaxMb : self::ZIP_DEFAULT_MAX_MB) * 1024 * 1024;
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $entries = [];
         $seen = [];
         $total = 0;
@@ -4649,7 +4592,7 @@ class FileManager
         if ($beforeStream !== null) {
             $beforeStream($manifest);
         }
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
 
         $zip = new \ZipStream\ZipStream(
             outputName: $this->zipFilename($name, $paths),
@@ -4692,7 +4635,7 @@ class FileManager
         $this->assertNotHidden($scoped);
         $this->assertPerm('read');
         $this->assertOwner($disk, $scoped);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scoped)) {
             throw new ApiException('Archive not found', 404, 'not_found');
         }
@@ -4827,7 +4770,7 @@ class FileManager
                 throw new ApiException('The archive has no extractable files', 400, 'zip_empty');
             }
             // Quota on the total uncompressed size.
-            if ($this->quotaManager !== null) {
+            if ($this->ctx->quotaManager !== null) {
                 $newTargets = [];
                 if ($this->claims->maxFiles > 0) {
                     foreach ($plan as $entry) {
@@ -4847,7 +4790,7 @@ class FileManager
             // One index + dirs.json write per batch window instead of ~3 per entry.
             // Slow entries (scanner configured, or large) run their inflate/scan/
             // variant work with the window paused, i.e. without the index lock.
-            $anyScanner = $this->virusScanner !== null || $this->dlpScanner !== null;
+            $anyScanner = $this->ctx->virusScanner !== null || $this->ctx->dlpScanner !== null;
             foreach ($plan as $e) {
                 $slow = $anyScanner || $this->claims->stripExif || $e['size'] > self::BULK_SLOW_BYTES;
                 if ($slow) {
@@ -4883,7 +4826,7 @@ class FileManager
                     // Deliberately no rollback: with collision=overwrite an extracted
                     // entry may have replaced a pre-existing file, and deleting those
                     // would destroy the user's own data over someone else's archive.
-                    if ($this->virusScanner !== null) {
+                    if ($this->ctx->virusScanner !== null) {
                         try {
                             $this->assertNoVirus($entryTmp, basename($e['target']));
                         } catch (ApiException $ex) {
@@ -4899,7 +4842,7 @@ class FileManager
                     // per-entry, no-rollback contract as the virus scan above (one
                     // PII-bearing entry aborts the rest of the archive; entries already
                     // written stay written).
-                    if ($this->dlpScanner !== null) {
+                    if ($this->ctx->dlpScanner !== null) {
                         try {
                             $this->assertNoPii($entryTmp, basename($e['target']));
                         } catch (ApiException $ex) {
@@ -4951,7 +4894,7 @@ class FileManager
             $out['failed'] = count($failed);
             $out['failed_entries'] = array_slice($failed, 0, 20);
         }
-        $this->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
+        $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return $out;
     }
 
@@ -4967,7 +4910,7 @@ class FileManager
      */
     private function registerExtractedFile(string $disk, $fs, string $key, string $localPath, array &$bulk, bool $slow = false): void
     {
-        $this->meta->trackParents($disk, $key); // folder search index
+        $this->ctx->meta->trackParents($disk, $key); // folder search index
         $name = basename($key);
         $attrs = [
             'uploaded_by' => $this->claims->userId,
@@ -4979,7 +4922,7 @@ class FileManager
         if ($mime !== false && $mime !== '' && $mime !== null) {
             $attrs['mime'] = $mime;
         }
-        $isImage = $this->imageOptimizer->isImage($name);
+        $isImage = $this->ctx->imageOptimizer->isImage($name);
         if ($isImage) {
             $dims = @getimagesize($localPath);
             if (is_array($dims) && isset($dims[0], $dims[1])) {
@@ -4987,18 +4930,18 @@ class FileManager
                 $attrs['height'] = (int) $dims[1];
             }
         }
-        $this->meta->save($disk, $key, $attrs); // also adds the file to the search index
+        $this->ctx->meta->save($disk, $key, $attrs); // also adds the file to the search index
 
         $hash = @hash_file('sha256', $localPath);
         if ($hash !== false) {
-            $this->meta->saveHash($disk, $key, $hash);
+            $this->ctx->meta->saveHash($disk, $key, $hash);
         }
         if ($isImage) {
             if ($slow) {
                 $this->bulkPause($disk, $bulk); // variant generation of a big image: not under the index lock
             }
             try {
-                $this->imageOptimizer->process($fs, $key, $localPath); // thumb/medium/large WebP
+                $this->ctx->imageOptimizer->process($fs, $key, $localPath); // thumb/medium/large WebP
             } catch (\Throwable $e) {
                 \FluxFiles\Log::warn('FluxFiles: variant gen for extracted file failed — ' . $e->getMessage());
             }
@@ -5026,7 +4969,7 @@ class FileManager
      */
     private function permanentUrl(string $disk, string $path): ?string
     {
-        $config = $this->disks->config($disk);
+        $config = $this->ctx->disks->config($disk);
 
         if (($config['driver'] ?? '') === 'local') {
             // A gated (private) local disk has no stable URL — only the short-lived
@@ -5058,7 +5001,7 @@ class FileManager
     /** @param ?string $version mtime-size of $path; lets a presigned image URL repeat, see presignGetUrl() */
     private function fileUrl(string $disk, string $path, ?string $version = null): string
     {
-        $config = $this->disks->config($disk);
+        $config = $this->ctx->disks->config($disk);
 
         if (($config['driver'] ?? '') === 'local') {
             // Gated local disk → tokened stream URL; otherwise the static disk URL.
@@ -5073,7 +5016,7 @@ class FileManager
         // is streamed through the app via a tokened /api/fm/stream link (the same
         // mechanism gated local media uses). Needs a stream secret to be set.
         if (($config['driver'] ?? '') === 'sftp') {
-            return $this->streamSecret !== ''
+            return $this->ctx->streamSecret !== ''
                 ? $this->gatedLocalUrl($disk, $path)
                 : ''; // feature off → no servable URL
         }
@@ -5126,7 +5069,7 @@ class FileManager
         }
 
         try {
-            $client = $this->disks->s3Client($disk);
+            $client = $this->ctx->disks->s3Client($disk);
             $params = [
                 'Bucket'                     => $config['bucket'] ?? '',
                 'Key'                        => $path,
@@ -5139,7 +5082,7 @@ class FileManager
             // than $ttl. The version makes the URL change with the object (S3 ignores it in
             // the header, but it is part of the signed query).
             $window = min(900, intdiv($ttl, 4));
-            if ($version !== null && $window > 1 && $this->imageOptimizer->isImage($path)) {
+            if ($version !== null && $window > 1 && $this->ctx->imageOptimizer->isImage($path)) {
                 $start -= $start % $window;
                 $params['ResponseCacheControl'] = 'private, max-age=' . $window . ', ff-v=' . $version;
             }
@@ -5210,7 +5153,7 @@ class FileManager
         }
         $this->assertExactLocalSpelling($disk, $scopedPath);
 
-        $meta = $this->meta->get($disk, $scopedPath);
+        $meta = $this->ctx->meta->get($disk, $scopedPath);
         if ($meta === null) {
             // No metadata — likely a directory or legacy file; allow
             return;
@@ -5238,7 +5181,7 @@ class FileManager
      */
     private function assertExactLocalSpelling(string $disk, string $scopedPath): void
     {
-        $cfg = $this->disks->config($disk);
+        $cfg = $this->ctx->disks->config($disk);
         if (($cfg['driver'] ?? 'local') !== 'local' || empty($cfg['root'])) {
             return;
         }
@@ -5275,7 +5218,7 @@ class FileManager
         }
         $this->assertExactLocalSpelling($disk, $scopedDir);
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         try {
             $keys = [];
             foreach ($fs->listContents($scopedDir, true) as $item) {
@@ -5296,8 +5239,8 @@ class FileManager
             if ($keys === []) {
                 return;
             }
-            if ($this->meta instanceof Metadata\IndexOwnerLookup) {
-                $idxOwners = $this->meta->indexOwners($disk, $keys);
+            if ($this->ctx->meta instanceof Metadata\IndexOwnerLookup) {
+                $idxOwners = $this->ctx->meta->indexOwners($disk, $keys);
                 foreach ($keys as $key) {
                     $idx = $idxOwners[$key] ?? null;
                     if ($idx !== null && $idx !== $this->claims->userId) {
@@ -5305,17 +5248,17 @@ class FileManager
                     }
                 }
                 foreach ($keys as $key) {
-                    $owner = ($this->meta->get($disk, $key) ?? [])['uploaded_by'] ?? null;
+                    $owner = ($this->ctx->meta->get($disk, $key) ?? [])['uploaded_by'] ?? null;
                     if ($owner !== null && $owner !== $this->claims->userId) {
                         throw new ApiException('This folder contains files you do not own', 403, 'owner_only');
                     }
                 }
             } else {
-                foreach ($this->meta->getBulk($disk, $keys) as $key => $meta) {
+                foreach ($this->ctx->meta->getBulk($disk, $keys) as $key => $meta) {
                     // A handler whose bulk rows omit uploaded_by altogether (third-party
                     // MetadataRepositoryInterface) must not read as "no owner".
                     if (is_array($meta) && !array_key_exists('uploaded_by', $meta)) {
-                        $meta = $this->meta->get($disk, (string) $key);
+                        $meta = $this->ctx->meta->get($disk, (string) $key);
                     }
                     $owner = is_array($meta) ? ($meta['uploaded_by'] ?? null) : null;
                     if ($owner !== null && $owner !== $this->claims->userId) {
@@ -5373,7 +5316,7 @@ class FileManager
      */
     private function assertNoActiveHold(string $disk, string $scopedPath): void
     {
-        $hold = $this->meta->holdBlocking($disk, $scopedPath);
+        $hold = $this->ctx->meta->holdBlocking($disk, $scopedPath);
         if ($hold !== null) {
             // The client sees its own (tenant-relative) path, never the internal prefix.
             $params = ['hold_id' => $hold['hold_id'] ?? null, 'path' => $this->outKey($scopedPath)];
@@ -5408,14 +5351,14 @@ class FileManager
             throw new ApiException('Access denied: system path', 403, 'system_path');
         }
         if ($disk !== '' && self::isGitInternalSegment($scopedPath)
-            && ($this->disks->config($disk)['driver'] ?? '') === 'sftp') {
+            && ($this->ctx->disks->config($disk)['driver'] ?? '') === 'sftp') {
             throw new ApiException('Access denied: git-internal path', 403, 'git_internal_path');
         }
         // The disk root's protection files (UploadRootGuard's .htaccess / index.html,
         // adapter `hidden_files`) are not user files: overwriting, renaming or deleting
         // one turns the guard off. Case-folded, as the disk may be case-insensitive.
         if ($disk !== '') {
-            $cfg = $this->disks->config($disk);
+            $cfg = $this->ctx->disks->config($disk);
             if (ReservedPaths::isGuardKey($cfg, $scopedPath) || ReservedPaths::isGuardKey($cfg, strtolower($scopedPath))
                 || (is_array($cfg['hidden_files'] ?? null)
                     && in_array(strtolower(trim($scopedPath, '/')), array_map('strtolower', $cfg['hidden_files']), true))) {
@@ -5820,11 +5763,11 @@ class FileManager
     {
         // Hold lookup first: it's one cached manifest/table read and almost always
         // empty, so the per-path existence probe only runs when a hold overlaps.
-        if ($this->meta->holdBlocking($disk, $scopedPath) === null) {
+        if ($this->ctx->meta->holdBlocking($disk, $scopedPath) === null) {
             return;
         }
         try {
-            $exists = $this->disks->disk($disk)->fileExists($scopedPath);
+            $exists = $this->ctx->disks->disk($disk)->fileExists($scopedPath);
         } catch (\Throwable $e) {
             $exists = true; // can't tell → fail closed on a held path
         }
@@ -5840,7 +5783,7 @@ class FileManager
         $this->assertPerm('write');
         $key = $this->validateScopedPath($key, $disk);
         $this->validateUploadName(basename($key), $size);
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         if ($fs->fileExists($key) && $this->claims->uploadCollision !== 'overwrite') {
             if (!$resolveCollision || $this->claims->uploadCollision === 'reject') {
                 throw new ApiException('A file with this name already exists', 409, 'name_conflict');
@@ -5857,7 +5800,7 @@ class FileManager
         if ($fs->directoryExists($key)) {
             throw new ApiException('A folder with this name already exists', 409, 'name_conflict');
         }
-        if ($this->quotaManager !== null) {
+        if ($this->ctx->quotaManager !== null) {
             $delta = $size - ($exists ? (int) $fs->fileSize($key) : 0);
             $this->quotaCheck($disk, $delta, $exists ? 0 : 1);
         }
@@ -5902,14 +5845,14 @@ class FileManager
         $this->assertNoHoldIfExists($disk, $scopedPath);
         $this->assertFileLeaf($scopedPath);
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $existing = $this->existingSize($fs, $scopedPath);
         $this->assertWriteFits($disk, strlen($content), $existing);
-        if ($this->virusScanner !== null || $this->dlpScanner !== null) {
+        if ($this->ctx->virusScanner !== null || $this->ctx->dlpScanner !== null) {
             $tmp = TempDir::file('ffwsf');
             if ($tmp === false || @file_put_contents($tmp, $content) === false) {
                 if (is_string($tmp)) { @unlink($tmp); }
-                $code = $this->virusScanner !== null ? 'virus_failed' : 'dlp_failed';
+                $code = $this->ctx->virusScanner !== null ? 'virus_failed' : 'dlp_failed';
                 throw new ApiException('Could not stage content for scanning', 500, $code);
             }
             try {
@@ -5934,7 +5877,7 @@ class FileManager
             $m = @(new \finfo(FILEINFO_MIME_TYPE))->buffer($content);
             $mime = is_string($m) && $m !== '' ? $m : null;
         }
-        $dims = $this->imageOptimizer->isImage($scopedPath) ? @getimagesizefromstring($content) : false;
+        $dims = $this->ctx->imageOptimizer->isImage($scopedPath) ? @getimagesizefromstring($content) : false;
         $this->recordModuleWrite($disk, $scopedPath, $existing === null, strlen($content),
             hash('sha256', $content), $mime, is_array($dims) ? $dims : null);
     }
@@ -5967,9 +5910,9 @@ class FileManager
         $this->beginIndexBatch($disk);
         try {
             if ($hash !== null) {
-                $this->meta->saveHash($disk, $key, $hash);
+                $this->ctx->meta->saveHash($disk, $key, $hash);
             }
-            $this->meta->save($disk, $key, $attrs);
+            $this->ctx->meta->save($disk, $key, $attrs);
         } finally {
             $this->endIndexBatch($disk);
         }
@@ -6015,14 +5958,14 @@ class FileManager
         }
         // Only the user-facing fields: size/mime/dimensions/dates describe the NEW
         // bytes (recorded by the write), and the source's would clobber them.
-        $src = $this->meta->get($disk, $srcScopedPath);
+        $src = $this->ctx->meta->get($disk, $srcScopedPath);
         if ($src) {
-            $this->meta->save($disk, $dstScopedPath, array_diff_key(
+            $this->ctx->meta->save($disk, $dstScopedPath, array_diff_key(
                 $src,
                 array_flip(['size', 'modified', 'created', 'mime', 'width', 'height'])
             ));
         }
-        $this->meta->trackParents($disk, $dstScopedPath);
+        $this->ctx->meta->trackParents($disk, $dstScopedPath);
     }
 
     /**
@@ -6042,7 +5985,7 @@ class FileManager
             return;
         }
         $this->copyMetadata($srcDisk, $srcScopedPath, $dstDisk, $dstScopedPath);
-        $this->meta->trackParents($dstDisk, $dstScopedPath);
+        $this->ctx->meta->trackParents($dstDisk, $dstScopedPath);
     }
 
     /**
@@ -6067,7 +6010,7 @@ class FileManager
         $this->assertNoHoldIfExists($disk, $scopedPath);
         $this->assertFileLeaf($scopedPath);
 
-        $fs = $this->disks->disk($disk);
+        $fs = $this->ctx->disks->disk($disk);
         $tmp = TempDir::file('ffwss');
         if ($tmp === false) {
             throw new ApiException('Could not stage content for scanning', 500, 'virus_failed');
@@ -6086,10 +6029,10 @@ class FileManager
             // scanning bytes that won't be written anyway.
             $this->assertWriteFits($disk, (int) filesize($tmp), $this->existingSize($fs, $scopedPath));
 
-            if ($this->virusScanner !== null) {
+            if ($this->ctx->virusScanner !== null) {
                 $this->assertNoVirus($tmp, basename($scopedPath));
             }
-            if ($this->dlpScanner !== null) {
+            if ($this->ctx->dlpScanner !== null) {
                 $this->assertNoPii($tmp, basename($scopedPath));
             }
             $in = fopen($tmp, 'rb');
@@ -6108,7 +6051,7 @@ class FileManager
             if (is_resource($in)) { fclose($in); }
 
             $mime = @mime_content_type($tmp);
-            $dims = $this->imageOptimizer->isImage($scopedPath) ? @getimagesize($tmp) : false;
+            $dims = $this->ctx->imageOptimizer->isImage($scopedPath) ? @getimagesize($tmp) : false;
             $hash = hash_file('sha256', $tmp);
             $this->recordModuleWrite($disk, $scopedPath, $isNew, (int) filesize($tmp),
                 $hash === false ? null : $hash, is_string($mime) && $mime !== '' ? $mime : null,

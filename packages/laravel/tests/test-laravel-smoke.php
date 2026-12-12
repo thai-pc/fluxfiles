@@ -1852,7 +1852,10 @@ test('L13: UI html points at fm.min.* when the core ships them, else (or in debu
 test('fileManager() really wires the hooks per claim: fail-closed scanners only on the claim, AI tagger only on ai_auto_tag', function () use ($secret) {
     $ctrl = new \FluxFiles\Laravel\Http\Controllers\FluxFilesController();
     $build = new \ReflectionMethod($ctrl, 'fileManager');
-    $prop = static fn (object $fm, string $name) => (new \ReflectionProperty(\FluxFiles\FileManager::class, $name))->getValue($fm);
+    // wiring() exists from the core that introduced FileContext; older cores (adapter-core-floor) keep the hooks in private properties.
+    $prop = static fn (object $fm, string $name) => method_exists($fm, 'wiring')
+        ? $fm->wiring()[$name]
+        : (new \ReflectionProperty(\FluxFiles\FileManager::class, $name))->getValue($fm);
     $claimsFor = static fn (array $o) => \FluxFiles\JwtMiddleware::handle((new FluxFilesManager())->token('wire', $o), $secret);
 
     $plain = $build->invoke($ctrl, $claimsFor([]));
