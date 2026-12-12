@@ -51,29 +51,21 @@ export function lightbox() {
 
 export function pdfViewer() {
     return {
-        _pdfViewerOpening: false,  // a fetch / chunk load is in flight: a second click must not open twice
         // ── Full-window PDF viewer ───────────────────────────────────────────
         // The detail panel's <embed> is thumbnail-sized; this opens the same PDF
         // in an overlay that fills the window, with the browser's own viewer
         // (pages, zoom, search, print). Touch devices open a new tab instead:
         // mobile browsers barely render a PDF inside <embed>.
-        // The overlay itself (template, full-screen toggle) is the lazy chunk
-        // assets/src/features/pdf-viewer; this stub loads it on first use.
         async openPdfViewer() {
-            const f = this.detailFile;   // click-time file: the panel may move on while the chunk loads
-            if (!f || !f.url || this._pdfViewerOpening) return;
-            this._pdfViewerOpening = true;
-            let ok = false;
-            try {
-                if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
-                    await this._freshPreviewUrl(f);
-                    this.openPdfInTab();
-                    return;
-                }
-                // Re-presign and fetch the chunk side by side: neither waits for the other.
-                [, ok] = await Promise.all([this._freshPreviewUrl(f), this.ensureFeature('pdf-viewer', ['togglePdfFullscreen'])]);
-            } finally { this._pdfViewerOpening = false; }
-            if (ok && this.detailFile === f) this.pdfViewer = true;
+            const f = this.detailFile;
+            if (!f || !f.url) return;
+            await this._freshPreviewUrl(f);
+            if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+                this.openPdfInTab();
+                return;
+            }
+            // The panel may have moved on (another file, or deselected) during the re-presign.
+            if (this.detailFile === f) this.pdfViewer = true;
         },
         closePdfViewer() {
             if (!this.pdfViewer) return;
@@ -82,6 +74,20 @@ export function pdfViewer() {
                 if (exit) exit.call(document);
             }
             this.pdfViewer = false;
+        },
+        togglePdfFullscreen() {
+            const el = this.$refs.pdfViewer;
+            if (!el) return;
+            if (this._fsElement()) {
+                const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exit) exit.call(document);
+                return;
+            }
+            const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (!req) { this.showToast(this.t('toolbar.fullscreen_blocked') || 'Fullscreen is not available here', 'error'); return; }
+            const p = req.call(el);
+            // In an embedded iframe this rejects unless the host allows fullscreen.
+            if (p && p.catch) p.catch(() => this.showToast(this.t('toolbar.fullscreen_blocked') || 'Fullscreen is not available here', 'error'));
         },
         openPdfInTab() {
             const f = this.detailFile;

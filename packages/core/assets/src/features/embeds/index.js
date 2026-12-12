@@ -10,12 +10,15 @@ window.FluxFilesUI.__define('embeds', {
         _openTerminal() { if (this.canTerminal) this.showTerminal = true; },
         _openPdfTools() { if (this.pdfToolsUrl) this.showPdfTools = true; },
         // src / name were worked out at click time (the {url} placeholder is already substituted).
+        // The stub validated the URL claim already; refuse anything that is not http(s) again here.
         _openOffice(src, name) {
+            if (!/^https?:\/\//i.test(src)) return;
             this.officeSrc = src;
             this.officeFileName = name;
             this.showOffice = true;
         },
         _openEsign(src, name) {
+            if (!/^https?:\/\//i.test(src)) return;
             this.esignSrc = src;
             this.esignFileName = name;
             this.showEsign = true;

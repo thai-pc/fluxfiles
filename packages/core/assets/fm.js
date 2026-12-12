@@ -5717,31 +5717,20 @@
   }
   function pdfViewer() {
     return {
-      _pdfViewerOpening: false,
-      // a fetch / chunk load is in flight: a second click must not open twice
       // ── Full-window PDF viewer ───────────────────────────────────────────
       // The detail panel's <embed> is thumbnail-sized; this opens the same PDF
       // in an overlay that fills the window, with the browser's own viewer
       // (pages, zoom, search, print). Touch devices open a new tab instead:
       // mobile browsers barely render a PDF inside <embed>.
-      // The overlay itself (template, full-screen toggle) is the lazy chunk
-      // assets/src/features/pdf-viewer; this stub loads it on first use.
       async openPdfViewer() {
         const f = this.detailFile;
-        if (!f || !f.url || this._pdfViewerOpening) return;
-        this._pdfViewerOpening = true;
-        let ok = false;
-        try {
-          if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
-            await this._freshPreviewUrl(f);
-            this.openPdfInTab();
-            return;
-          }
-          [, ok] = await Promise.all([this._freshPreviewUrl(f), this.ensureFeature("pdf-viewer", ["togglePdfFullscreen"])]);
-        } finally {
-          this._pdfViewerOpening = false;
+        if (!f || !f.url) return;
+        await this._freshPreviewUrl(f);
+        if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+          this.openPdfInTab();
+          return;
         }
-        if (ok && this.detailFile === f) this.pdfViewer = true;
+        if (this.detailFile === f) this.pdfViewer = true;
       },
       closePdfViewer() {
         if (!this.pdfViewer) return;
@@ -5750,6 +5739,22 @@
           if (exit) exit.call(document);
         }
         this.pdfViewer = false;
+      },
+      togglePdfFullscreen() {
+        const el = this.$refs.pdfViewer;
+        if (!el) return;
+        if (this._fsElement()) {
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) exit.call(document);
+          return;
+        }
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (!req) {
+          this.showToast(this.t("toolbar.fullscreen_blocked") || "Fullscreen is not available here", "error");
+          return;
+        }
+        const p = req.call(el);
+        if (p && p.catch) p.catch(() => this.showToast(this.t("toolbar.fullscreen_blocked") || "Fullscreen is not available here", "error"));
       },
       openPdfInTab() {
         const f = this.detailFile;
@@ -6051,7 +6056,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "editor": "9c693519b9", "embeds": "d21d30ae83", "pdf-viewer": "c125a7b7c3" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "editor": "9c693519b9", "embeds": "378ab87ad4" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

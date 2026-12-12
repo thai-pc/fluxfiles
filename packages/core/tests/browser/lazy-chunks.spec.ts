@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { cardByName, mintToken, mintTokenWithClaims, openManager, uploadFile } from './helpers';
+import { mintToken, mintTokenWithClaims, openManager } from './helpers';
 
 // The lazy UI chunks (assets/ui/<name>.min.js, loader in assets/src/lib/loader.js). The
 // first chunk is "about"; later chunks reuse the same loader, so the contract is checked
@@ -399,82 +399,16 @@ test('embeds: the document opened is the one clicked, not whatever changed while
   await expect(page.locator('.ff-term-disk').first()).toHaveText('first.docx');
 });
 
-// ── pdf-viewer: the full-window overlay ──────────────────────────────────────────────────────
-const PDF_BYTES = Buffer.from(
-  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n'
-  + '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
-
-async function pdfDetail(page: Page, name: string) {
-  await openManager(page, mintToken());
-  await uploadFile(page, { name, mimeType: 'application/pdf', buffer: PDF_BYTES });
-  await expect(cardByName(page, name)).toBeVisible({ timeout: 15_000 });
-  await cardByName(page, name).click();
-  await expect(page.locator('.ff-pdf-expand')).toBeVisible({ timeout: 10_000 });
-}
-
-test('pdf-viewer: no chunk at boot, one chunk and one document load for a double open, reopen reuses it', async ({ page }) => {
-  const chunks = trackChunks(page);
-  const name = `lz-${Date.now()}.pdf`;
-  await pdfDetail(page, name);
-  expect(chunks).toEqual([]);
-  expect(await page.locator('[data-ff-host="pdf-viewer"]').evaluate((e) => e.children.length)).toBe(0);
-  const docReqs: string[] = [];
-  page.on('request', (r) => { if (r.url().includes(encodeURIComponent(name)) || r.url().includes(name)) docReqs.push(r.url()); });
-  await page.route('**/ui/pdf-viewer.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
-  const expand = page.locator('.ff-pdf-expand');
-  await expand.click();
-  await expand.click({ noWaitAfter: true, timeout: 1000 }).catch(() => {});
-  const viewer = page.locator('.ff-pdf-viewer');
-  await expect(viewer).toBeVisible();
-  expect(chunks).toHaveLength(1);
-  expect(chunks[0]).toMatch(/\/assets\/ui\/pdf-viewer\.min\.js\?v=[0-9a-f]{10}$/);
-  expect(await viewer.count()).toBe(1);
-  await page.waitForTimeout(300);
-  const embedLoads = docReqs.length;
-  await page.keyboard.press('Escape');
-  await expect(viewer).toHaveCount(0);
-  await expect(page.locator('.ff-pdf-expand')).toBeVisible();
-  await page.locator('.ff-pdf-expand').click();
-  await expect(viewer).toBeVisible();
-  expect(chunks).toHaveLength(1);
-  expect(embedLoads).toBeGreaterThan(0);
-});
-
-test('pdf-viewer: two programmatic opens load the chunk once and the viewer renders once', async ({ page }) => {
-  const chunks = trackChunks(page);
-  await pdfDetail(page, `lz2-${Date.now()}.pdf`);
-  await page.route('**/ui/pdf-viewer.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
-  await page.evaluate(() => {
-    const vm = (window as any).Alpine.$data(document.querySelector('.ff-app')); const w = window as any;
-    w.__fresh = 0; const o = vm._freshPreviewUrl; vm._freshPreviewUrl = function (...a: any[]) { w.__fresh++; return o.apply(this, a); };
-    vm.openPdfViewer(); return vm.openPdfViewer();
+test('embeds: _openOffice / _openEsign refuse a src that is not http(s) (defence in depth)', async ({ page }) => {
+  await openManager(page, mintTokenWithClaims(EMBED_CLAIMS));
+  const r = await page.evaluate(async () => {
+    const vm = (window as any).Alpine.$data(document.querySelector('.ff-app'));
+    await vm.ensureFeature('embeds', ['_openOffice']);
+    vm._openOffice('javascript:alert(1)', 'x'); vm._openEsign('data:text/html,hi', 'y');
+    const bad = [vm.showOffice, vm.showEsign, vm.officeSrc, vm.esignSrc];
+    vm._openOffice('https://o.example/doc', 'x');
+    return { bad, ok: vm.showOffice };
   });
-  await expect(page.locator('.ff-pdf-viewer')).toBeVisible();
-  expect(chunks).toHaveLength(1);
-  expect(await page.locator('.ff-pdf-viewer').count()).toBe(1);
-  expect(await page.locator('.ff-pdf-viewer embed.ff-pdf-viewer-doc').count()).toBe(1);
-  expect(await page.evaluate(() => (window as any).__fresh)).toBe(1);   // the in-flight guard: one re-presign, not two
-});
-
-test('pdf-viewer: no file selected is a no-op; a 404 chunk toasts and the next open loads it', async ({ page }) => {
-  const chunks = trackChunks(page);
-  await pdfDetail(page, `lz3-${Date.now()}.pdf`);
-  await page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); const d = vm.detailFile; vm.detailFile = null; await vm.openPdfViewer(); vm.detailFile = d; })()`);
-  expect(chunks).toEqual([]);
-  await page.route('**/ui/pdf-viewer.min.js*', (r) => r.fulfill({ status: 404, body: 'nope' }));
-  await page.locator('.ff-pdf-expand').click();
-  await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
-  await expect(page.locator('.ff-pdf-viewer')).toHaveCount(0);
-  await page.unroute('**/ui/pdf-viewer.min.js*');
-  await page.locator('.ff-pdf-expand').click();
-  await expect(page.locator('.ff-pdf-viewer')).toBeVisible();
-});
-
-test('pdf-viewer: selecting another file while the chunk loads does not open a viewer for it', async ({ page }) => {
-  await pdfDetail(page, `lz4-${Date.now()}.pdf`);
-  await page.route('**/ui/pdf-viewer.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
-  await page.evaluate(`(() => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); vm.openPdfViewer(); setTimeout(() => { vm.detailFile = { name: 'other.txt', key: 'other.txt', type: 'file', url: '/o' }; }, 100); })()`);
-  await page.waitForTimeout(1200);
-  await expect(page.locator('.ff-pdf-viewer')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).pdfViewer)).toBe(false);
+  expect(r.bad).toEqual([false, false, '', '']);
+  expect(r.ok).toBe(true);
 });
