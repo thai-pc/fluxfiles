@@ -17,8 +17,9 @@ namespace FluxFiles;
  *
  * An instance is request-scoped and built by core ({@see for()}); a module receives it
  * instead of FileManager, DiskManager, Claims and the metadata repository. Every method
- * is a thin delegate to whichever core service owns that part today, so splitting
- * FileManager later changes what is behind a method, never its name or signature.
+ * calls the Files\* service that owns that part directly (through FileManager's @internal
+ * accessors), not the FileManager facade, so the facade can change without touching a
+ * module. $disks and $meta must be the instances the FileManager was built with.
  *
  * Core helpers modules call statically (ApiException, JwtCompat, SsrfGuard, …) are
  * listed in the design and pinned by tests/unit/test-module-host.php.
@@ -117,40 +118,40 @@ final class ModuleHost
     /** A tenant-relative path → its scoped key, refusing system and hidden paths. */
     public function validateUserPath(string $path, string $disk = ''): string
     {
-        return $this->fm->validateUserPath($path, $disk);
+        return $this->fm->access()->validateUserPath($path, $disk);
     }
 
     /** A scoped key a module reads from (no legal-hold check). Returns the safe key. */
     public function assertCanUse(string $disk, string $scopedPath): string
     {
-        return $this->fm->assertCanUseScopedPath($disk, $scopedPath);
+        return $this->fm->access()->assertCanUseScopedPath($disk, $scopedPath);
     }
 
     /** A scoped key a module changes (owner_only + legal hold). Returns the safe key. */
     public function assertCanModify(string $disk, string $scopedPath): string
     {
-        return $this->fm->assertCanModifyScopedPath($disk, $scopedPath);
+        return $this->fm->access()->assertCanModifyScopedPath($disk, $scopedPath);
     }
 
     /** owner_only over a whole subtree a module walks itself. */
     public function assertCanReadTree(string $disk, string $scopedDir): void
     {
-        $this->fm->assertCanReadTree($disk, $scopedDir);
+        $this->fm->access()->assertCanReadTree($disk, $scopedDir);
     }
 
     public function scopedKey(string $rel): string
     {
-        return $this->fm->scopedKey($rel);
+        return $this->fm->access()->scopedPath($rel);
     }
 
     public function relativeKey(string $key): string
     {
-        return $this->fm->relativeKey($key);
+        return $this->fm->access()->outKey($key);
     }
 
     public function isVisibleKey(string $key): bool
     {
-        return $this->fm->isVisibleKey($key);
+        return $this->fm->access()->isPathVisibleToToken($key);
     }
 
     /** Is this key FluxFiles-internal (`_fluxfiles/`, `_variants/`, sidecars)? */
@@ -161,7 +162,8 @@ final class ModuleHost
 
     public function isHeld(string $disk, string $key): bool
     {
-        return $this->fm->isHeld($disk, $key);
+        $this->fm->access()->assertDisk($disk);
+        return $this->meta->holdBlocking($disk, $key) !== null;
     }
 
     // ── Storage ─────────────────────────────────────────────────────────────
@@ -169,7 +171,10 @@ final class ModuleHost
     /** The disk's filesystem, after the disk and permission gates for `$perm`. */
     public function filesystem(string $disk, string $perm = 'read'): \League\Flysystem\FilesystemOperator
     {
-        return $this->fm->filesystemFor($disk, $perm);
+        $access = $this->fm->access();
+        $access->assertDisk($disk);
+        $access->assertPerm($perm);
+        return $this->disks->disk($disk);
     }
 
     /**
@@ -193,7 +198,7 @@ final class ModuleHost
     /** @return iterable<int,array{key:string,rel:string,mtime:int,size:int}> */
     public function visibleFiles(string $disk, string $relRoot = '', string $perm = 'read'): iterable
     {
-        return $this->fm->visibleFiles($disk, $relRoot, $perm);
+        return $this->fm->listing()->visibleFiles($disk, $relRoot, $perm);
     }
 
     // ── Writes ──────────────────────────────────────────────────────────────
@@ -206,7 +211,7 @@ final class ModuleHost
      */
     public function upload(string $disk, string $path, array $file, bool $forceUpload = false): array
     {
-        return $this->fm->upload($disk, $path, $file, $forceUpload);
+        return $this->fm->uploads()->upload($disk, $path, $file, $forceUpload);
     }
 
     /**
@@ -216,7 +221,7 @@ final class ModuleHost
      */
     public function writeFile(string $disk, string $scopedPath, string $content): void
     {
-        $this->fm->writeScopedFile($disk, $scopedPath, $content);
+        $this->fm->uploads()->writeScopedFile($disk, $scopedPath, $content);
     }
 
     /**
@@ -226,17 +231,17 @@ final class ModuleHost
      */
     public function writeStream(string $disk, string $scopedPath, $stream): void
     {
-        $this->fm->writeScopedStream($disk, $scopedPath, $stream);
+        $this->fm->uploads()->writeScopedStream($disk, $scopedPath, $stream);
     }
 
     public function attachDerivedFile(string $disk, string $srcScopedPath, string $dstScopedPath): void
     {
-        $this->fm->attachDerivedFile($disk, $srcScopedPath, $dstScopedPath);
+        $this->fm->uploads()->attachDerivedFile($disk, $srcScopedPath, $dstScopedPath);
     }
 
     public function attachCopiedFile(string $srcDisk, string $srcScopedPath, string $dstDisk, string $dstScopedPath): void
     {
-        $this->fm->attachCopiedFile($srcDisk, $srcScopedPath, $dstDisk, $dstScopedPath);
+        $this->fm->uploads()->attachCopiedFile($srcDisk, $srcScopedPath, $dstDisk, $dstScopedPath);
     }
 
     /**
@@ -246,7 +251,7 @@ final class ModuleHost
      */
     public function removeKeys(string $disk, array $keys, string $mode, callable $each): void
     {
-        $this->fm->removeKeys($disk, $keys, $mode, $each);
+        $this->fm->trashService()->removeKeys($disk, $keys, $mode, $each);
     }
 
     /**
@@ -256,7 +261,7 @@ final class ModuleHost
      */
     public function withIndexBatch(string $disk, callable $fn)
     {
-        return $this->fm->withIndexBatch($disk, $fn);
+        return $this->fm->metaSync()->withIndexBatch($disk, $fn);
     }
 
     // ── Metadata / policy ───────────────────────────────────────────────────
@@ -269,7 +274,7 @@ final class ModuleHost
     /** @return array<int,array{path:string,days:int,action:string}> */
     public function retentionRules(): array
     {
-        return $this->fm->retentionRules();
+        return $this->claims->retentionRules;
     }
 
     // ── Services ────────────────────────────────────────────────────────────

@@ -67,7 +67,8 @@ class FileManager
         return $this->ctx->wiring();
     }
 
-    private function access(): Files\AccessPolicy
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function access(): Files\AccessPolicy
     {
         return $this->access ??= new Files\AccessPolicy($this->ctx);
     }
@@ -82,7 +83,8 @@ class FileManager
         return $this->guard ??= new Files\WriteGuard($this->ctx, $this->access(), $this->names());
     }
 
-    private function metaSync(): Files\MetaSync
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function metaSync(): Files\MetaSync
     {
         return $this->metaSync ??= new Files\MetaSync($this->ctx);
     }
@@ -92,7 +94,8 @@ class FileManager
         return $this->media ??= new Files\MediaUrl($this->ctx, $this->metaSync());
     }
 
-    private function listing(): Files\Listing
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function listing(): Files\Listing
     {
         return $this->listing ??= new Files\Listing($this->ctx, $this->access(), $this->metaSync(), $this->media());
     }
@@ -107,7 +110,8 @@ class FileManager
         return $this->zip ??= new Files\Zip($this->ctx, $this->access(), $this->names(), $this->guard(), $this->metaSync());
     }
 
-    private function uploads(): Files\Uploads
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function uploads(): Files\Uploads
     {
         return $this->uploads ??= new Files\Uploads($this->ctx, $this->access(), $this->names(), $this->guard(), $this->metaSync(), $this->media());
     }
@@ -117,7 +121,8 @@ class FileManager
         return $this->edit ??= new Files\Edit($this->ctx, $this->access(), $this->names(), $this->metaSync(), $this->media(), $this->uploads());
     }
 
-    private function trashService(): Files\Trash
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function trashService(): Files\Trash
     {
         return $this->trash ??= new Files\Trash(
             $this->ctx,

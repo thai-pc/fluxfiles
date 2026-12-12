@@ -530,5 +530,78 @@ test('ModuleHost: every method in the design §2 table exists and is public', fu
     assertTrue((new ReflectionClass(ModuleHost::class))->isFinal(), 'final');
 });
 
+test('ModuleHost: public signatures are pinned (module-facing contract)', function () {
+    $sig = [];
+    foreach ((new ReflectionClass(ModuleHost::class))->getMethods(ReflectionMethod::IS_PUBLIC) as $m) {
+        $params = array_map(fn ($p) => ($p->getType() ? $p->getType() . ' ' : '') . '$' . $p->getName() . ($p->isOptional() ? '=' : ''), $m->getParameters());
+        $sig[$m->getName()] = '(' . implode(', ', $params) . ')' . ($m->getReturnType() ? ':' . $m->getReturnType() : '');
+    }
+    assertEqual('(string $disk, string $scopedPath, $stream):void', $sig['writeStream']);
+    assertEqual('(string $disk, string $scopedPath, string $content):void', $sig['writeFile']);
+    assertEqual('(string $disk, string $path, array $file, bool $forceUpload=):array', $sig['upload']);
+    assertEqual('(string $disk, array $keys, string $mode, callable $each):void', $sig['removeKeys']);
+    assertEqual('(string $path, string $disk=):string', $sig['validateUserPath']);
+    assertEqual('(string $disk, string $scopedPath):string', $sig['assertCanModify']);
+    assertEqual('(string $disk, string $relRoot=, string $perm=):iterable', $sig['visibleFiles']);
+    assertEqual('(string $disk, string $perm=):League\Flysystem\FilesystemOperator', $sig['filesystem']);
+    assertEqual('(string $disk, callable $fn)', $sig['withIndexBatch']);
+});
+
+/** A FileManager that records which service accessor ModuleHost asks for. */
+class TrapFm extends FileManager {
+    /** @var string[] */
+    public array $touched = [];
+    public function access(): \FluxFiles\Files\AccessPolicy { $this->touched[] = 'access'; return parent::access(); }
+    public function uploads(): \FluxFiles\Files\Uploads { $this->touched[] = 'uploads'; return parent::uploads(); }
+    public function listing(): \FluxFiles\Files\Listing { $this->touched[] = 'listing'; return parent::listing(); }
+    public function trashService(): \FluxFiles\Files\Trash { $this->touched[] = 'trashService'; return parent::trashService(); }
+    public function metaSync(): \FluxFiles\Files\MetaSync { $this->touched[] = 'metaSync'; return parent::metaSync(); }
+}
+
+test('ModuleHost reaches the owning Files service for every method (delegation targets)', function () use ($dm, $meta, $secret) {
+    $c = mhClaims();
+    $fm = FileManagerFactory::wire(new TrapFm($dm, $c, $meta), $c, $dm, $meta, $secret);
+    $host = ModuleHost::for($fm, $c, $dm, $meta, null, null, $secret);
+    $used = function (callable $fn) use ($fm): array { $fm->touched = []; $fn(); return array_values(array_unique($fm->touched)); };
+    $host->writeFile('local', 'users/1/tr/a.txt', 'a');
+    $src = 'users/1/tr/a.txt';
+    $cases = [
+        'validateUserPath' => ['access', fn () => $host->validateUserPath('x.txt', 'local')],
+        'assertCanUse' => ['access', fn () => $host->assertCanUse('local', $src)],
+        'assertCanModify' => ['access', fn () => $host->assertCanModify('local', $src)],
+        'assertCanReadTree' => ['access', fn () => $host->assertCanReadTree('local', 'users/1')],
+        'scopedKey' => ['access', fn () => $host->scopedKey('x')],
+        'relativeKey' => ['access', fn () => $host->relativeKey($src)],
+        'isVisibleKey' => ['access', fn () => $host->isVisibleKey($src)],
+        'isHeld' => ['access', fn () => $host->isHeld('local', $src)],
+        'filesystem' => ['access', fn () => $host->filesystem('local')],
+        'visibleFiles' => ['listing', fn () => iterator_to_array($host->visibleFiles('local', 'tr'))],
+        'writeFile' => ['uploads', fn () => $host->writeFile('local', 'users/1/tr/b.txt', 'b')],
+        'writeStream' => ['uploads', function () use ($host) { $s = fopen('php://memory', 'r+'); fwrite($s, 'c'); rewind($s); $host->writeStream('local', 'users/1/tr/c.txt', $s); }],
+        'attachDerivedFile' => ['uploads', fn () => $host->attachDerivedFile('local', $src, 'users/1/tr/b.txt')],
+        'attachCopiedFile' => ['uploads', fn () => $host->attachCopiedFile('local', $src, 'local', 'users/1/tr/b.txt')],
+        'removeKeys' => ['trashService', fn () => $host->removeKeys('local', [], 'trash', fn () => null)],
+        'withIndexBatch' => ['metaSync', fn () => $host->withIndexBatch('local', fn () => 1)],
+        'upload' => ['uploads', function () use ($host) {
+            $tmp = tempnam(sys_get_temp_dir(), 'ffmh');
+            file_put_contents($tmp, 'u');
+            try { $host->upload('local', 'tr', ['name' => 'u.txt', 'tmp_name' => $tmp, 'size' => 1, 'error' => 0]); } finally { @unlink($tmp); }
+        }],
+    ];
+    foreach ($cases as $name => [$svc, $fn]) {
+        $got = $used($fn);
+        assertTrue(in_array($svc, $got, true), "{$name} must reach {$svc}, touched " . json_encode($got));
+    }
+});
+
+test('ModuleHost no longer calls the FileManager facade methods (bypass guard)', function () {
+    $src = file_get_contents(__DIR__ . '/../../api/ModuleHost.php');
+    foreach (['validateUserPath', 'assertCanUseScopedPath', 'assertCanModifyScopedPath', 'assertCanReadTree', 'scopedKey', 'relativeKey',
+        'isVisibleKey', 'isHeld', 'filesystemFor', 'visibleFiles', 'upload', 'writeScopedFile', 'writeScopedStream', 'attachDerivedFile',
+        'attachCopiedFile', 'removeKeys', 'withIndexBatch', 'retentionRules'] as $m) {
+        assertTrue(!preg_match('/\$this->fm->' . $m . '\(/', $src), "ModuleHost still calls facade ->{$m}()");
+    }
+});
+
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
 exit($failed > 0 ? 1 : 0);
