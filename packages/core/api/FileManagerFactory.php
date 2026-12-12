@@ -111,15 +111,28 @@ final class FileManagerFactory
         if ($fm !== null && $diskManager !== null && $metaRepo !== null
             && self::level2($webhooks, Module\WebhookEvents::class)) {
             return static function (string $event, array $context) use ($webhooks, $fm, $claims, $diskManager, $metaRepo, $secret) {
-                $webhooks->dispatchWithHost(ModuleHost::for($fm, $claims, $diskManager, $metaRepo, null, null, $secret), $event, $context);
+                // Best-effort and at-most-once: a module that throws must never break (or
+                // double the body of) a request whose write already succeeded. No retry.
+                try {
+                    $webhooks->dispatchWithHost(ModuleHost::for($fm, $claims, $diskManager, $metaRepo, null, null, $secret), $event, $context);
+                } catch (\Throwable $e) {
+                    Log::warn('FluxFiles: webhook dispatch failed - ' . $e->getMessage());
+                }
             };
         }
         // level-1, remove in 2.0
         return static function (string $event, array $context) use ($webhooks, $claims, $secret) {
             if (!is_callable([$webhooks, 'dispatch'])) {
-                return; // a module too old (or too new) for this call: webhooks are best-effort
+                // A module too old (or level-2 only, called by an adapter that has no host yet):
+                // webhooks are best-effort, so this stays a no-op, but say so once an hour.
+                self::warnHourly('webhooks-no-dispatch', "FluxFiles: the 'webhooks' module has no by-name dispatch() and this host cannot give it a ModuleHost yet; webhook events are not delivered");
+                return;
             }
-            $webhooks->dispatch($claims, $secret, $event, $context);
+            try {
+                $webhooks->dispatch($claims, $secret, $event, $context);
+            } catch (\Throwable $e) {
+                Log::warn('FluxFiles: webhook dispatch failed - ' . $e->getMessage());
+            }
         };
     }
 
@@ -208,18 +221,24 @@ final class FileManagerFactory
                 });
                 return;
             }
-            // level-1, remove in 2.0: the by-name hooks. A module without keep/purge raises
-            // 501 inside the hook (logged by the caller, never fatal) instead of a PHP Error.
+            // level-1, remove in 2.0: the by-name hooks. A module without keep/purge logs once an
+            // hour and skips (these hooks are best-effort history, never a gate) instead of a PHP Error.
             if ($claims->allowVersioning) {
                 $fm->setVersionKeeper(static function (string $d, string $key, $fs) use ($versioning, $claims, $diskManager, $metaRepo) {
-                    self::assertCallable($versioning, 'keep', 'versioning');
+                    if (!is_callable([$versioning, 'keep'])) {
+                        self::warnHourly('versioning-no-keep', "FluxFiles: the 'versioning' module has no keep(); no version was saved. Update the module");
+                        return;
+                    }
                     $versioning->keep($fs, $key, $claims, $diskManager, $d, $metaRepo);
                 });
             }
             // Erase version history on permanent delete, so `/delete` can't be undone via
             // a restore of a version saved before it — see VersioningModule::purge().
             $fm->setVersionPurger(static function (string $d, string $key, $fs) use ($versioning, $diskManager) {
-                self::assertCallable($versioning, 'purge', 'versioning');
+                if (!is_callable([$versioning, 'purge'])) {
+                    self::warnHourly('versioning-no-purge', "FluxFiles: the 'versioning' module has no purge(); version history was not erased. Update the module");
+                    return;
+                }
                 $versioning->purge($fs, $key, $diskManager, $d);
             });
             // Re-key version history on rename/move so it follows the file instead of
@@ -239,11 +258,28 @@ final class FileManagerFactory
         return $module instanceof $interface && ModuleHost::levelOf($module::class) >= 2;
     }
 
-    /** 501 module_update_required when a level-1 module lacks the method core is about to call. */
-    private static function assertCallable(object $module, string $method, string $id): void
+    /**
+     * 501 module_update_required when a level-1 module lacks the method core is about to call,
+     * or (with $args) requires more arguments than core passes. A wrong parameter TYPE is still a
+     * refusal (a TypeError, 400), never a skipped scan.
+     */
+    private static function assertCallable(object $module, string $method, string $id, ?int $args = null): void
     {
-        if (!is_callable([$module, $method])) {
+        $ok = is_callable([$module, $method]);
+        if ($ok && $args !== null) {
+            $r = new \ReflectionMethod($module, $method);
+            $ok = $r->getNumberOfRequiredParameters() <= $args; // PHP ignores extra arguments
+        }
+        if (!$ok) {
             throw new ApiException("The '{$id}' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => $id]);
+        }
+    }
+
+    /** Log $msg at most once an hour per $key (a per-request hook must not flood the log). */
+    private static function warnHourly(string $key, string $msg): void
+    {
+        if (WarnThrottle::due($key, 3600)) {
+            Log::warn($msg);
         }
     }
 
@@ -265,7 +301,7 @@ final class FileManagerFactory
                 // Fail closed: an installed, licensed, claim-on module that cannot scan REFUSES
                 // the write (501), it never lets the file through unscanned.
                 if (!$virus instanceof Module\VirusScanner) { // level-1, remove in 2.0
-                    self::assertCallable($virus, 'scanPath', 'virus');
+                    self::assertCallable($virus, 'scanPath', 'virus', 1);
                 }
                 return $virus->scanPath($localPath);
             });
@@ -281,7 +317,7 @@ final class FileManagerFactory
                 $dlp = ModuleRegistry::require('dlp', $license->get(), $claims);
                 // Fail closed, as for virus above.
                 if (!$dlp instanceof Module\DlpScanner) { // level-1, remove in 2.0
-                    self::assertCallable($dlp, 'scanPath', 'dlp');
+                    self::assertCallable($dlp, 'scanPath', 'dlp', 3);
                 }
                 return $dlp->scanPath($localPath, $claims->dlpEntityTypes, $claims->dlpMinScore);
             });

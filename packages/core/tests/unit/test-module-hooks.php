@@ -324,6 +324,147 @@ test('webhook: index.php fires the dispatcher AFTER the response is flushed (at-
     assertEqual(1, substr_count($src, '$webhookDispatcher($webhookEvent['), 'one dispatch site on the response path');
 });
 
+// ── scanner verdicts: every way a scan can go wrong refuses the write ──────
+final class Beh { public static $v = null; }
+function behave(string $p) { if (Beh::$v instanceof \Throwable) { throw Beh::$v; } return Beh::$v; }
+final class VirusP1 implements ModuleInterface {   // level 1: may return anything
+    public static function id(): string { return 'virus'; } public static function claim(): string { return 'allow_virus_scan'; }
+    public function scanPath(string $p) { return behave($p); }
+}
+final class VirusP2 implements VersionedModuleInterface, M\VirusScanner {
+    public static function id(): string { return 'virus'; } public static function claim(): string { return 'allow_virus_scan'; }
+    public static function coreApi(): int { return ModuleHost::API; }
+    public function scanPath(string $p): array { return behave($p); }
+}
+final class DlpP1 implements ModuleInterface {
+    public static function id(): string { return 'dlp'; } public static function claim(): string { return 'allow_dlp_scan'; }
+    public function scanPath(string $p, ?array $t, float $m) { return behave($p); }
+}
+final class DlpP2 implements VersionedModuleInterface, M\DlpScanner {
+    public static function id(): string { return 'dlp'; } public static function claim(): string { return 'allow_dlp_scan'; }
+    public static function coreApi(): int { return ModuleHost::API; }
+    public function scanPath(string $p, ?array $t, float $m): array { return behave($p); }
+}
+/** Level-1 modules whose scanPath cannot be called as core calls it. */
+final class VirusArity implements ModuleInterface {
+    public static function id(): string { return 'virus'; } public static function claim(): string { return 'allow_virus_scan'; }
+    public function scanPath(string $p, string $mustHave) { Rec::$calls[] = ['SCANNED?']; return ['clean' => true]; }
+}
+final class DlpArity implements ModuleInterface {
+    public static function id(): string { return 'dlp'; } public static function claim(): string { return 'allow_dlp_scan'; }
+    public function scanPath(string $p, ?array $t, float $m, string $mustHave) { Rec::$calls[] = ['SCANNED?']; return ['clean' => true]; }
+}
+final class VirusType implements ModuleInterface {
+    public static function id(): string { return 'virus'; } public static function claim(): string { return 'allow_virus_scan'; }
+    public function scanPath(array $p) { Rec::$calls[] = ['SCANNED?']; return ['clean' => true]; }
+}
+final class DlpType implements ModuleInterface {
+    public static function id(): string { return 'dlp'; } public static function claim(): string { return 'allow_dlp_scan'; }
+    public function scanPath(string $p, string $t, float $m) { Rec::$calls[] = ['SCANNED?']; return ['clean' => true]; }
+}
+
+/** [status, error_code] the router would answer for what the write threw. */
+function answered(callable $fn): array {
+    try { $fn(); } catch (\Throwable $e) { [$st, $body] = \FluxFiles\ApiErrorMapper::fromThrowable($e); return [$st, (string) ($body['error_code'] ?? '')]; }
+    return [0, ''];
+}
+foreach (['virus' => [VirusP1::class, VirusP2::class, 'allowVirusScan', 'virus_detected', VirusArity::class, VirusType::class, 1],
+          'dlp' => [DlpP1::class, DlpP2::class, 'allowDlpScan', 'pii_detected', DlpArity::class, DlpType::class, 3]] as $id => [$p1, $p2, $claim, $detected, $arity, $type, $nargs]) {
+    $setup = function (Claims $c) use ($claim) { $c->$claim = true; $c->dlpScanExtensions = ['txt']; };
+    $cases = [  // verdict => [label, level-1 only?, expected [status, code]]
+        ['throws', new \RuntimeException('engine down'), false, [500, 'server_error']],
+        ['throws ApiException', new ApiException('down', 502, 'virus_engine_unavailable'), false, [502, 'virus_engine_unavailable']],
+        ['[]', [], false, [422, $detected]],
+        ["['clean'=>'true']", ['clean' => 'true'], false, [422, $detected]],
+        ["['clean'=>1]", ['clean' => 1], false, [422, $detected]],
+        ['no clean key', ['threat' => null, 'entities' => []], false, [422, $detected]],
+        ["['clean'=>false]", ['clean' => false], false, [422, $detected]],
+        ['null', null, true, [400, 'invalid_param']],
+        ['false', false, true, [400, 'invalid_param']],
+        ['a string', 'clean', true, [400, 'invalid_param']],
+    ];
+    foreach ([[$p1, 'level-1'], [$p2, 'level-2']] as [$class, $label]) {
+        test("{$id} {$label}: every failed or malformed scan result refuses the write and stores nothing", function () use ($id, $class, $label, $setup, $cases) {
+            foreach ($cases as [$name, $verdict, $l1only, $want]) {
+                if ($l1only && $label === 'level-2') { continue; } // the interface's `: array` forbids returning it
+                [$fm, , , , $root] = world([$id => $class], $setup);
+                Beh::$v = $verdict;
+                assertEqual($want, answered(fn () => put($fm, 'v.txt', 'harmless')), "{$label} {$id}: {$name}");
+                assertTrue(!file_exists($root . '/v.txt'), "{$name}: nothing stored");
+            }
+            Beh::$v = ['clean' => true];
+            [$fm, , , , $root] = world([$id => $class], $setup);
+            put($fm, 'v.txt', 'harmless');
+            assertTrue(file_exists($root . '/v.txt'), 'control: a literal clean=true verdict stores the file');
+        });
+    }
+    foreach ([$arity => 'too many required parameters (501)', $type => 'a wrong parameter type (still a refusal)'] as $class => $what) {
+        test("{$id} level-1 module with {$what}: refused, the file is not stored and no scan is skipped", function () use ($id, $class, $setup, $arity) {
+            [$fm, , , , $root] = world([$id => $class], $setup);
+            $got = answered(fn () => put($fm, 'w.txt', 'harmless'));
+            assertEqual($class === $arity ? [501, 'module_update_required'] : [400, 'invalid_param'], $got);
+            assertTrue(!file_exists($root . '/w.txt'));
+            assertEqual([], Rec::$calls);
+        });
+    }
+}
+
+// ── webhooks never break the request, at either level ──────────────────────
+final class WhBoom1 implements ModuleInterface {
+    public static function id(): string { return 'webhooks'; } public static function claim(): string { return 'allow_webhooks'; }
+    public function dispatch(Claims $c, string $secret, string $event, array $ctx): void { Rec::$calls[] = ['boom1']; throw new \RuntimeException('endpoint exploded'); }
+}
+final class WhBoom2 implements VersionedModuleInterface, M\WebhookEvents {
+    public static function id(): string { return 'webhooks'; } public static function claim(): string { return 'allow_webhooks'; }
+    public static function coreApi(): int { return ModuleHost::API; }
+    public function dispatchWithHost(ModuleHost $h, string $event, array $ctx): void { Rec::$calls[] = ['boom2']; throw new \Error('module bug'); }
+}
+function warnMarker(string $key): string { return \FluxFiles\TempDir::path() . DIRECTORY_SEPARATOR . 'fluxfiles-warn-' . substr(hash('sha256', $key), 0, 16); }
+function captureLog(callable $fn): array {
+    $lines = [];
+    \FluxFiles\Log::setSink(static function (string $m) use (&$lines) { $lines[] = $m; });
+    try { $fn(); } finally { \FluxFiles\Log::setSink(null); }
+    return $lines;
+}
+foreach ([WhBoom1::class => 'level-1', WhBoom2::class => 'level-2'] as $class => $label) {
+    test("webhook {$label}: a module that throws is logged and swallowed (no retry, the request is not broken)", function () use ($class) {
+        [$fm, , $dm, $meta] = world([]);
+        ModuleRegistry::register('webhooks', $class);
+        $c = hookClaims();
+        $fm = FileManagerFactory::wire(new FileManager($dm, $c, $meta), $c, $dm, $meta, 'k', null, new RequestLicense(new LicAll()));
+        $d = FileManagerFactory::webhookDispatcher($c, 'k', new RequestLicense(new LicAll()), $fm, $dm, $meta);
+        $lines = captureLog(function () use ($d) { $d('upload', []); });
+        assertEqual(1, count(Rec::$calls), 'called once, never retried');
+        assertTrue(count($lines) === 1 && str_contains($lines[0], 'webhook dispatch failed'), 'logged: ' . json_encode($lines));
+    });
+}
+test('webhook: a level-2-only module reached by an adapter (no host) warns once an hour, and stays a no-op', function () {
+    @unlink(warnMarker('webhooks-no-dispatch'));
+    ModuleRegistry::register('webhooks', Wh2NoWrapper::class);
+    $d = FileManagerFactory::webhookDispatcher(hookClaims(), 'k', new RequestLicense(new LicAll()));
+    $lines = captureLog(function () use ($d) { $d('upload', []); $d('delete', []); });
+    assertEqual([], Rec::$calls);
+    assertEqual(1, count($lines), 'throttled to one line: ' . json_encode($lines));
+    assertTrue(str_contains($lines[0], 'no by-name dispatch'));
+    @unlink(warnMarker('webhooks-no-dispatch'));
+});
+
+// ── versioning: an old level-1 module without keep/purge ──────────────────
+final class VerNoKeep implements ModuleInterface {
+    public static function id(): string { return 'versioning'; } public static function claim(): string { return 'allow_versioning'; }
+}
+test('versioning level-1 without keep()/purge(): the write still succeeds and the log line is rate-limited', function () {
+    @unlink(warnMarker('versioning-no-keep')); @unlink(warnMarker('versioning-no-purge'));
+    [$fm, , , , $root] = world(['versioning' => VerNoKeep::class]);
+    $lines = captureLog(function () use ($fm) {
+        put($fm, 'a.txt', 'v1'); put($fm, 'a.txt', 'v2'); put($fm, 'a.txt', 'v3');
+        $fm->delete('local', 'a.txt');
+    });
+    assertEqual(1, count(array_filter($lines, fn ($l) => str_contains($l, 'no keep()'))), json_encode($lines));
+    assertEqual(1, count(array_filter($lines, fn ($l) => str_contains($l, 'no purge()'))), json_encode($lines));
+    @unlink(warnMarker('versioning-no-keep')); @unlink(warnMarker('versioning-no-purge'));
+});
+
 // ── structure ──────────────────────────────────────────────────────────────
 test('FileManagerFactory names no module class and probes nothing with method_exists; level-1 branches are marked and counted', function () {
     $raw = (string) file_get_contents(__DIR__ . '/../../api/FileManagerFactory.php');
