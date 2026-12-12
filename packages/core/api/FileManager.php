@@ -2006,11 +2006,12 @@ class FileManager
         // Source-side only — moving a file INTO an existing hold's subtree is
         // fine (§6 of the design doc); only relocating a held path is blocked.
         $this->assertNotDiskRoot($scopedFrom);
+        // Same rule as rename(): a tenant's own root is not a relocation source
+        // (it used to be refused only incidentally, as move_into_self).
+        $this->assertNotTenantRoot($scopedFrom);
         $this->assertNoActiveHold($disk, $scopedFrom);
         $scopedTo   = $this->scopedPath($to);
-        $this->assertNotSystem($scopedTo, $disk);
-        $this->assertNameNotHidden(self::leafOf($scopedTo));
-        $this->assertNotHidden($scopedTo);
+        $this->guard()->relocationTarget($disk, $scopedTo, self::leafOf($scopedFrom) !== self::leafOf($scopedTo));
         $fs = $this->ctx->disks->disk($disk);
         $this->assertTargetAvailable($fs, $scopedTo);
         $isDir = false;
@@ -2059,11 +2060,8 @@ class FileManager
         $this->assertNotHidden($scopedFrom);
         $this->assertOwner($disk, $scopedFrom);
         $scopedTo   = $this->scopedPath($to);
-        $this->assertNotSystem($scopedTo, $disk);
-        $this->assertNameNotHidden(self::leafOf($scopedTo));
-        $this->assertNotHidden($scopedTo);
+        $this->guard()->relocationTarget($disk, $scopedTo, self::leafOf($scopedFrom) !== self::leafOf($scopedTo));
         $fs = $this->ctx->disks->disk($disk);
-        $this->assertTargetAvailable($fs, $scopedTo);
 
         // Recursive folder copy isn't supported; without this guard the adapter
         // throws a raw UnableToCopyFile ("the first argument to copy() cannot be
@@ -2082,6 +2080,9 @@ class FileManager
         if (!$fs->fileExists($scopedFrom)) {
             throw new ApiException('File not found', 404, 'not_found');
         }
+        // After the extension rule and the source check, in the same order as
+        // crossCopy()/crossMove() (a double violation answers the same code).
+        $this->assertTargetAvailable($fs, $scopedTo);
 
         // Quota/file-count check — same-disk copy() creates a new object just
         // like upload() does, so it must be bounded the same way (crossCopy()
@@ -2145,9 +2146,7 @@ class FileManager
         $this->assertNotHidden($scopedSrc);
         $this->assertOwner($srcDisk, $scopedSrc);
         $scopedDst = $this->scopedPath($dstPath);
-        $this->assertNotSystem($scopedDst, $dstDisk);
-        $this->assertNameNotHidden(self::leafOf($scopedDst));
-        $this->assertNotHidden($scopedDst);
+        $this->guard()->relocationTarget($dstDisk, $scopedDst, self::leafOf($scopedSrc) !== self::leafOf($scopedDst));
         $this->assertRelocationExt($scopedSrc, $scopedDst);
 
         $srcFs = $this->ctx->disks->disk($srcDisk);
@@ -2208,9 +2207,7 @@ class FileManager
         $this->assertNotDiskRoot($scopedSrc);
         $this->assertNoActiveHold($srcDisk, $scopedSrc);
         $scopedDst = $this->scopedPath($dstPath);
-        $this->assertNotSystem($scopedDst, $dstDisk);
-        $this->assertNameNotHidden(self::leafOf($scopedDst));
-        $this->assertNotHidden($scopedDst);
+        $this->guard()->relocationTarget($dstDisk, $scopedDst, self::leafOf($scopedSrc) !== self::leafOf($scopedDst));
         $this->assertRelocationExt($scopedSrc, $scopedDst);
 
         $srcFs = $this->ctx->disks->disk($srcDisk);
@@ -2774,11 +2771,11 @@ class FileManager
         $this->assertOwner($disk, $scopedSrc);
         $fs = $this->ctx->disks->disk($disk);
 
-        $imageData = $fs->read($scopedSrc);
+        // Every destination rule runs BEFORE the (expensive) read + decode, so a
+        // refused crop costs nothing.
         $ext = strtolower(pathinfo($scopedSrc, PATHINFO_EXTENSION));
         $format = in_array($ext, ['jpg', 'jpeg']) ? 'jpg' : ($ext === 'webp' ? 'webp' : 'png');
 
-        $result = $this->ctx->imageOptimizer->crop($imageData, $x, $y, $width, $height, $format);
         $scopedDst = $savePath ? $this->scopedPath($savePath) : $scopedSrc;
         $this->assertNotSystem($scopedDst, $disk);
         $this->assertNotHidden($scopedDst);
@@ -2795,6 +2792,13 @@ class FileManager
                 $this->assertTargetAvailable($fs, $scopedDst);
             }
         }
+        if ($scopedDst === $scopedSrc) {
+            // An in-place crop rewrites the held record's bytes — refuse before decoding.
+            $this->assertNoActiveHold($disk, $scopedSrc);
+        }
+
+        $imageData = $fs->read($scopedSrc);
+        $result = $this->ctx->imageOptimizer->crop($imageData, $x, $y, $width, $height, $format);
         $this->writeScopedFile($disk, $scopedDst, $result['data']);
         if ($scopedDst !== $scopedSrc) {
             // "Save as copy" creates a new file — carry over metadata (title/tags/
@@ -2862,12 +2866,22 @@ class FileManager
         $format = in_array($ext, ['jpg', 'jpeg'], true) ? 'jpg' : ($ext === 'webp' ? 'webp' : 'png');
 
         $scopedDst = $savePath ? $this->scopedPath($savePath) : $scopedSrc;
+        $this->assertNotSystem($scopedDst, $disk);
         $this->assertNotHidden($scopedDst);
         $inPlace = ($scopedDst === $scopedSrc);
         if ($inPlace) {
             // A burn-in rewrites the held record's bytes — refuse before the
             // original is snapshotted, not after.
             $this->assertNoActiveHold($disk, $scopedSrc);
+        } else {
+            // Every destination rule runs before the burn, so a refused "save as"
+            // costs nothing.
+            // Extension is immutable — a watermarked copy keeps the source format.
+            if (strtolower(pathinfo($scopedDst, PATHINFO_EXTENSION)) !== $ext) {
+                throw new ApiException('Cannot change the file extension', 422, 'ext_changed');
+            }
+            $this->validateUploadName(basename($scopedDst), 0);
+            $this->assertTargetAvailable($fs, $scopedDst);
         }
 
         // Non-destructive burn-in: keep the true original so re-editing never STACKS
@@ -2879,27 +2893,27 @@ class FileManager
         // A backup only counts while it still belongs to THIS file's current bytes
         // (see watermarkBackupValid); a stale leftover is overwritten on the first burn.
         $hasBackup = $this->watermarkBackupValid($fs, $scopedSrc);
-        if ($inPlace && !$hasBackup) {
-            // INTERNAL_WRITE: on a public native-AWS disk every write defaults to public-read,
-            // which would publish the un-watermarked original next to the watermarked file.
-            $fs->write($backupKey, (string) $fs->read($scopedSrc), StorageMetadataHandler::INTERNAL_WRITE); // first burn → snapshot the original
-            $hasBackup = true;
-        }
         // Always burn from the clean original when we have one (re-edit = re-burn
         // from scratch at the new position), else from the source itself.
         $sourceBytes = $hasBackup ? (string) $fs->read($backupKey) : (string) $fs->read($scopedSrc);
         $result = $this->ctx->imageOptimizer->burnWatermark($sourceBytes, $wm, $format);
 
-        $this->assertNotSystem($scopedDst, $disk);
-        if (!$inPlace) {
-            // Extension is immutable — a watermarked copy keeps the source format.
-            if (strtolower(pathinfo($scopedDst, PATHINFO_EXTENSION)) !== $ext) {
-                throw new ApiException('Cannot change the file extension', 422, 'ext_changed');
+        // The first in-place burn snapshots the original — but only once the write has
+        // passed quota and the scanners (a refused burn must not leave an orphan backup
+        // that no quota counts), so it runs as the write's before-write step.
+        $makeBackup = ($inPlace && !$hasBackup)
+            // INTERNAL_WRITE: on a public native-AWS disk every write defaults to public-read,
+            // which would publish the un-watermarked original next to the watermarked file.
+            ? fn() => $fs->write($backupKey, $sourceBytes, StorageMetadataHandler::INTERNAL_WRITE)
+            : null;
+        try {
+            $this->writeScopedContent($disk, $scopedDst, $result['data'], $makeBackup);
+        } catch (\Throwable $e) {
+            if ($makeBackup !== null) {
+                $this->deleteWatermarkBackup($disk, $scopedSrc, $fs); // a failed write must not strand the snapshot it just took
             }
-            $this->validateUploadName(basename($scopedDst), 0);
-            $this->assertTargetAvailable($fs, $scopedDst);
+            throw $e;
         }
-        $this->writeScopedFile($disk, $scopedDst, $result['data']);
         if ($inPlace) {
             // Flag so the UI can offer "Remove watermark" (restore from backup).
             $this->ctx->meta->save($disk, $scopedDst, ['watermarked' => true]);
@@ -3228,9 +3242,7 @@ class FileManager
     public function putContent(string $disk, string $path, string $content): array
     {
         $this->assertDisk($disk);
-        if (!$this->claims->allowCodeEdit) {
-            throw new ApiException('Editing file content is not allowed', 403, 'edit_forbidden');
-        }
+        $this->guard()->assertCodeEditAllowed();
         $this->assertPerm('write');
         $scoped = $this->guard()->checkEdit($disk, $path);
 
@@ -5128,6 +5140,12 @@ class FileManager
      */
     public function writeScopedFile(string $disk, string $scopedPath, string $content): void
     {
+        $this->writeScopedContent($disk, $scopedPath, $content, null);
+    }
+
+    /** writeScopedFile() plus a step that runs after the checks and scans, right before the version snapshot and the write. */
+    private function writeScopedContent(string $disk, string $scopedPath, string $content, ?callable $beforeWrite): void
+    {
         // Module callers validate with validateUserPath(), historically without a
         // disk, and with assertCanModifyScopedPath() for owner_only "by contract".
         // A write primitive shouldn't rely on every future caller remembering that,
@@ -5139,6 +5157,9 @@ class FileManager
         $fs = $this->ctx->disks->disk($disk);
         $existing = $intent->existingBytes;
         $this->guard()->scanContent($content, basename($scopedPath));
+        if ($beforeWrite !== null) {
+            $beforeWrite();
+        }
         // In-place overwrite (AI/C2PA output onto its source, version restore,
         // in-place crop/watermark) → snapshot first, like upload()/putContent().
         if ($existing !== null) {

@@ -21,8 +21,10 @@ use FluxFiles\TempDir;
  * check() is adopted by the module write primitives (writeScopedFile/Stream);
  * upload, putContent, presign and the chunk preflight use the narrower steps below
  * (uploadTarget, checkUploadTarget, checkEdit, assertNoUnsnapshottableOverwrite) because
- * their key can change mid-flight (collision rename, optimize rename). The other write
- * paths adopt the guard in the following PRs and keep their own order until then.
+ * their key can change mid-flight (collision rename, optimize rename). The relocations
+ * (move/copy/cross*) share relocationTarget(); crop and watermark write through
+ * writeScopedFile(). rename, mkdir, restore, extract, removeWatermark, aiTag and setMode
+ * keep their own, already conforming, order.
  *
  * @internal Not part of the public API: reach it through FileManager.
  */
@@ -66,6 +68,26 @@ final class WriteGuard
             $this->assertWriteFits($intent->disk, $intent->bytes, $intent->existingBytes); // 12 Q
         }
         return $key;
+    }
+
+    /**
+     * Steps 6-8 for the destination of a relocation (move, copy, cross-disk copy and
+     * move): system path, show_hidden, reserved/hidden name and the name rules (V, which
+     * move/copy/cross* never applied to the destination: P6). Judged on the scoped
+     * destination key, so every relocation answers alike.
+     *
+     * $checkChars = false (the destination keeps the source's leaf) skips only the
+     * character rule, so a file written out-of-band under a legacy name (`a:b.txt`)
+     * can still be moved to another folder; the 240-byte length rule always applies,
+     * as it does for a restore. Callers pass leaf(from) !== leaf(to).
+     */
+    public function relocationTarget(string $disk, string $scopedTo, bool $checkChars = true): void
+    {
+        $leaf = NamePolicy::leafOf($scopedTo);
+        $this->access->assertNotSystem($scopedTo, $disk);                          // 6 Y
+        $this->access->assertNotHidden($scopedTo);                                 // 7 H
+        $this->names->assertNameNotHidden($leaf);                                  // 8 HN
+        $this->names->assertValidName($leaf, $checkChars);                         // 8 V
     }
 
     /**
@@ -113,11 +135,24 @@ final class WriteGuard
     }
 
     /**
+     * Step 3 for the content editor: `allow_code_edit` (default off). This claim is
+     * also the one explicit opt-in to editing an EXISTING file whose extension is on
+     * the dangerous list (see checkEdit()); there is no other way to reach that edit.
+     */
+    public function assertCodeEditAllowed(): void
+    {
+        if (!$this->ctx->claims->allowCodeEdit) {
+            throw new ApiException('Editing file content is not allowed', 403, 'edit_forbidden');
+        }
+    }
+
+    /**
      * Steps 6, 7, 10, 11 and the extension policy for an in-place edit of an EXISTING
      * file (putContent). The always-dangerous-extension rule (SF) is deliberately not
      * applied: editing an existing .php/.sh/.env on a server you manage is the whole
-     * point of the editor (open question P16 in PLAN-3.6-FILEMANAGER). Returns the
-     * scoped key.
+     * point of the editor, so it is allowed, but only behind `allow_code_edit`
+     * (assertCodeEditAllowed(), checked first; P16 in PLAN-3.6-FILEMANAGER). The edit
+     * never creates a file and `allowed_ext` still applies. Returns the scoped key.
      */
     public function checkEdit(string $disk, string $path): string
     {

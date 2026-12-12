@@ -200,7 +200,7 @@ test('audit 2026-12-06: watermark originals, usage cache, optimize stats and /im
     $k = array_keys($seen)[0] ?? '';
     assertEqual('private', $seen[$k] ?? null, 'optimize stats ' . $k);
     $fm = (string) file_get_contents(__DIR__ . '/../../api/FileManager.php');
-    assertTrue(str_contains($fm, '$fs->write($backupKey, (string) $fs->read($scopedSrc), StorageMetadataHandler::INTERNAL_WRITE)'), 'watermark original private');
+    assertTrue(str_contains($fm, '$fs->write($backupKey, $sourceBytes, StorageMetadataHandler::INTERNAL_WRITE)'), 'watermark original private');
     assertTrue(str_contains($fm, "hash('sha256', (string) \$result['data']), StorageMetadataHandler::INTERNAL_WRITE)"), 'watermark sum private');
     $idx = (string) file_get_contents(__DIR__ . '/../../api/index.php');
     assertTrue(str_contains($idx, '(string) json_encode($resp), \\FluxFiles\\StorageMetadataHandler::INTERNAL_WRITE)'), 'usage cache private');
