@@ -120,7 +120,7 @@ test('laravel proxy: the About chunk loads once through the asset route', async 
 const LARAVEL_ORIGIN = `http://127.0.0.1:${LARAVEL_PORT}`;
 test('laravel proxy: asset route answers 404 for a directory, 200 for a file', async ({ request }) => {
   for (const dir of ['ui/', 'ui', 'vendor', 'src']) {
-    expect((await request.get(`${LARAVEL_ORIGIN}/fluxfiles/assets/${dir}`)).status(), dir).toBe(404);
+    expect((await request.get(`${LARAVEL_ORIGIN}/assets/${dir}`)).status(), dir).toBe(404);
   }
-  expect((await request.get(`${LARAVEL_ORIGIN}/fluxfiles/assets/fm.js`)).status()).toBe(200);
+  expect((await request.get(`${LARAVEL_ORIGIN}/assets/fm.js`)).status()).toBe(200);
 });
