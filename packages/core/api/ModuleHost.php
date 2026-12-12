@@ -280,6 +280,19 @@ final class ModuleHost
         return $this->claims->retentionRules;
     }
 
+    /**
+     * The audit history this token may see (live + archived, scoped and filtered like
+     * `GET /api/fm/audit/export`; capped at AuditLogStorage::MAX_EXPORT). For the
+     * `audit-export` module's download.
+     *
+     * @param array{action?:?string,from?:?string,to?:?string,path?:?string,actor?:?string} $filters
+     * @return array<int,array<string,mixed>>
+     */
+    public function auditEntries(array $filters = []): array
+    {
+        return (new AuditLogStorage($this->meta, $this->claims->allowedDisks))->exportAll($this->claims, $filters);
+    }
+
     // ── Services ────────────────────────────────────────────────────────────
 
     /** One best-effort audit line as this host's acting user (claims()). Never throws. */

@@ -546,7 +546,7 @@ test('level-1 branches carry the marker and the count is pinned (delete them all
     foreach (glob(__DIR__ . '/../../api/Http/Handlers/*.php') as $f) {
         $n += substr_count((string) file_get_contents($f), '// level-1, remove in 2.0');
     }
-    assertEqual(2, $n, 'markers in api/Http/Handlers (ModuleDispatch + virus). Update when a call site moves');
+    assertEqual(3, $n, 'markers in api/Http/Handlers (ModuleDispatch call + server + virus). Update when a call site moves');
 });
 
 echo "\n";
