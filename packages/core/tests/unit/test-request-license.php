@@ -230,6 +230,118 @@ test('RouteContext carries one RequestLicense: given or its own', function () {
     assertTrue(end($params)->isOptional());
 });
 
+/** PHP source with comments and whitespace removed, for token-level assertions. */
+function codeOnly(string $file): string {
+    $out = '';
+    foreach (\PhpToken::tokenize((string) file_get_contents($file)) as $t) {
+        if ($t->is([T_COMMENT, T_DOC_COMMENT, T_WHITESPACE])) { continue; }
+        $out .= $t->text;
+    }
+    return $out;
+}
+
+final class WebhookFake implements ModuleInterface {
+    public static function id(): string { return 'webhooks'; }
+    public static function claim(): string { return 'allow_webhooks'; }
+}
+
+/** @return array{0:FileManager,1:object,2:Claims,3:DiskManager,4:\FluxFiles\StorageMetadataHandler} */
+function wired(string $dir, RequestLicense $rl, array $claimOver = []): array {
+    $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $dir]]);
+    $meta = new \FluxFiles\StorageMetadataHandler($dm);
+    $claims = Claims::fromJwtPayload((object) (['sub' => 'u', 'allow_virus_scan' => true] + $claimOver), 'secret');
+    $fm = FileManagerFactory::wire(new FileManager($dm, $claims, $meta), $claims, $dm, $meta, 'secret', null, $rl);
+    $p = (new \ReflectionClass($fm))->getProperty('ctx');
+    $p->setAccessible(true);
+    return [$fm, $p->getValue($fm), $claims, $dm, $meta];
+}
+
+test('wire() USES the RequestLicense it is given: fixed licensed beats an unlicensed env + resolver', function () use ($dir) {
+    ModuleRegistry::register('virus', ScanModule::class);
+    $key = $_ENV['FLUXFILES_LICENSE_KEY'];
+    unset($_ENV['FLUXFILES_LICENSE_KEY']);
+    ModuleRegistry::setLicenseResolver(fn () => new NoLicense());
+    try {
+        [, $c] = wired($dir, new RequestLicense(new Counting()));
+        assertEqual(['clean' => true], ($c->virusScanner)('/x'), 'the fixed licence entitles the module');
+    } finally {
+        $_ENV['FLUXFILES_LICENSE_KEY'] = $key;
+        ModuleRegistry::reset();
+    }
+});
+
+test('wire() USES the RequestLicense it is given: fixed NoLicense beats a licensed env (fail-closed 402)', function () use ($dir) {
+    ModuleRegistry::register('virus', ScanModule::class);
+    try {
+        [, $c] = wired($dir, new RequestLicense(new NoLicense()));
+        try { ($c->virusScanner)('/x'); throw new \RuntimeException('scanner passed'); }
+        catch (ApiException $e) { assertEqual(402, $e->getHttpCode()); assertEqual('license_required', $e->getErrorCode()); }
+    } finally {
+        ModuleRegistry::reset();
+    }
+});
+
+test('fail-closed pin: a throwing resolver through RequestLicense makes the virus closure refuse (402), never "clean"', function () use ($dir) {
+    ModuleRegistry::register('virus', ScanModule::class);
+    \FluxFiles\Log::setSink(function (string $m): void {});
+    ModuleRegistry::setLicenseResolver(function () { throw new \RuntimeException('gone'); });
+    try {
+        [, $c] = wired($dir, new RequestLicense());
+        try { ($c->virusScanner)('/x'); throw new \RuntimeException('scanner passed'); }
+        catch (ApiException $e) { assertEqual(402, $e->getHttpCode()); }
+    } finally {
+        \FluxFiles\Log::setSink(null);
+        ModuleRegistry::reset();
+    }
+});
+
+test('webhookDispatcher() USES the RequestLicense it is given (both directions)', function () {
+    ModuleRegistry::register('webhooks', WebhookFake::class);
+    $key = $_ENV['FLUXFILES_LICENSE_KEY'];
+    $claims = Claims::fromJwtPayload((object) ['sub' => 'u', 'allow_webhooks' => true, 'webhook_url' => 'https://example.com/h'], 'secret');
+    try {
+        unset($_ENV['FLUXFILES_LICENSE_KEY']);
+        assertTrue(FileManagerFactory::webhookDispatcher($claims, 's', new RequestLicense(new Counting())) !== null, 'fixed licensed, env free');
+        $_ENV['FLUXFILES_LICENSE_KEY'] = $key;   // env key entitles virus+dlp, not webhooks: use NoLicense vs a licensed fixed one
+        assertEqual(null, FileManagerFactory::webhookDispatcher($claims, 's', new RequestLicense(new NoLicense())), 'fixed unlicensed');
+    } finally {
+        $_ENV['FLUXFILES_LICENSE_KEY'] = $key;
+        ModuleRegistry::reset();
+    }
+});
+
+test('RouteContext keeps the RequestLicense it is given; builds its own only when none', function () use ($dir) {
+    $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $dir]]);
+    $meta = new \FluxFiles\StorageMetadataHandler($dm);
+    $claims = Claims::fromJwtPayload((object) ['sub' => 'u'], 'secret');
+    $mk = fn (?RequestLicense $rl) => new RouteContext('GET', '/x', new FileManager($dm, $claims, $meta), $meta, $dm, $claims,
+        new \FluxFiles\AuditLogStorage($meta, []), new \FluxFiles\ChunkUploader($dm), new \FluxFiles\QuotaManager($dm), null, null, $rl);
+    $given = new RequestLicense(new Counting());
+    assertTrue($mk($given)->license === $given, 'the passed one');
+    $own = $mk(null)->license;
+    assertTrue($own instanceof RequestLicense && $own !== $given, 'its own when none');
+});
+
+test('index.php hands its $requestLicense to wire(), webhookDispatcher() and routeRequest(); routeRequest passes it on', function () {
+    $idx = codeOnly(__DIR__ . '/../../api/index.php');
+    foreach ([
+        'FileManagerFactory::wire($fm,$claims,$diskManager,$metaRepo,$secret,$aiTagger,$requestLicense)',
+        'FileManagerFactory::webhookDispatcher($claims,$secret,$requestLicense)',
+        'routeRequest($method,$uri,$fm,$metaRepo,$diskManager,$claims,$auditLog,$chunker,$quotaManager,$dbConn,$aiTagger,$requestLicense)',
+        'new\\FluxFiles\\Http\\Handlers\\RouteContext($method,$uri,$fm,$metaRepo,$diskManager,$claims,$auditLog,$chunker,$quotaManager,$dbConn,$aiTagger,$requestLicense)',
+    ] as $needle) {
+        assertTrue(str_contains($idx, $needle), 'missing: ' . $needle);
+    }
+});
+
+test('guard: no handler builds its own RequestLicense (a second one is a second verify)', function () {
+    foreach (glob(__DIR__ . '/../../api/Http/Handlers/*.php') as $f) {
+        if (basename($f) === 'RouteContext.php') { continue; }   // the context's own fallback
+        $c = codeOnly($f);
+        assertTrue(!str_contains($c, 'newRequestLicense(') && !str_contains($c, 'new\\FluxFiles\\RequestLicense('), basename($f) . ' builds its own RequestLicense');
+    }
+});
+
 test('guard: no uncached licence resolution in the request path (handlers, factory, notify, public context)', function () {
     $root = realpath(__DIR__ . '/../../api');
     $files = array_merge(glob($root . '/Http/Handlers/*.php'), [$root . '/FileManagerFactory.php', $root . '/NotifyEndpoint.php', $root . '/PublicContext.php']);
