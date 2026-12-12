@@ -398,7 +398,7 @@ try {
     \FluxFiles\FileManagerFactory::wire($fm, $claims, $diskManager, $metaRepo, $secret, $aiTagger, $requestLicense);
 
     // Webhooks (paid module): fires after the response; see FileManagerFactory.
-    $webhookDispatcher = \FluxFiles\FileManagerFactory::webhookDispatcher($claims, $secret, $requestLicense);
+    $webhookDispatcher = \FluxFiles\FileManagerFactory::webhookDispatcher($claims, $secret, $requestLicense, $fm, $diskManager, $metaRepo);
     $webhookEvent = null;
 
     // Rate limiting (JSON file). Per-tenant `rate_read`/`rate_write` claims override
