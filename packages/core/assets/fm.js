@@ -1111,8 +1111,8 @@
           }
         }
       },
-      openSearchResult(row) {
-        const key = row?.file_key || row?.key;
+      openSearchResult(row2) {
+        const key = row2?.file_key || row2?.key;
         if (!key) return;
         const s = String(key);
         const idx = s.lastIndexOf("/");
@@ -1127,8 +1127,8 @@
         this._pendingSelectKey = s;
         this.navigate(dir);
       },
-      openSearchFolder(row) {
-        const key = row?.dir_key || row?.key;
+      openSearchFolder(row2) {
+        const key = row2?.dir_key || row2?.key;
         if (!key) return;
         const s = String(key);
         this.searchQuery = "";
@@ -1859,6 +1859,14 @@
     close: { vb: 24, icon: '<g stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></g>' },
     pick: { vb: 12, icon: '<path d="M4.5 7l2 2 3-3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="6" r="5" stroke="currentColor" stroke-width="1.1"/>' },
     zip: { vb: 12, icon: '<rect x="2.5" y="1.5" width="7" height="9" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M5 2.5h1.2M5 4h1.2M5 5.5h1.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>' },
+    linkSplit: { vb: 12, icon: '<path d="M7.5 4.5a2.1 2.1 0 010 3l-1.5 1.5a2.1 2.1 0 01-3-3l.75-.75" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><path d="M4.5 7.5a2.1 2.1 0 010-3L6 3a2.1 2.1 0 013 3l-.75.75" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>' },
+    edit: { vb: 12, icon: '<path d="M4 3L1.5 6 4 9M8 3l2.5 3L8 9" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>' },
+    office: { vb: 12, icon: '<rect x="2" y="1.5" width="8" height="9" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M4 4h4M4 6h4M4 8h2.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>' },
+    esign: { vb: 12, icon: '<path d="M1.5 9c1.5-.5 2-3 3-3s.5 2 1.5 2 2-4 3-4 1 3 1.5 3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M1.5 10.5h9" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>' },
+    share: { vb: 12, icon: '<circle cx="3" cy="6" r="1.4" stroke="currentColor" stroke-width="1.1"/><circle cx="9" cy="3" r="1.4" stroke="currentColor" stroke-width="1.1"/><circle cx="9" cy="9" r="1.4" stroke="currentColor" stroke-width="1.1"/><path d="M4.3 5.3l3.4-1.6M4.3 6.7l3.4 1.6" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>' },
+    intake: { vb: 12, icon: '<path d="M6 8V2M4 4l2-2 2 2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 8v1.5a1 1 0 001 1h6a1 1 0 001-1V8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>' },
+    chmod: { vb: 12, icon: '<path d="M6 1.5a2 2 0 012 2V5H4V3.5a2 2 0 012-2z" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/><rect x="2.5" y="5" width="7" height="5.5" rx="1" stroke="currentColor" stroke-width="1.1"/>' },
+    extract: { vb: 12, icon: '<rect x="2" y="2.5" width="8" height="7" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="M6 4v3.5M4.5 6L6 7.5 7.5 6" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>' },
     optimize: { vb: 12, icon: '<path d="M6 1.5v2M6 8.5v2M1.5 6h2M8.5 6h2M3 3l1.2 1.2M7.8 7.8L9 9M9 3L7.8 4.2M4.2 7.8L3 9" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>' }
   };
   var isDir = (item) => item?.type === "dir";
@@ -1866,6 +1874,19 @@
   var one = (vm) => vm.selected.length === 1;
   var anySel = (vm) => vm.selected.length > 0;
   var holdTitle = (vm) => vm.selectionHasHold ? vm.t("legal_hold.badge_tooltip_user") : "";
+  var ITEM_DELETE = {
+    id: "delete",
+    label: "common.delete",
+    group: "danger",
+    ...ICON.trash,
+    when: (vm) => vm._hasPerm("delete"),
+    disabled: (vm, item) => item?.on_hold,
+    title: (vm, item) => item?.on_hold ? vm.holdTooltip(item) : "",
+    run(vm, item) {
+      vm.selected = [item];
+      vm.confirmDelete();
+    }
+  };
   var ITEM_ACTIONS = [
     {
       id: "info",
@@ -1980,19 +2001,66 @@
         vm.openBulkMove();
       }
     },
-    {
-      id: "delete",
-      label: "common.delete",
-      group: "danger",
-      ...ICON.trash,
-      when: (vm) => vm._hasPerm("delete"),
-      disabled: (vm, item) => item?.on_hold,
-      title: (vm, item) => item?.on_hold ? vm.holdTooltip(item) : "",
-      run(vm, item) {
-        vm.selected = [item];
-        vm.confirmDelete();
-      }
-    }
+    ITEM_DELETE
+  ];
+  var row = (id, label, icon, gate, run, more) => ({
+    id,
+    label,
+    group: "main",
+    tip: true,
+    ...icon,
+    when: typeof gate === "string" ? (vm, item) => {
+      const g = vm[gate];
+      return typeof g === "function" ? g.call(vm, item) : g;
+    } : gate,
+    run: typeof run === "string" ? (vm, item) => vm[run](item) : run,
+    ...more
+  });
+  var PANEL_ACTIONS = [
+    row(
+      "select",
+      (vm, item) => vm.t(item?.type === "dir" ? "common.select_folder" : "common.select_file"),
+      ICON.pick,
+      () => true,
+      (vm, item) => {
+        if (vm.config.multiple && vm.selected.length > 0) vm.selectMultiple();
+        else vm.selectFile(item);
+      },
+      { tip: false }
+    ),
+    row("copy-url", "toolbar.copy_url", ICON.linkSplit, (vm, item) => hasUrl(item), "copyUrl", { tip: false }),
+    row("rename", "common.rename", ICON.rename, (vm) => vm._hasPerm("write"), "openRename", { tip: false }),
+    row("versions", "versions.title", ICON.versions, "canVersionFile", "openVersionHistory"),
+    row("edit", "editor.title", ICON.edit, "canEditFile", "openEditor"),
+    row("office", "office.title", ICON.office, "canOpenOffice", "openOffice"),
+    row("esign", "esign.title", ICON.esign, "canEsign", "openEsign"),
+    row("ai-vision", "aivision.title", ICON.aivision, "canAiVisionFile", "openAiVision"),
+    row("ocr", "ocr.title", ICON.ocr, "canOcrFile", "openOcr"),
+    row("virus-scan", "virus.scan_now", ICON.virus, "canVirusScanFile", "openVirusScan"),
+    row("backup", "backup.title", ICON.backup, "canBackupFolder", "openBackup"),
+    row("legal-hold", "legal_hold.title", ICON.hold, "canLegalHoldFile", "openLegalHold"),
+    row(
+      "optimize",
+      "optimize.title",
+      ICON.optimize,
+      "canOptimizeFile",
+      (vm, item) => vm.optimizeFiles([item.key]),
+      { disabled: (vm) => vm.optimizeBusy }
+    ),
+    row("share", "share.title", ICON.share, "canShareFile", (vm) => vm.openLinkModal("share")),
+    row("intake", "intake.title", ICON.intake, "canPortalFolder", (vm) => vm.openLinkModal("intake")),
+    row("chmod", "chmod.title", ICON.chmod, "canChmod", "openChmod"),
+    row("extract", "zip.extract", ICON.extract, "canExtractFile", "extractZip", { disabled: (vm) => vm.zipBusy }),
+    row(
+      "zip",
+      "zip.download",
+      ICON.zip,
+      (vm, item) => item?.type === "dir" && vm.canZip,
+      (vm, item) => vm.downloadZip([item.key], item.name),
+      { disabled: (vm) => vm.zipBusy }
+    ),
+    row("download", "common.download", ICON.download, (vm, item) => hasUrl(item), "downloadFile", { tip: false }),
+    { ...ITEM_DELETE, title: (vm, item) => item?.on_hold ? vm.holdTooltip(item) : vm.t("common.delete") }
   ];
   var SEL_RENAME = {
     id: "rename",
@@ -2164,7 +2232,8 @@
     sheet: { size: 18, table: ITEM_ACTIONS, perItem: true },
     bar: { size: 16, table: BAR_ACTIONS },
     bulk: { size: 12, table: BULK_ACTIONS },
-    more: { size: 14, table: MORE_ACTIONS }
+    more: { size: 14, table: MORE_ACTIONS },
+    panel: { size: 11, table: PANEL_ACTIONS, perItem: true }
   });
   function actions() {
     return {
@@ -2177,9 +2246,10 @@
         if (!s) return out;
         for (const a of s.table) {
           if (a.group !== group || !a.when(this, item)) continue;
+          const label = typeof a.label === "function" ? a.label(this, item) : this.t(a.label);
           out.push({
             id: a.id,
-            label: typeof a.label === "function" ? a.label(this) : this.t(a.label),
+            label,
             icon: a.icon,
             vb: a.vb,
             size: s.size,
@@ -2188,7 +2258,7 @@
             // No function = enabled. A function's result goes through untouched: an item without
             // an on_hold field yields undefined, and Alpine then disables the button.
             disabled: a.disabled ? a.disabled(this, item) : false,
-            title: a.title ? a.title(this, item) : void 0,
+            title: a.title ? a.title(this, item) : a.tip ? label : void 0,
             // A per-item surface (menu, sheet) can re-render with a null item while it closes (the
             // sheet's buttons stay tappable for a moment): a second tap must not reach the handler.
             run: () => {
@@ -4270,8 +4340,8 @@
         return keyed.map((o) => o.f);
       },
       // Basename of a search row (file or folder) for name sorting.
-      _searchName(row) {
-        const raw = row.name || row.file_key || row.dir_key || row.key || "";
+      _searchName(row2) {
+        const raw = row2.name || row2.file_key || row2.dir_key || row2.key || "";
         return String(raw).split("/").pop().toLowerCase();
       },
       // Search results respect the active sort. File rows carry size/modified from
@@ -5102,29 +5172,29 @@
       // Bell badge: stop / resume e-mails about one record. The server writes the flag
       // outside the sealed block; the row is updated from its answer.
       // Bell tooltip: owner recipients, the client of a document request, or both.
-      notifyTip(row) {
-        if (row.notify_muted) return this.t("notify.ui.muted_tip");
-        const n = row.notify_recipients ?? 0;
-        if (!row.notify_client) return this.t("notify.ui.on_tip", { n });
+      notifyTip(row2) {
+        if (row2.notify_muted) return this.t("notify.ui.muted_tip");
+        const n = row2.notify_recipients ?? 0;
+        if (!row2.notify_client) return this.t("notify.ui.on_tip", { n });
         return n > 0 ? this.t("notify.ui.both_tip", { n }) : this.t("notify.ui.client_tip");
       },
-      async toggleNotifyMute(row) {
-        if (!row || row._muteBusy) return;
-        const want = !row.notify_muted;
-        if (want && row.notify_client && !window.confirm(this.t("notify.ui.mute_client_confirm"))) return;
-        row._muteBusy = true;
+      async toggleNotifyMute(row2) {
+        if (!row2 || row2._muteBusy) return;
+        const want = !row2.notify_muted;
+        if (want && row2.notify_client && !window.confirm(this.t("notify.ui.mute_client_confirm"))) return;
+        row2._muteBusy = true;
         try {
           const res = await this.api(
             "POST",
             "/api/fm/notify/mute",
-            { module: this.linksTab, disk: this.currentDisk, jti: row.jti, muted: want }
+            { module: this.linksTab, disk: this.currentDisk, jti: row2.jti, muted: want }
           );
-          row.notify_muted = res && typeof res.muted === "boolean" ? res.muted : want;
-          this.showToast(this.t(row.notify_muted ? row.notify_client ? "notify.ui.muted_client" : "notify.ui.muted" : "notify.ui.unmuted"), "success");
+          row2.notify_muted = res && typeof res.muted === "boolean" ? res.muted : want;
+          this.showToast(this.t(row2.notify_muted ? row2.notify_client ? "notify.ui.muted_client" : "notify.ui.muted" : "notify.ui.unmuted"), "success");
         } catch (e) {
           this.showToast(e.message || this.t("error.generic"), "error", 4e3);
         } finally {
-          row._muteBusy = false;
+          row2._muteBusy = false;
         }
       },
       get canNotifyTest() {
@@ -5156,8 +5226,8 @@
         return this.t("intake.request.progress", { done, total });
       },
       // An entry past its expiry still lists (revoking it is harmless and clears it).
-      isLinkExpired(row) {
-        return !!(row && row.expires && row.expires * 1e3 < Date.now());
+      isLinkExpired(row2) {
+        return !!(row2 && row2.expires && row2.expires * 1e3 < Date.now());
       },
       async loadUsage(refresh) {
         this.usageLoading = true;
