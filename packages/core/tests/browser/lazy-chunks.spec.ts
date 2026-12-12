@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mintToken, openManager } from './helpers';
+import { mintToken, mintTokenWithClaims, openManager } from './helpers';
 
 // The lazy UI chunks (assets/ui/<name>.min.js, loader in assets/src/lib/loader.js). The
 // first chunk is "about"; later chunks reuse the same loader, so the contract is checked
@@ -196,4 +196,96 @@ test('an unlisted chunk name is refused and loads nothing', async ({ page }) => 
   expect(chunks).toEqual([]);
   expect(scripts).toEqual([]);
   expect(await page.evaluate(() => document.scripts.length)).toBe(before);
+});
+
+// Per-item chunks (editor, chmod): nothing loads at boot, the first open fetches the chunk
+// once even on a double invocation (the stub's pending-load guard), a later open reuses it,
+// and the stub is a no-op for a null item (no chunk request at all).
+for (const c of [
+  { name: 'editor', claims: { allow_code_edit: true }, host: 'editor', modal: '.ff-editor-modal',
+    open: (vm: any) => { vm.openEditor({ name: 'a.conf', key: 'a.conf', type: 'file' }); return vm.openEditor({ name: 'a.conf', key: 'a.conf', type: 'file' }); },
+    nul: (vm: any) => vm.openEditor(null) },
+  { name: 'chmod', claims: {}, host: 'chmod', modal: '.ff-chmod-modal',
+    open: (vm: any) => { vm.diskDriver = 'sftp'; vm.openChmod({ name: 'a.sh', key: 'a.sh', type: 'file' }); return vm.openChmod({ name: 'a.sh', key: 'a.sh', type: 'file' }); },
+    nul: (vm: any) => vm.openChmod(null) },
+]) {
+  test(`${c.name}: no chunk at boot, one load for a double open, null item is a no-op`, async ({ page }) => {
+    const chunks = trackChunks(page);
+    const gets: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'GET' && /\/api\/fm\/(content|chmod)\?/.test(r.url())) gets.push(r.url()); });
+    await page.route('**/vendor/codemirror/**', (r) => r.abort());
+    await page.route('**/api/fm/content*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { path: 'x', content: 'k=v', size: 3 } }) }));
+    await page.route('**/api/fm/chmod*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { path: 'x', mode: '644' } }) }));
+    await openManager(page, mintTokenWithClaims(c.claims));
+    await page.waitForLoadState('networkidle');
+    expect(chunks).toEqual([]);
+    expect(await page.locator(`[data-ff-host="${c.host}"]`).evaluate((e) => e.children.length)).toBe(0);
+
+    await page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); await (${c.nul.toString()})(vm); })()`);
+    expect(chunks).toEqual([]);
+
+    await page.route(`**/ui/${c.name}.min.js*`, async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+    await page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); await (${c.open.toString()})(vm); })()`);
+    await expect(page.locator(c.modal)).toBeVisible();
+    expect(chunks).toHaveLength(1);
+    // the pending-load guard: a double invocation opens (and reads the file) once
+    expect(gets).toHaveLength(1);
+    expect(chunks[0]).toMatch(new RegExp(`/assets/ui/${c.name}\\.min\\.js\\?v=[0-9a-f]{10}$`));
+    expect(await page.locator(c.modal).count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator(c.modal)).toBeHidden();
+    await page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); await (${c.open.toString()})(vm); })()`);
+    await expect(page.locator(c.modal)).toBeVisible();
+    expect(chunks).toHaveLength(1);
+    expect(await page.locator(c.modal).count()).toBe(1);
+  });
+}
+
+// The disk is read at click time, not after the chunk arrives: switching disks while the chunk
+// loads must not send the read (or the later save) to the other disk.
+for (const c of [
+  { name: 'editor', claims: { allow_code_edit: true }, modal: '.ff-editor-modal', api: 'content',
+    open: "vm.openEditor({ name: 'a.conf', key: 'a.conf', type: 'file' })" },
+  { name: 'chmod', claims: {}, modal: '.ff-chmod-modal', api: 'chmod',
+    open: "(vm.diskDriver = 'sftp', vm.openChmod({ name: 'a.sh', key: 'a.sh', type: 'file' }))" },
+]) {
+  test(`${c.name}: a disk switch while the chunk loads does not redirect the read or the write`, async ({ page }) => {
+    const calls: { method: string; disk: string | null; body: any }[] = [];
+    await page.route('**/vendor/codemirror/**', (r) => r.abort());
+    await page.route(`**/api/fm/${c.api}*`, async (r) => {
+      const req = r.request();
+      calls.push({ method: req.method(), disk: new URL(req.url()).searchParams.get('disk'), body: req.method() === 'GET' ? null : req.postDataJSON() });
+      await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { path: 'x', content: 'k=v', size: 3, mode: '644' } }) });
+    });
+    await openManager(page, mintTokenWithClaims(c.claims));
+    await page.waitForLoadState('networkidle');
+    await page.route(`**/ui/${c.name}.min.js*`, async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
+    await page.evaluate(`(() => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); vm.currentDisk = 'orig'; ${c.open}; setTimeout(() => { vm.currentDisk = 'other'; }, 100); })()`);
+    await expect(page.locator(c.modal)).toBeVisible();
+    expect(calls[0].method).toBe('GET');
+    expect(calls[0].disk).toBe('orig');
+    if (c.name === 'editor') {
+      await page.locator('#ff-editor-ta').fill('changed');
+      await page.locator('.ff-editor-modal .ff-btn-primary').click();
+    } else {
+      await page.locator('.ff-chmod-modal .ff-btn-primary').click();
+    }
+    await expect.poll(() => calls.length).toBe(2);
+    expect(calls[1].method).not.toBe('GET');
+    expect(calls[1].body.disk).toBe('orig');
+  });
+}
+
+test('editor: a 404 chunk toasts, nothing opens, and the next Edit loads it', async ({ page }) => {
+  await page.route('**/vendor/codemirror/**', (r) => r.abort());
+  await page.route('**/api/fm/content*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { path: 'x', content: 'k=v', size: 3 } }) }));
+  await openManager(page, mintTokenWithClaims({ allow_code_edit: true }));
+  const open = () => page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).openEditor({ name: 'a.conf', key: 'a.conf', type: 'file' }));
+  await page.route('**/ui/editor.min.js*', (r) => r.fulfill({ status: 404, body: 'nope' }));
+  await open();
+  await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
+  await expect(page.locator('.ff-editor-modal')).toHaveCount(0);
+  await page.unroute('**/ui/editor.min.js*');
+  await open();
+  await expect(page.locator('.ff-editor-modal')).toBeVisible();
 });

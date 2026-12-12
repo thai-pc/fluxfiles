@@ -1,0 +1,26 @@
+<div class="ff-modal-overlay" x-show="showEditor" x-transition @click.self="closeEditor()" style="z-index:63;" x-cloak>
+    <div class="ff-editor-modal" role="dialog" aria-modal="true" :aria-label="t('editor.title')"
+         @keydown.escape.window="showEditor && closeEditor()"
+         @keydown.ctrl.s.prevent="saveEditor()" @keydown.meta.s.prevent="saveEditor()">
+        <div class="ff-activity-head">
+            <h3><span x-text="t('editor.title')"></span><span class="ff-editor-name" x-text="editorFile?.name"></span></h3>
+            <button class="ff-activity-close" @click="closeEditor()" :aria-label="t('common.close')">&times;</button>
+        </div>
+        <div class="ff-editor-body">
+            <p class="ff-new-folder-error" x-show="editorError" x-text="editorError"></p>
+            <div x-show="editorLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
+            <textarea id="ff-editor-ta" class="ff-editor-ta" x-show="!editorLoading"
+                      x-model="editorContent" spellcheck="false" autocomplete="off"
+                      autocorrect="off" autocapitalize="off"></textarea>
+        </div>
+        <div class="ff-editor-foot">
+            <span class="ff-editor-status" x-text="editorDirty ? t('editor.unsaved') : ''"></span>
+            <div class="ff-editor-actions">
+                <button class="ff-btn" @click="closeEditor()" x-text="t('common.cancel')"></button>
+                <button class="ff-btn ff-btn-primary" @click="saveEditor()"
+                        :disabled="editorSaving || !editorDirty"
+                        x-text="editorSaving ? t('common.loading') : t('editor.save')"></button>
+            </div>
+        </div>
+    </div>
+</div>

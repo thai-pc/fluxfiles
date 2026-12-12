@@ -40,7 +40,7 @@ import { features } from './core/features.js';
 import { createLoader } from './lib/loader.js';
 
 // Base URL of the assets/ directory this very file was served from. The lazy
-// loader (core/editor.js, CodeMirror) fetches vendored copies relative to it rather
+// loader (lib/loader.js, chunks and the vendored CodeMirror) fetches vendored copies relative to it rather
 // than hardcoding '../assets/vendor': under the Laravel and WordPress proxies
 // fm.js is served from an absolute route, where a '../' relative to the *page*
 // resolves somewhere else entirely. `document.currentScript` is evaluated while
@@ -57,9 +57,6 @@ const FM_ASSETS_BASE = (function () {
     return '../assets';
 })();
 
-// CodeMirror instances, keyed by the raw Alpine component (see _cmGet()).
-const _cmStore = new WeakMap();
-
 // Content hashes of the lazily loaded vendor trees (assets/vendor/<name>/). They are
 // the ?v= of those files, so a vendor-only update changes the URL even when this
 // file is unchanged (the long-lived `immutable` cache can't pin an old
@@ -70,8 +67,8 @@ const FM_VENDOR_VER = { codemirror: 'c85a77bda6' }; // vendor-ver
 // Content hashes of the lazy UI chunks (assets/ui/<name>.min.js), the ?v= of their URL and
 // the allow-list of chunk names. Rewritten by scripts/build-ui.sh (stamp-ver.mjs);
 // tests/unit/test-vendor-ver.php fails when they no longer match the files.
-const FM_CHUNK_VER = { 'about': '1229efea91' }; // chunk-ver
-const FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER });
+const FM_CHUNK_VER = { 'about': '1229efea91', 'chmod': '9642b29ace', 'editor': '9c693519b9' }; // chunk-ver
+const FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
 
 // Decoded JWT payload, memoised per token string. Read by tokenAllows() and every
 // *Gate getter during renders (26 call sites); kept outside the Alpine component so
@@ -83,7 +80,7 @@ function fluxFilesApp() {
 
     // Parts keep the order the members had in the old single object literal. compose()
     // copies descriptors, so getters stay getters (see lib/compose.js).
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(_cmStore, FM_ASSETS_BASE, FM_VENDOR_VER), quota(), features(FM_LOADER));
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER));
 }
 
 // The bundle is an IIFE, so expose the component factory that index.html

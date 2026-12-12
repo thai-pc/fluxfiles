@@ -129,22 +129,6 @@ final class ModuleRegistry
     }
 
     /**
-     * Module → the claim that shows its UI (fm.js proGate pairs). Only modules with operator
-     * UI are listed; engine-only modules (webhooks, c2pa, dlp, sso) have nothing to hide.
-     */
-    private const UI_CLAIMS = [
-        'share' => 'allow_share',
-        'intake' => 'allow_intake',
-        'versioning' => 'allow_versioning',
-        'ai' => 'allow_ai_vision',
-        'ocr' => 'allow_ocr',
-        'virus' => 'allow_virus_scan',
-        'backup' => 'allow_backup',
-        'audit-export' => 'allow_audit_export',
-        'legal-hold' => 'allow_legal_hold',
-    ];
-
-    /**
      * Modules whose UI claim this token turns ON but that this server cannot serve (code
      * absent, or the licence does not cover it), so the UI can hide their buttons instead
      * of showing a licence error to an end user. Says nothing about modules the token does
@@ -155,7 +139,9 @@ final class ModuleRegistry
     public static function unavailableFor(LicenseCheckInterface $license, Claims $claims): array
     {
         $out = [];
-        foreach (self::UI_CLAIMS as $id => $claim) {
+        // Module → the claim that shows its UI (fm.js proGate pairs): ClaimRegistry rows with `ui` set.
+        // Engine-only modules (webhooks, c2pa, dlp, sso) have nothing to hide, so they are not listed.
+        foreach (ClaimRegistry::uiModuleGates() as $id => $claim) {
             if ($claims->isAllowed($claim) && (!self::installed($id) || !$license->licensed($id))) {
                 $out[] = $id;
             }

@@ -1,0 +1,49 @@
+<div class="ff-modal-overlay" x-show="showChmod" x-transition @click.self="closeChmod()" style="z-index:62;" x-cloak>
+    <div class="ff-chmod-modal" role="dialog" aria-modal="true" :aria-label="t('chmod.title')" @keydown.escape.window="showChmod && closeChmod()">
+        <div class="ff-activity-head">
+            <h3 x-text="t('chmod.title')"></h3>
+            <button class="ff-activity-close" @click="closeChmod()" :aria-label="t('common.close')">&times;</button>
+        </div>
+        <div class="ff-activity-body">
+            <p class="ff-chmod-file" x-text="chmodFile?.name"></p>
+            <p class="ff-new-folder-error" x-show="chmodError" x-text="chmodError"></p>
+            <div x-show="chmodLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
+            <template x-if="!chmodLoading">
+                <div class="ff-chmod">
+                    <table class="ff-chmod-grid">
+                        <thead>
+                            <tr>
+                                <th></th>
+                                <th x-text="t('chmod.read')"></th>
+                                <th x-text="t('chmod.write')"></th>
+                                <th x-text="t('chmod.execute')"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="(who, wi) in [t('chmod.owner'), t('chmod.group'), t('chmod.world')]" :key="wi">
+                                <tr>
+                                    <td x-text="who"></td>
+                                    <td><input type="checkbox" :checked="chmodHas(wi, 4)" @change="chmodToggle(wi, 4)"></td>
+                                    <td><input type="checkbox" :checked="chmodHas(wi, 2)" @change="chmodToggle(wi, 2)"></td>
+                                    <td><input type="checkbox" :checked="chmodHas(wi, 1)" @change="chmodToggle(wi, 1)"></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                    <div class="ff-chmod-presets">
+                        <template x-for="p in chmodPresets" :key="p">
+                            <button type="button" class="ff-chmod-preset" :class="{ 'is-active': chmodIsPreset(p) }"
+                                    @click="chmodPreset(p)" x-text="p"></button>
+                        </template>
+                    </div>
+                    <div class="ff-chmod-foot">
+                        <input class="ff-chmod-octal" type="text" inputmode="numeric" maxlength="4"
+                               x-model="chmodText" @input="chmodSetOctal(chmodText)" :aria-label="t('chmod.title')">
+                        <code class="ff-chmod-symbolic" x-text="chmodSymbolic"></code>
+                        <button class="ff-btn ff-btn-primary" @click="applyChmod()" :disabled="chmodLoading" x-text="t('chmod.apply')"></button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+</div>
