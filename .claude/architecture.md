@@ -95,7 +95,7 @@
 
 ## Frontend And Embedding
 
-- `packages/core/public/index.html` and `packages/core/assets/src/main.js` + `assets/src/core/*.js` (UI behaviour, composed by `lib/compose.js`; built into `assets/fm.js` / `fm.min.js` by `scripts/build-ui.sh`) implement the standalone UI (item and selection actions on the context menu, mobile action sheet, bottom bar, toolbar bulk buttons and the "more" menu come from `assets/src/actions/registry.js`: to add an action, add an entry to that table, then rebuild; the templates need no change); `public/share.html` and `public/intake.html` are redirect stubs to the recipient pages the Share/Intake modules serve.
+- `packages/core/public/index.html` and `packages/core/assets/src/main.js` + `assets/src/core/*.js` (UI behaviour, composed by `lib/compose.js`; built into `assets/fm.js` / `fm.min.js` by `scripts/build-ui.sh`) implement the standalone UI (item and selection actions on the context menu, mobile action sheet, bottom bar, toolbar bulk buttons, the "more" menu and the detail-panel action rows come from `assets/src/actions/registry.js`: to add an action, add an entry to that table, then rebuild; the templates need no change); `public/share.html` and `public/intake.html` are redirect stubs to the recipient pages the Share/Intake modules serve.
 - `packages/sdk/fluxfiles.js` is the plain browser SDK. It creates/removes the iframe modal, sends `FM_CONFIG`, listens for `FM_SELECT`, token refresh requests, events, and close messages.
 - `packages/react/src/useFluxFiles.ts` and `packages/vue/src/useFluxFiles.ts` mirror the SDK postMessage protocol for framework users.
 - `packages/react/src/FluxFiles.tsx` and `packages/vue/src/FluxFiles.vue` are thin iframe components with imperative control APIs.
