@@ -2041,7 +2041,7 @@ class StorageMetadataHandler implements
 
     /**
      * Batch counterpart to holdCovering() — loads the holds manifest ONCE for
-     * the whole page instead of once per item. FileManager::attachMetadata()'s
+     * the whole page instead of once per item. Files\Listing::attachMetadata()'s
      * listing enrichment used to call holdCovering() per listed item, which
      * meant one full holds.json read+decode per item (O(N) manifest reads for
      * an N-item page instead of O(1)). Same overlap semantics as

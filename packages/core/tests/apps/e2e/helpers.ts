@@ -56,7 +56,7 @@ function pngChunk(type: string, data: Buffer): Buffer {
 
 /**
  * A real (not 1x1) solid-color PNG, hand-assembled with only Node's built-in
- * zlib — needed because buildSrcset() in FileManager.php intentionally
+ * zlib — needed because buildSrcset() in Files/MediaUrl.php intentionally
  * returns '' for images narrower than 100px ("too small to bother with
  * responsive variants"), which the tiny pngFile() above always triggers.
  */
