@@ -5072,23 +5072,9 @@
     };
   }
 
-  // src/main.js
-  var FM_ASSETS_BASE = (function() {
-    try {
-      const src = document.currentScript && document.currentScript.src;
-      if (src) {
-        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
-      }
-    } catch (e) {
-    }
-    return "../assets";
-  })();
-  var _cmStore = /* @__PURE__ */ new WeakMap();
-  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var _tokenPayloadCache = { token: null, payload: {} };
-  function fluxFilesApp() {
-    const env = createEnv();
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), upload(), fileops(), imageedit(), hostCommands(), {
+  // src/core/tokenpayload.js
+  function tokenPayload(_tokenPayloadCache2) {
+    return {
       // Utility
       // Pick the disk(s) to open from what the host asked for AND what the token allows.
       // Hosts and adapters (SDK, React, Vue) send disk 'local' / disks ['local'] when the
@@ -5111,10 +5097,10 @@
         return { disk, disks: list2 };
       },
       _tokenPayload() {
-        if (_tokenPayloadCache.token === this.token) return _tokenPayloadCache.payload;
+        if (_tokenPayloadCache2.token === this.token) return _tokenPayloadCache2.payload;
         const payload = Object.freeze(this._decodeTokenPayload());
-        _tokenPayloadCache.token = this.token;
-        _tokenPayloadCache.payload = payload;
+        _tokenPayloadCache2.token = this.token;
+        _tokenPayloadCache2.payload = payload;
         return payload;
       },
       _decodeTokenPayload() {
@@ -5129,7 +5115,12 @@
           return {};
         }
       }
-    }, tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(FM_ASSETS_BASE), {
+    };
+  }
+
+  // src/core/editor.js
+  function editorState() {
+    return {
       // ── Config / code editor — read/edit a file's text content ──────────
       showEditor: false,
       editorFile: null,
@@ -5141,254 +5132,12 @@
       // The CodeMirror instance is NOT kept on `this`: Alpine would wrap it in a
       // reactive Proxy and setValue/undo through the proxy corrupt the document.
       // It lives in _cmStore (keyed by the raw component); read it via _cmGet().
-      _cmLoading: null,
+      _cmLoading: null
       // promise that resolves once CodeMirror is on the page
-      // ── Image preview zoom (lightbox) ───────────────────────────────────
-      zoom: { scale: 1, x: 0, y: 0, dragging: false, _sx: 0, _sy: 0, _ox: 0, _oy: 0 },
-      resetZoom() {
-        this.zoom.scale = 1;
-        this.zoom.x = 0;
-        this.zoom.y = 0;
-        this.zoom.dragging = false;
-      },
-      // Viewport-center of the lightbox (fixed regardless of the image transform).
-      _lbCenter() {
-        const lb = document.querySelector(".ff-preview-lightbox");
-        const r = lb ? lb.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
-        return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
-      },
-      // Zoom to `s1`, keeping the point under (clientX, clientY) fixed on screen.
-      zoomTo(s1, clientX, clientY) {
-        s1 = Math.min(5, Math.max(1, Math.round(s1 * 100) / 100));
-        const { cx, cy } = this._lbCenter();
-        const dx = clientX - cx, dy = clientY - cy;
-        const s0 = this.zoom.scale;
-        const vx = (dx - this.zoom.x) / s0, vy = (dy - this.zoom.y) / s0;
-        this.zoom.scale = s1;
-        if (s1 === 1) {
-          this.zoom.x = 0;
-          this.zoom.y = 0;
-        } else {
-          this.zoom.x = dx - s1 * vx;
-          this.zoom.y = dy - s1 * vy;
-        }
-      },
-      zoomWheel(e) {
-        this.zoomTo(this.zoom.scale + (e.deltaY < 0 ? 0.25 : -0.25), e.clientX, e.clientY);
-      },
-      // Click an unzoomed image → zoom to 2× toward the cursor; the +/−/reset
-      // buttons zoom toward the centre.
-      zoomClick(e) {
-        if (this.zoom.scale === 1) this.zoomTo(2, e.clientX, e.clientY);
-      },
-      zoomToggle(e) {
-        this.zoom.scale > 1 ? this.resetZoom() : this.zoomTo(2, e.clientX, e.clientY);
-      },
-      zoomStep(delta) {
-        const c = this._lbCenter();
-        this.zoomTo(this.zoom.scale + delta, c.cx, c.cy);
-      },
-      startPan(e) {
-        if (this.zoom.scale <= 1) return;
-        this.zoom.dragging = true;
-        this.zoom._sx = e.clientX;
-        this.zoom._sy = e.clientY;
-        this.zoom._ox = this.zoom.x;
-        this.zoom._oy = this.zoom.y;
-      },
-      panMove(e) {
-        if (!this.zoom.dragging) return;
-        this.zoom.x = this.zoom._ox + (e.clientX - this.zoom._sx);
-        this.zoom.y = this.zoom._oy + (e.clientY - this.zoom._sy);
-      },
-      endPan() {
-        this.zoom.dragging = false;
-      },
-      // Close the lightbox (and reset zoom for next time).
-      closePreview() {
-        this.previewFullscreen = false;
-        this.resetZoom();
-      },
-      // ── Full-window PDF viewer ───────────────────────────────────────────
-      // The detail panel's <embed> is thumbnail-sized; this opens the same PDF
-      // in an overlay that fills the window, with the browser's own viewer
-      // (pages, zoom, search, print). Touch devices open a new tab instead:
-      // mobile browsers barely render a PDF inside <embed>.
-      async openPdfViewer() {
-        const f = this.detailFile;
-        if (!f || !f.url) return;
-        await this._freshPreviewUrl(f);
-        if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
-          this.openPdfInTab();
-          return;
-        }
-        this.pdfViewer = true;
-      },
-      closePdfViewer() {
-        if (!this.pdfViewer) return;
-        if (this._fsElement() === this.$refs.pdfViewer) {
-          const exit = document.exitFullscreen || document.webkitExitFullscreen;
-          if (exit) exit.call(document);
-        }
-        this.pdfViewer = false;
-      },
-      togglePdfFullscreen() {
-        const el = this.$refs.pdfViewer;
-        if (!el) return;
-        if (this._fsElement()) {
-          const exit = document.exitFullscreen || document.webkitExitFullscreen;
-          if (exit) exit.call(document);
-          return;
-        }
-        const req = el.requestFullscreen || el.webkitRequestFullscreen;
-        if (!req) {
-          this.showToast(this.t("toolbar.fullscreen_blocked") || "Fullscreen is not available here", "error");
-          return;
-        }
-        const p = req.call(el);
-        if (p && p.catch) p.catch(() => this.showToast(this.t("toolbar.fullscreen_blocked") || "Fullscreen is not available here", "error"));
-      },
-      openPdfInTab() {
-        const f = this.detailFile;
-        if (f && this._absUrl(f.url)) window.open(this._absUrl(f.url), "_blank", "noopener");
-      },
-      // An S3/R2 presigned URL or a gated /stream?token= link may have expired
-      // since the listing loaded; re-presign it before opening it full-window.
-      async _freshPreviewUrl(file) {
-        const src = file.url || "";
-        if (!/[?&](X-Amz-|Signature=)/.test(src) && !/\/api\/fm\/stream\?.*\btoken=/.test(src)) return;
-        try {
-          const data = await this.api("POST", "/api/fm/presign", {
-            disk: this.currentDisk,
-            path: file.key,
-            method: "GET",
-            ttl: this.previewUrlTtl
-          });
-          if (data && data.url) {
-            const u = this._absUrl(data.url);
-            if (u) file.url = u;
-          }
-        } catch (e) {
-        }
-      },
-      // ── Zip download / extract ──────────────────────────────────────────
-      zipBusy: false,
-      // Zip download needs allow_zip and a downloadable token (allow_download).
-      // ── Optimization (paid module) ──────────────────────────────────────
-      optimizeBusy: false,
-      // The token must allow optimize (default false). The server still gates on
-      // the module being installed + licensed → a 501/402 surfaces as a toast.
-      get canOptimize() {
-        return this.tokenAllows("allow_optimize", false);
-      },
-      // An optimizable image (raster; SVG/animated are skipped server-side anyway)
-      // or a PDF (Ghostscript on the server; a 501 surfaces as a toast if absent).
-      canOptimizeFile(file) {
-        if (!file || file.type === "dir") return false;
-        return this.canOptimize && ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff", "pdf"].includes(this._fileExt(file));
-      },
-      // Bulk: show when 2+ optimizable images are selected.
-      get showBulkOptimize() {
-        return this.canOptimize && this.selected.length > 1 && this.selected.every((s) => this.canOptimizeFile(s));
-      },
-      async optimizeFiles(paths) {
-        paths = (paths || []).filter(Boolean);
-        if (!paths.length || this.optimizeBusy) return;
-        this.optimizeBusy = true;
-        try {
-          const body = paths.length === 1 ? { disk: this.currentDisk, path: paths[0] } : { disk: this.currentDisk, paths };
-          let data = await this.api("POST", "/api/fm/optimize", body);
-          let saved = data.total_saved_bytes != null ? data.total_saved_bytes : data.saved_bytes || 0;
-          for (let guard = 0; data.truncated && Array.isArray(data.remaining) && data.remaining.length && guard < 50; guard++) {
-            const rest = data.remaining;
-            try {
-              data = await this.api("POST", "/api/fm/optimize", rest.length === 1 ? { disk: this.currentDisk, path: rest[0] } : { disk: this.currentDisk, paths: rest });
-            } catch (e) {
-              break;
-            }
-            saved += data.total_saved_bytes != null ? data.total_saved_bytes : data.saved_bytes || 0;
-          }
-          if (saved > 0) {
-            this.showToast(this.t("optimize.saved", { size: this.formatSize(saved), pct: data.saved_pct != null ? data.saved_pct : "" }) || "Saved " + this.formatSize(saved));
-          } else {
-            this.showToast(this.t("optimize.no_gain") || "Already optimized");
-          }
-          this.loadFiles();
-        } catch (e) {
-          this.showToast(e.message || (this.t("optimize.failed") || "Optimize failed"), "error");
-        } finally {
-          this.optimizeBusy = false;
-        }
-      },
-      // Effective download permission. A watermark OVERLAY couples to preview-only
-      // (the server forces allow_download off), but the raw token claim still reads
-      // true — so mirror the coupling here, otherwise download/zip would wrongly
-      // show for a watermark token.
-      get effAllowDownload() {
-        if (this._tokenPayload().watermark_enabled) return false;
-        return this.tokenAllows("allow_download", true);
-      },
-      get canZip() {
-        return this.tokenAllows("allow_zip", true) && this.effAllowDownload;
-      },
-      // Offer "Download ZIP" for a multi-selection or when a folder is selected
-      // (a folder/multi-pick can't be saved as individual files in one click).
-      get showBulkZip() {
-        return this.canZip && (this.selected.length > 1 || this.selected.some((s) => s && s.type === "dir"));
-      },
-      // The plain "Download" (individual) is best for a single file. When zip is
-      // available we hide it for multi/folder picks (the browser blocks N parallel
-      // downloads, and folders have no direct URL) — Download ZIP covers those.
-      // When zip is unavailable, fall back to the old per-file behaviour.
-      get showBulkDownload() {
-        if (!this.canZip) return this.selected.length > 0;
-        return this.selected.length === 1 && this.selected[0] && this.selected[0].type !== "dir";
-      },
-      get canExtract() {
-        return this.tokenAllows("allow_extract", true);
-      },
-      canExtractFile(file) {
-        if (!file || file.type === "dir") return false;
-        const name = (file.name || file.key || "").toLowerCase();
-        return this.canExtract && name.endsWith(".zip");
-      },
-      // Download a selection (files/folders) as a zip. POSTs to /api/fm/zip and
-      // saves the streamed blob (an <a download> can't send the Bearer header).
-      async downloadZip(paths, name) {
-        paths = (paths || []).filter(Boolean);
-        if (!paths.length || this.zipBusy) return;
-        this.zipBusy = true;
-        try {
-          const res = await this.apiRaw("POST", "/api/fm/zip", { disk: this.currentDisk, paths, name: name || null });
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = (name || "files").replace(/\.zip$/i, "") + ".zip";
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 2e3);
-        } catch (e) {
-          this.showToast(e.message || (this.t("zip.failed") || "Zip failed"), "error");
-        } finally {
-          this.zipBusy = false;
-        }
-      },
-      // Extract a .zip in place; reloads the listing so the new folder appears.
-      async extractZip(file) {
-        if (!file || this.zipBusy) return;
-        this.zipBusy = true;
-        try {
-          const data = await this.api("POST", "/api/fm/extract", { disk: this.currentDisk, path: file.key });
-          this.showToast(this.t("zip.extracted", { n: data.extracted }) || "Extracted " + data.extracted + " files");
-          this.loadFiles();
-        } catch (e) {
-          this.showToast(e.message || (this.t("zip.extract_failed") || "Extract failed"), "error");
-        } finally {
-          this.zipBusy = false;
-        }
-      },
+    };
+  }
+  function editor(_cmStore2, FM_ASSETS_BASE2, FM_VENDOR_VER2) {
+    return {
       // The Edit button shows for a text file when the token allows code editing.
       // allow_code_edit defaults FALSE (editing config/executables is opt-in).
       get canEditContent() {
@@ -5603,18 +5352,18 @@
           })();
           return this._cmLoading;
         }
-        const base = FM_ASSETS_BASE + "/vendor/codemirror";
+        const base = FM_ASSETS_BASE2 + "/vendor/codemirror";
         const css = (href) => new Promise((res) => {
           const l = document.createElement("link");
           l.rel = "stylesheet";
-          l.href = href + ("?v=" + FM_VENDOR_VER.codemirror);
+          l.href = href + ("?v=" + FM_VENDOR_VER2.codemirror);
           l.onload = res;
           l.onerror = res;
           document.head.appendChild(l);
         });
         const js = (src) => new Promise((res, rej) => {
           const s = document.createElement("script");
-          s.src = src + ("?v=" + FM_VENDOR_VER.codemirror);
+          s.src = src + ("?v=" + FM_VENDOR_VER2.codemirror);
           s.onload = res;
           s.onerror = rej;
           document.head.appendChild(s);
@@ -5664,7 +5413,7 @@
         return this._cmLoading;
       },
       _cmGet() {
-        return _cmStore.get(window.Alpine.raw(this)) || null;
+        return _cmStore2.get(window.Alpine.raw(this)) || null;
       },
       _mountCM() {
         const ta = document.getElementById("ff-editor-ta");
@@ -5688,7 +5437,7 @@
           tabSize: 2,
           theme: dark ? "material-darker" : "default"
         });
-        _cmStore.set(window.Alpine.raw(this), cm);
+        _cmStore2.set(window.Alpine.raw(this), cm);
         cm.setValue(this.editorContent);
         cm.on("change", (c) => {
           this.editorContent = c.getValue();
@@ -5750,7 +5499,275 @@
         } finally {
           this.editorSaving = false;
         }
+      }
+    };
+  }
+
+  // src/core/lightbox.js
+  function lightbox() {
+    return {
+      // ── Image preview zoom (lightbox) ───────────────────────────────────
+      zoom: { scale: 1, x: 0, y: 0, dragging: false, _sx: 0, _sy: 0, _ox: 0, _oy: 0 },
+      resetZoom() {
+        this.zoom.scale = 1;
+        this.zoom.x = 0;
+        this.zoom.y = 0;
+        this.zoom.dragging = false;
       },
+      // Viewport-center of the lightbox (fixed regardless of the image transform).
+      _lbCenter() {
+        const lb = document.querySelector(".ff-preview-lightbox");
+        const r = lb ? lb.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+        return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+      },
+      // Zoom to `s1`, keeping the point under (clientX, clientY) fixed on screen.
+      zoomTo(s1, clientX, clientY) {
+        s1 = Math.min(5, Math.max(1, Math.round(s1 * 100) / 100));
+        const { cx, cy } = this._lbCenter();
+        const dx = clientX - cx, dy = clientY - cy;
+        const s0 = this.zoom.scale;
+        const vx = (dx - this.zoom.x) / s0, vy = (dy - this.zoom.y) / s0;
+        this.zoom.scale = s1;
+        if (s1 === 1) {
+          this.zoom.x = 0;
+          this.zoom.y = 0;
+        } else {
+          this.zoom.x = dx - s1 * vx;
+          this.zoom.y = dy - s1 * vy;
+        }
+      },
+      zoomWheel(e) {
+        this.zoomTo(this.zoom.scale + (e.deltaY < 0 ? 0.25 : -0.25), e.clientX, e.clientY);
+      },
+      // Click an unzoomed image → zoom to 2× toward the cursor; the +/−/reset
+      // buttons zoom toward the centre.
+      zoomClick(e) {
+        if (this.zoom.scale === 1) this.zoomTo(2, e.clientX, e.clientY);
+      },
+      zoomToggle(e) {
+        this.zoom.scale > 1 ? this.resetZoom() : this.zoomTo(2, e.clientX, e.clientY);
+      },
+      zoomStep(delta) {
+        const c = this._lbCenter();
+        this.zoomTo(this.zoom.scale + delta, c.cx, c.cy);
+      },
+      startPan(e) {
+        if (this.zoom.scale <= 1) return;
+        this.zoom.dragging = true;
+        this.zoom._sx = e.clientX;
+        this.zoom._sy = e.clientY;
+        this.zoom._ox = this.zoom.x;
+        this.zoom._oy = this.zoom.y;
+      },
+      panMove(e) {
+        if (!this.zoom.dragging) return;
+        this.zoom.x = this.zoom._ox + (e.clientX - this.zoom._sx);
+        this.zoom.y = this.zoom._oy + (e.clientY - this.zoom._sy);
+      },
+      endPan() {
+        this.zoom.dragging = false;
+      },
+      // Close the lightbox (and reset zoom for next time).
+      closePreview() {
+        this.previewFullscreen = false;
+        this.resetZoom();
+      }
+    };
+  }
+  function pdfViewer() {
+    return {
+      // ── Full-window PDF viewer ───────────────────────────────────────────
+      // The detail panel's <embed> is thumbnail-sized; this opens the same PDF
+      // in an overlay that fills the window, with the browser's own viewer
+      // (pages, zoom, search, print). Touch devices open a new tab instead:
+      // mobile browsers barely render a PDF inside <embed>.
+      async openPdfViewer() {
+        const f = this.detailFile;
+        if (!f || !f.url) return;
+        await this._freshPreviewUrl(f);
+        if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+          this.openPdfInTab();
+          return;
+        }
+        this.pdfViewer = true;
+      },
+      closePdfViewer() {
+        if (!this.pdfViewer) return;
+        if (this._fsElement() === this.$refs.pdfViewer) {
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) exit.call(document);
+        }
+        this.pdfViewer = false;
+      },
+      togglePdfFullscreen() {
+        const el = this.$refs.pdfViewer;
+        if (!el) return;
+        if (this._fsElement()) {
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) exit.call(document);
+          return;
+        }
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (!req) {
+          this.showToast(this.t("toolbar.fullscreen_blocked") || "Fullscreen is not available here", "error");
+          return;
+        }
+        const p = req.call(el);
+        if (p && p.catch) p.catch(() => this.showToast(this.t("toolbar.fullscreen_blocked") || "Fullscreen is not available here", "error"));
+      },
+      openPdfInTab() {
+        const f = this.detailFile;
+        if (f && this._absUrl(f.url)) window.open(this._absUrl(f.url), "_blank", "noopener");
+      },
+      // An S3/R2 presigned URL or a gated /stream?token= link may have expired
+      // since the listing loaded; re-presign it before opening it full-window.
+      async _freshPreviewUrl(file) {
+        const src = file.url || "";
+        if (!/[?&](X-Amz-|Signature=)/.test(src) && !/\/api\/fm\/stream\?.*\btoken=/.test(src)) return;
+        try {
+          const data = await this.api("POST", "/api/fm/presign", {
+            disk: this.currentDisk,
+            path: file.key,
+            method: "GET",
+            ttl: this.previewUrlTtl
+          });
+          if (data && data.url) {
+            const u = this._absUrl(data.url);
+            if (u) file.url = u;
+          }
+        } catch (e) {
+        }
+      }
+    };
+  }
+
+  // src/core/zip.js
+  function zipOptimize() {
+    return {
+      // ── Zip download / extract ──────────────────────────────────────────
+      zipBusy: false,
+      // Zip download needs allow_zip and a downloadable token (allow_download).
+      // ── Optimization (paid module) ──────────────────────────────────────
+      optimizeBusy: false,
+      // The token must allow optimize (default false). The server still gates on
+      // the module being installed + licensed → a 501/402 surfaces as a toast.
+      get canOptimize() {
+        return this.tokenAllows("allow_optimize", false);
+      },
+      // An optimizable image (raster; SVG/animated are skipped server-side anyway)
+      // or a PDF (Ghostscript on the server; a 501 surfaces as a toast if absent).
+      canOptimizeFile(file) {
+        if (!file || file.type === "dir") return false;
+        return this.canOptimize && ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff", "pdf"].includes(this._fileExt(file));
+      },
+      // Bulk: show when 2+ optimizable images are selected.
+      get showBulkOptimize() {
+        return this.canOptimize && this.selected.length > 1 && this.selected.every((s) => this.canOptimizeFile(s));
+      },
+      async optimizeFiles(paths) {
+        paths = (paths || []).filter(Boolean);
+        if (!paths.length || this.optimizeBusy) return;
+        this.optimizeBusy = true;
+        try {
+          const body = paths.length === 1 ? { disk: this.currentDisk, path: paths[0] } : { disk: this.currentDisk, paths };
+          let data = await this.api("POST", "/api/fm/optimize", body);
+          let saved = data.total_saved_bytes != null ? data.total_saved_bytes : data.saved_bytes || 0;
+          for (let guard = 0; data.truncated && Array.isArray(data.remaining) && data.remaining.length && guard < 50; guard++) {
+            const rest = data.remaining;
+            try {
+              data = await this.api("POST", "/api/fm/optimize", rest.length === 1 ? { disk: this.currentDisk, path: rest[0] } : { disk: this.currentDisk, paths: rest });
+            } catch (e) {
+              break;
+            }
+            saved += data.total_saved_bytes != null ? data.total_saved_bytes : data.saved_bytes || 0;
+          }
+          if (saved > 0) {
+            this.showToast(this.t("optimize.saved", { size: this.formatSize(saved), pct: data.saved_pct != null ? data.saved_pct : "" }) || "Saved " + this.formatSize(saved));
+          } else {
+            this.showToast(this.t("optimize.no_gain") || "Already optimized");
+          }
+          this.loadFiles();
+        } catch (e) {
+          this.showToast(e.message || (this.t("optimize.failed") || "Optimize failed"), "error");
+        } finally {
+          this.optimizeBusy = false;
+        }
+      },
+      // Effective download permission. A watermark OVERLAY couples to preview-only
+      // (the server forces allow_download off), but the raw token claim still reads
+      // true — so mirror the coupling here, otherwise download/zip would wrongly
+      // show for a watermark token.
+      get effAllowDownload() {
+        if (this._tokenPayload().watermark_enabled) return false;
+        return this.tokenAllows("allow_download", true);
+      },
+      get canZip() {
+        return this.tokenAllows("allow_zip", true) && this.effAllowDownload;
+      },
+      // Offer "Download ZIP" for a multi-selection or when a folder is selected
+      // (a folder/multi-pick can't be saved as individual files in one click).
+      get showBulkZip() {
+        return this.canZip && (this.selected.length > 1 || this.selected.some((s) => s && s.type === "dir"));
+      },
+      // The plain "Download" (individual) is best for a single file. When zip is
+      // available we hide it for multi/folder picks (the browser blocks N parallel
+      // downloads, and folders have no direct URL) — Download ZIP covers those.
+      // When zip is unavailable, fall back to the old per-file behaviour.
+      get showBulkDownload() {
+        if (!this.canZip) return this.selected.length > 0;
+        return this.selected.length === 1 && this.selected[0] && this.selected[0].type !== "dir";
+      },
+      get canExtract() {
+        return this.tokenAllows("allow_extract", true);
+      },
+      canExtractFile(file) {
+        if (!file || file.type === "dir") return false;
+        const name = (file.name || file.key || "").toLowerCase();
+        return this.canExtract && name.endsWith(".zip");
+      },
+      // Download a selection (files/folders) as a zip. POSTs to /api/fm/zip and
+      // saves the streamed blob (an <a download> can't send the Bearer header).
+      async downloadZip(paths, name) {
+        paths = (paths || []).filter(Boolean);
+        if (!paths.length || this.zipBusy) return;
+        this.zipBusy = true;
+        try {
+          const res = await this.apiRaw("POST", "/api/fm/zip", { disk: this.currentDisk, paths, name: name || null });
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = (name || "files").replace(/\.zip$/i, "") + ".zip";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2e3);
+        } catch (e) {
+          this.showToast(e.message || (this.t("zip.failed") || "Zip failed"), "error");
+        } finally {
+          this.zipBusy = false;
+        }
+      },
+      // Extract a .zip in place; reloads the listing so the new folder appears.
+      async extractZip(file) {
+        if (!file || this.zipBusy) return;
+        this.zipBusy = true;
+        try {
+          const data = await this.api("POST", "/api/fm/extract", { disk: this.currentDisk, path: file.key });
+          this.showToast(this.t("zip.extracted", { n: data.extracted }) || "Extracted " + data.extracted + " files");
+          this.loadFiles();
+        } catch (e) {
+          this.showToast(e.message || (this.t("zip.extract_failed") || "Extract failed"), "error");
+        } finally {
+          this.zipBusy = false;
+        }
+      }
+    };
+  }
+
+  // src/core/quota.js
+  function quota() {
+    return {
       async loadQuota() {
         try {
           const data = await this.api(
@@ -5779,7 +5796,26 @@
         } catch (_) {
         }
       }
-    });
+    };
+  }
+
+  // src/main.js
+  var FM_ASSETS_BASE = (function() {
+    try {
+      const src = document.currentScript && document.currentScript.src;
+      if (src) {
+        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
+      }
+    } catch (e) {
+    }
+    return "../assets";
+  })();
+  var _cmStore = /* @__PURE__ */ new WeakMap();
+  var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
+  var _tokenPayloadCache = { token: null, payload: {} };
+  function fluxFilesApp() {
+    const env = createEnv();
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(FM_ASSETS_BASE), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(_cmStore, FM_ASSETS_BASE, FM_VENDOR_VER), quota());
   }
   window.fluxFilesApp = fluxFilesApp;
 })();
