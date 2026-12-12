@@ -105,7 +105,7 @@ final class ModuleHandlers
         $fm = $c->fm;
         // Same scanPath signature at both levels, so the gate is all the dispatch needs.
         $virus = \FluxFiles\ModuleRegistry::require('virus', \FluxFiles\ModuleRegistry::license(), $c->claims);
-        if (!$virus instanceof \FluxFiles\Module\VirusScanner && !method_exists($virus, 'scanPath')) { // level-1, remove in 2.0
+        if (!$virus instanceof \FluxFiles\Module\VirusScanner && !is_callable([$virus, 'scanPath'])) { // level-1, remove in 2.0
             throw new \FluxFiles\ApiException("The 'virus' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => 'virus']);
         }
         $body = Input::json();

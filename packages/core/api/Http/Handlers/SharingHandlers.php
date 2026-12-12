@@ -88,10 +88,11 @@ final class SharingHandlers
             } catch (\Throwable $ignored) {
             }
         };
-        $mailer = is_array($body['request'] ?? null) && !empty($body['request']['send_now']) ? \FluxFiles\Mail\MailTransportFactory::fromEnv() : null;
+        // Built lazily: nothing may run before the module gate (fromEnv() can log).
+        $mailer = is_array($body['request'] ?? null) && !empty($body['request']['send_now']) ? static fn () => \FluxFiles\Mail\MailTransportFactory::fromEnv() : null;
         $res = ModuleDispatch::call($c, 'intake', \FluxFiles\Module\IntakeProvider::class, 'createPortal',
             static fn ($m, $host) => $m->createPortalWithHost($host, $body),
-            static fn ($m) => $m->createPortal($c->fm, $c->diskManager, $claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $body, $mailer, $intakeAudit),
+            static fn ($m, $transport) => $m->createPortal($c->fm, $c->diskManager, $claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $body, $transport, $intakeAudit),
             $mailer);
         // The recipient URL, exactly like Share above: the module builds it from
         // `intake_base_url` when the token carries one; otherwise fall back to this

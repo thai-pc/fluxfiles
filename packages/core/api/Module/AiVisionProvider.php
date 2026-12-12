@@ -13,12 +13,11 @@ use FluxFiles\ModuleHost;
  * `ModuleHost` replaces FileManager, DiskManager, Claims and the metadata repository.
  * A level-2 route method is named `<level-1 name>WithHost` so a module can keep its
  * level-1 method as a thin wrapper until core 2.0 (PHP cannot overload one name).
+ * FROZEN once released: a class implementing an interface that later gains a method
+ * is a compile-time fatal, so new methods go in a new small interface, never here.
  */
 interface AiVisionProvider
 {
-    /** True when the server has a provider configured. */
-    public static function configured(): bool;
-
     /** @param array<string,mixed> $body @return array<string,mixed> */
     public function runWithHost(ModuleHost $host, array $body): array;
 }
