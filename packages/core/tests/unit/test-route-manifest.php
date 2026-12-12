@@ -194,7 +194,7 @@ test('the paid module of each route is the one its handler gates on', function (
             }
             $block = substr($index, $open, $i - $open + 1);
         }
-        $gated = preg_match("#ModuleRegistry::(?:require|requireCapability|requireServer)\(\s*'([a-z0-9-]+)'#", $block, $mm) === 1 ? $mm[1] : null;
+        $gated = preg_match("#(?:ModuleRegistry::(?:require|requireCapability|requireServer)\(|ModuleDispatch::call\(\s*\\\$c,)\s*'([a-z0-9-]+)'#", $block, $mm) === 1 ? $mm[1] : null;
         ok($gated === $r->module, $key($r) . ': manifest module ' . json_encode($r->module) . ', handler gates on ' . json_encode($gated));
     }
 });

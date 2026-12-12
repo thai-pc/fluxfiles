@@ -1,6 +1,6 @@
 # Versioned module contract: `ModuleHost`, a core module API level, one capability interface per module
 
-> Status: **proposed** (2026-12-11). Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
+> Status: **in progress**. Plan steps 1-3 done; step 4 in slices: 4a (this slice) = interfaces + dual-path dispatch for the nine route groups in `ModuleHandlers`/`SharingHandlers` (share, intake, versioning routes, webhooks test, ai, ocr, virus, backup, c2pa); 4b = audit-export, legal-hold, sso, dlp, the versioning keep/purge/move and webhook dispatch hooks in `FileManagerFactory` (as new small interfaces, not additions to `VersioningProvider` / `WebhookDispatcher`), and the four existing interfaces' signature fixes. `FileManagerFactory` still calls `$virus->scanPath` / `$dlp->scanPath` by name, unguarded; 4b gives them a capability check. Proposed 2026-12-11. Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
 > Free/core record: this covers the core side of the boundary, meaning what core offers modules and how it calls them. It names each paid module's interface but not its design. Those designs live in `fluxfiles-private-docs`.
 
 ## Problem
@@ -98,6 +98,12 @@ Each module implements one interface that names every method core calls on it. C
 | audit-export | `AuditExportProvider` | `export`, `purge`; plus `FixityProviderInterface` (gains `$rebaseline`) and `AuditVerifierInterface` |
 | legal-hold | `LegalHoldProvider` | `place`, `release`, `list`; plus `RetentionProviderInterface` (gains the `$dryRun = true` default) |
 | sso | `SsoProvider` | `login`, `callback`, `exchange` |
+
+**Method naming (decided in 4a, permanent for API level 2).** A level-2 route method that takes `ModuleHost` is named `<level-1 name>WithHost` (`createShareWithHost`, `runWithHost`), because PHP cannot overload one name and the Transition section lets a module keep its level-1 method as a wrapper until 2.0. The suffix stays for the whole of level 2; renaming a method is a level-3 break. Methods whose signature needs no host (`VirusScanner::scanPath`) keep their level-1 name and are shared by both levels. The tables above list the level-1 names. A module is called through an interface only when it also declares level 2 (`VersionedModuleInterface`); a level-1 class that happens to implement one stays on the by-name path.
+
+**Interfaces are frozen once released.** A class implementing an interface that later gains a method is a compile-time fatal at class load (uncatchable, and it would fire at `class_exists()` in `ModuleRegistry`). So adding a method to a released interface is forbidden: new core calls go in a NEW small interface that core detects with its own `instanceof`. The nine interfaces shipped in 4a are frozen as they are. They carry no static probes (`available()`, `configured()`): core has no caller for them, so a module may keep such a method as a documented convention but core never relies on it.
+
+**Adapters stay level 1 for now.** The Laravel `FluxFilesController` and WordPress `FluxFilesApi` keep calling modules by name until Transition step 5 ships, so a module author must keep the level-1 wrapper methods until then.
 
 The existing four interfaces stay. Their two drifted signatures are corrected at level 2, which is allowed because it is a major level.
 
