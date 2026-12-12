@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FluxFiles\Files;
 
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- JSON API exceptions: the message travels in the JSON error envelope and is never rendered as HTML
+
 use FluxFiles\ApiException;
 use FluxFiles\Claims;
 use FluxFiles\HiddenNames;
