@@ -304,6 +304,7 @@
     "token_refresh_failed": "Could not refresh your session. Please reload",
     "ext_changed": "The file extension cannot be changed",
     "load_failed": "Could not load this folder",
+    "feature_load_failed": "Could not load this part of the interface. Check your connection and try again.",
     "move_into_self": "Cannot move a folder into itself",
     "import_failed": "Import failed.",
     "ssrf_blocked": "This URL isn't accessible. Only public URLs can be imported.",

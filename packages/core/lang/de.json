@@ -304,6 +304,7 @@
     "token_refresh_failed": "Sitzung konnte nicht erneuert werden. Bitte neu laden",
     "ext_changed": "Die Dateiendung kann nicht geändert werden",
     "load_failed": "Ordner konnte nicht geladen werden",
+    "feature_load_failed": "Dieser Teil der Oberfläche konnte nicht geladen werden. Prüfe die Verbindung und versuche es erneut.",
     "move_into_self": "Ein Ordner kann nicht in sich selbst verschoben werden",
     "import_failed": "Import fehlgeschlagen.",
     "ssrf_blocked": "Diese URL ist nicht erreichbar. Nur öffentliche URLs können importiert werden.",

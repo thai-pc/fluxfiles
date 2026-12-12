@@ -100,3 +100,17 @@ test('laravel proxy: /api/fm/zip streams a zip with the right headers', async ({
   expect(result.magic).toBe('80,75,3,4'); // "PK\x03\x04"
   expect(result.bytes).toBeGreaterThan(0);
 });
+
+// Lazy UI chunks (assets/ui/<name>.min.js) through the Laravel proxy: fm.js is served from
+// /fluxfiles/assets/…, so the chunk URL is derived from that route, and `assets/{file}`
+// serves the subdirectory with a JS content type and immutable caching for the stamped ?v=.
+test('laravel proxy: the About chunk loads once through the asset route', async ({ page }) => {
+  const chunks: string[] = [];
+  page.on('response', (r) => { if (/\/ui\/about\.min\.js/.test(r.url())) chunks.push(`${r.status()} ${r.headers()['content-type']} ${r.headers()['cache-control']}`); });
+  const fm = await openHost(page, 'laravel');
+  expect(chunks).toEqual([]);
+  await fm.locator('.ff-about-link').click();
+  await expect(fm.getByRole('dialog', { name: 'FluxFiles' })).toBeVisible({ timeout: 10_000 });
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatch(/^200 application\/javascript.*immutable/);
+});

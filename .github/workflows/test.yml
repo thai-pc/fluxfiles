@@ -190,8 +190,9 @@ jobs:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('**/package.json', '**/package-lock.json') }}
           restore-keys: npm-${{ runner.os }}-
-      # fm.js / fm.min.js / fm.min.css are committed build outputs (fm.min.* is what
-      # the page serves; fm.js is the readable bundle of assets/src/). Rebuild with
+      # fm.js / fm.min.js / fm.min.css and the lazy chunks assets/ui/* are committed build
+      # outputs (fm.min.* is what the page serves; fm.js is the readable bundle of assets/src/).
+      # Rebuild with
       # the esbuild version pinned in scripts/build-ui.sh and fail on any difference:
       # someone edited assets/src/ or fm.css without running the build.
       - name: Rebuild and compare

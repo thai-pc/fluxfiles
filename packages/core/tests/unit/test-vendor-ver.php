@@ -2,10 +2,10 @@
 declare(strict_types=1);
 
 /**
- * src/main.js's FM_VENDOR_VER (the ?v= of the lazily loaded CodeMirror files)
+ * src/main.js's FM_VENDOR_VER and FM_CHUNK_VER (the ?v= of the lazily loaded CodeMirror files)
  * must equal the content hash of those vendor trees, so a vendor-only update
  * changes the URL and the long-lived immutable cache can't pin the old file.
- * Fix: `bash scripts/build-ui.sh` (runs scripts/vendor-ver.mjs).
+ * Fix: `bash scripts/build-ui.sh` (runs scripts/stamp-ver.mjs).
  */
 
 $assets = dirname(__DIR__, 2) . '/assets';
@@ -45,6 +45,24 @@ foreach (['codemirror' => 1] as $name => $i) {
     check("{$name} hash is current", ($m[$i] ?? '') === $want, "(src/main.js has " . ($m[$i] ?? 'none') . ", files hash to {$want} - run bash scripts/build-ui.sh)");
 }
 check('no leftover FM_ASSETS_VER', !str_contains($js, 'FM_ASSETS_VER'));
+
+echo "\nFM_CHUNK_VER matches assets/ui/*.min.js\n";
+check('src/main.js declares FM_CHUNK_VER', preg_match("/^const FM_CHUNK_VER = \\{ (.*) \\}; \\/\\/ chunk-ver\$/m", $js, $cm) === 1);
+$stamped = [];
+preg_match_all("/'([a-z0-9-]+)': '([0-9a-f]{10})'/", $cm[1] ?? '', $pairs, PREG_SET_ORDER);
+foreach ($pairs as [, $n, $h]) {
+    $stamped[$n] = $h;
+}
+$onDisk = [];
+foreach (glob($assets . '/ui/*.min.js') ?: [] as $f) {
+    $onDisk[basename($f, '.min.js')] = substr(md5_file($f), 0, 10);
+}
+ksort($stamped);
+ksort($onDisk);
+check('the stamped chunks are exactly the built ones', array_keys($stamped) === array_keys($onDisk), '(stamped ' . implode(',', array_keys($stamped)) . ' / built ' . implode(',', array_keys($onDisk)) . ' - run bash scripts/build-ui.sh)');
+foreach ($stamped as $n => $h) {
+    check("chunk {$n} hash is current", ($onDisk[$n] ?? '') === $h, "(src/main.js has {$h}, file hashes to " . ($onDisk[$n] ?? 'none') . ' - run bash scripts/build-ui.sh)');
+}
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

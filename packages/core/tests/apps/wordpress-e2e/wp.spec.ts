@@ -324,3 +324,33 @@ test('wordpress block: API v3, no key warning, token URLs refused by the helper'
   await page.waitForTimeout(1000);
   expect(warnings).toEqual([]);
 });
+
+// Lazy UI chunks (assets/ui/<name>.min.js) through the REAL plugin route: fm.js is served by
+// /wp-json/fluxfiles/v1/assets/fm.min.js, the chunk is requested from the same route and must
+// come back as JavaScript with the immutable cache a stamped ?ver= earns; and the same chunk
+// must be reachable in the plain-permalink query form (?rest_route=…) the loader rewrites to.
+test('wordpress free build: the About chunk loads once through the asset route (pretty + rest_route forms)', async ({ page }) => {
+  await loginAdmin(page);
+  const chunks: string[] = [];
+  page.on('response', (r) => {
+    if (/ui\/about\.min\.js|ui%2Fabout\.min\.js/.test(r.url())) chunks.push(`${r.status()} ${r.headers()['content-type']} ${r.headers()['cache-control']} ${r.url()}`);
+  });
+  await page.goto(`${BASE}/files/`);
+  const fm = page.frameLocator('iframe');
+  await expect(fm.locator('.ff-app')).toBeVisible({ timeout: 25_000 });
+  expect(chunks).toEqual([]);
+  await fm.locator('.ff-about-link').click();
+  await expect(fm.getByRole('dialog', { name: 'FluxFiles' })).toBeVisible({ timeout: 10_000 });
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatch(/^200 application\/javascript.*immutable/);
+
+  // The query form (WordPress without pretty permalinks), exactly as the loader builds it.
+  const url = new URL(chunks[0].split(' ').pop()!);
+  const ver = url.searchParams.get('ver') || url.searchParams.get('v');
+  const q = await page.request.get(`${BASE}/?rest_route=${encodeURIComponent('/fluxfiles/v1/assets/ui/about.min.js')}&ver=${ver}`);
+  expect(q.status()).toBe(200);
+  expect(q.headers()['content-type']).toContain('application/javascript');
+  expect(q.headers()['cache-control']).toContain('immutable');
+  // an unlisted name or a source map is not routed
+  expect((await page.request.get(`${BASE}/?rest_route=${encodeURIComponent('/fluxfiles/v1/assets/ui/about.min.js.map')}`)).status()).toBe(404);
+});

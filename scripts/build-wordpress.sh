@@ -215,6 +215,14 @@ for f in fm.min.js fm.min.css; do
     if [ -f "$CORE_DIR/assets/$f" ]; then cp "$CORE_DIR/assets/$f" "$PLUGIN_DIR/assets/$f"; fi
 done
 
+# The lazy UI chunks fm.js loads on demand (FM_CHUNK_VER; assets/ui/<name>.min.js, plus the
+# readable <name>.js that FLUXFILES_DEBUG loads). check-wp-dist.php fails the build when one
+# of them is missing from the zip.
+if [ -d "$CORE_DIR/assets/ui" ]; then
+    mkdir -p "$PLUGIN_DIR/assets/ui"
+    cp "$CORE_DIR/assets/ui/"*.js "$PLUGIN_DIR/assets/ui/"
+fi
+
 # Alpine, loaded by the page itself. Deliberately not on a CDN: it runs in the
 # origin that holds the JWT. CodeMirror is NOT shipped: the code editor uses
 # WordPress's bundled copy (wp-includes/js/codemirror/, see serveUiHtml()), so the

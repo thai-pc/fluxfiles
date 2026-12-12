@@ -304,6 +304,7 @@
     "token_refresh_failed": "Impossible de renouveler la session. Veuillez recharger",
     "ext_changed": "L’extension du fichier ne peut pas être modifiée",
     "load_failed": "Impossible de charger ce dossier",
+    "feature_load_failed": "Impossible de charger cette partie de l'interface. Vérifiez votre connexion et réessayez.",
     "move_into_self": "Impossible de déplacer un dossier dans lui-même",
     "import_failed": "Échec de l'importation.",
     "ssrf_blocked": "Cette URL n'est pas accessible. Seules les URL publiques peuvent être importées.",

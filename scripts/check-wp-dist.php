@@ -104,6 +104,33 @@ foreach ([
     }
 }
 
+// ---- lazy UI chunks --------------------------------------------------------
+// fm.js names every chunk it may load (FM_CHUNK_VER) and the page 404s without the
+// file, so each stamped chunk must ship, in both forms (the readable one is what
+// FLUXFILES_DEBUG loads), with the hash fm.js carries. Read from the readable bundle:
+// the minifier renames the constant, and FM_VENDOR_VER has the same shape.
+if (isset($files['assets/fm.js'])) {
+    $fm = (string) file_get_contents($files['assets/fm.js']);
+    if (preg_match('/\bFM_CHUNK_VER = \{([^}]*)\}/', $fm, $cm) !== 1) {
+        $fail('assets/fm.js: FM_CHUNK_VER not found (is it stamped?)');
+    } else {
+        preg_match_all("/[\"']?([a-z0-9-]+)[\"']?: \"([0-9a-f]{10})\"/", $cm[1], $chunks, PREG_SET_ORDER);
+        if ($chunks === []) {
+            $fail('assets/fm.js: FM_CHUNK_VER lists no chunk');
+        }
+        foreach ($chunks as [, $name, $hash]) {
+            foreach (["assets/ui/$name.min.js", "assets/ui/$name.js"] as $req) {
+                if (!isset($files[$req])) {
+                    $fail("lazy chunk missing from the zip: $req");
+                }
+            }
+            if (isset($files["assets/ui/$name.min.js"]) && substr(md5_file($files["assets/ui/$name.min.js"]), 0, 10) !== $hash) {
+                $fail("assets/ui/$name.min.js does not match the hash fm.js carries ($hash)");
+            }
+        }
+    }
+}
+
 // ---- UI template guard -----------------------------------------------------
 // templates/ui-index.php must open with the exact line FluxFilesApi::UI_TEMPLATE_GUARD
 // strips when serving; without it the page is openable directly under wp-content/plugins/.

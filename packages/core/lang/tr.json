@@ -304,6 +304,7 @@
     "token_refresh_failed": "Oturum yenilenemedi. Lütfen yeniden yükleyin",
     "ext_changed": "Dosya uzantısı değiştirilemez",
     "load_failed": "Bu klasör yüklenemedi",
+    "feature_load_failed": "Arayüzün bu bölümü yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
     "move_into_self": "Bir klasör kendi içine taşınamaz",
     "import_failed": "İçe aktarma başarısız.",
     "ssrf_blocked": "Bu URL'ye erişilemiyor. Yalnızca genel URL'ler içe aktarılabilir.",

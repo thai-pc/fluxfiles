@@ -1,0 +1,19 @@
+<div class="ff-modal-overlay" x-show="showAbout" x-transition.opacity @click.self="closeAbout()" style="z-index:66;" x-cloak>
+    <div class="ff-new-folder-modal ff-about-modal" x-ref="aboutDialog" role="dialog" aria-modal="true" aria-labelledby="ff-about-title" aria-describedby="ff-about-desc"
+         @keydown.escape.window="showAbout && closeAbout()" @keydown.tab="trapAboutFocus($event)">
+        <div class="ff-about-head">
+            <img class="ff-about-logo" x-show="brandLogoUrl" :src="brandLogoUrl || null" alt="" width="40" height="40" referrerpolicy="no-referrer" x-cloak>
+            <h3 id="ff-about-title" x-text="brandTitle">FluxFiles</h3>
+        </div>
+        <p id="ff-about-desc" class="ff-about-line" x-text="t('about.tagline')"></p>
+        <p class="ff-about-line ff-about-muted" x-show="brandName" x-text="t('about.built_on')"></p>
+        <ul class="ff-about-links">
+            <li><span x-text="t('about.license_label')"></span>: <strong>MIT</strong></li>
+            <li><a :href="aboutNoticesUrl" target="_blank" rel="noopener noreferrer" x-text="t('about.notices')"></a></li>
+            <li><a :href="aboutDocsUrl" target="_blank" rel="noopener noreferrer" x-text="t('about.docs')"></a></li>
+        </ul>
+        <div class="ff-about-actions">
+            <button type="button" class="ff-btn ff-btn-primary" x-ref="aboutClose" @click="closeAbout()" x-text="t('common.close')"></button>
+        </div>
+    </div>
+</div>

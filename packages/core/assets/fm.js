@@ -5282,7 +5282,7 @@
   }
 
   // src/core/tools.js
-  function tools(FM_ASSETS_BASE2) {
+  function tools() {
     return {
       // ── File permissions (chmod) — SFTP disks only ──────────────────────
       diskDriver: "",
@@ -5326,20 +5326,6 @@
       // applied as a CSS custom property value, never concatenated into CSS text.
       showAbout: false,
       _aboutOpener: null,
-      // Third-party notices: a copy of THIRD-PARTY-NOTICES.md ships as a plain-text asset
-      // next to fm.js (tests/unit/test-notices-asset.php keeps it identical), so the link
-      // matches the installed version without the UI ever knowing that version.
-      get aboutNoticesUrl() {
-        return FM_ASSETS_BASE2 + "/THIRD-PARTY-NOTICES.txt";
-      },
-      // Product docs on the landing site, in the UI language (the landing's 16 languages
-      // equal lang/*.json; English lives at the root). Unknown language -> English.
-      get aboutDocsUrl() {
-        const base = "https://fluxfiles.thai-pc.com/";
-        const l = String(this.locale || "").toLowerCase().split(/[-_]/)[0];
-        const langs = ["ar", "de", "es", "fr", "hi", "it", "ja", "ko", "nl", "pt", "ru", "th", "tr", "vi", "zh"];
-        return base + (langs.includes(l) ? l + "/" : "") + "docs/";
-      },
       get aboutEnabled() {
         const v = (this._tokenPayload() || {}).about;
         return v === void 0 || v === null ? true : !!v;
@@ -5376,38 +5362,12 @@
           root.classList.remove("ff-branded");
         }
       },
-      openAbout(ev) {
+      // The dialog itself (template, closeAbout, trapAboutFocus, the notices/docs links) is
+      // the lazy chunk assets/src/features/about; this stub loads it on first use.
+      async openAbout(ev) {
         if (!this.aboutEnabled) return;
         this._aboutOpener = ev && ev.currentTarget || document.activeElement;
-        this.showAbout = true;
-        this.$nextTick(() => {
-          const b = this.$refs.aboutClose;
-          if (b) b.focus();
-        });
-      },
-      closeAbout() {
-        this.showAbout = false;
-        const o = this._aboutOpener;
-        this._aboutOpener = null;
-        if (o && typeof o.focus === "function") o.focus();
-      },
-      // Keep Tab/Shift+Tab inside the dialog while it is open.
-      trapAboutFocus(ev) {
-        const box = this.$refs.aboutDialog;
-        if (!box) return;
-        const f = Array.from(box.querySelectorAll("a[href], button:not([disabled])")).filter((el) => el.offsetParent !== null);
-        if (!f.length) return;
-        const first = f[0], last = f[f.length - 1];
-        if (ev.shiftKey && document.activeElement === first) {
-          ev.preventDefault();
-          last.focus();
-        } else if (!ev.shiftKey && document.activeElement === last) {
-          ev.preventDefault();
-          first.focus();
-        } else if (!box.contains(document.activeElement)) {
-          ev.preventDefault();
-          first.focus();
-        }
+        if (await this.ensureFeature("about", ["_openAbout"])) this._openAbout();
       },
       // Optional self-hosted PDF-tools URL (Stirling-PDF) from the token. When set, a
       // "PDF tools" button embeds it — merge/split/OCR/convert on the operator's own
@@ -6295,10 +6255,113 @@
     };
   }
 
+  // src/core/features.js
+  function features(loader) {
+    return {
+      // Resolves true once the chunk is loaded and mixed in, false (after a toast) when it
+      // could not be fetched. A failure is not cached, so the next attempt retries.
+      // `need` names the members the caller is about to use: a chunk that lacks one (an old
+      // cached chunk next to a newer fm.js, or the reverse) fails the same way a 404 does.
+      async ensureFeature(name, need = []) {
+        try {
+          loader.apply(this, name, await loader.load(name));
+          for (const m of need) if (this[m] === void 0) throw new Error("UI chunk " + name + " lacks " + m);
+          return true;
+        } catch (e) {
+          console.warn("[FluxFiles]", e);
+          this.showToast(this.t("error.feature_load_failed"), "error", 5e3);
+          return false;
+        }
+      }
+    };
+  }
+
+  // src/lib/loader.js
+  function chunkUrl(name, scriptSrc, ver) {
+    const u = new URL(scriptSrc || "../assets/fm.min.js", document.baseURI);
+    const route = u.searchParams.get("rest_route");
+    const here = route !== null ? route : u.pathname;
+    const file = "ui/" + name + (/\/fm\.js$/.test(here) ? ".js" : ".min.js");
+    const dir = here.replace(/[^/]*$/, "");
+    u.hash = "";
+    if (route !== null) {
+      u.searchParams.set("rest_route", dir + file);
+      u.searchParams.delete("v");
+      u.searchParams.set("ver", ver);
+    } else {
+      u.search = "";
+      u.pathname = dir + file;
+      u.searchParams.set("v", ver);
+    }
+    return u.href;
+  }
+  var known = (ver, name) => typeof ver[name] === "string";
+  function createLoader({ scriptSrc, assetsBase, ver }) {
+    const defs = /* @__PURE__ */ Object.create(null);
+    const pending = /* @__PURE__ */ Object.create(null);
+    const applied = /* @__PURE__ */ new WeakMap();
+    const ui = window.FluxFilesUI || (window.FluxFilesUI = {});
+    Object.defineProperty(ui, "__define", {
+      value(name, def) {
+        if (known(ver, name) && !defs[name] && def && typeof def === "object") defs[name] = def;
+      }
+    });
+    Object.defineProperty(ui, "assetsBase", { get: () => assetsBase });
+    function load(name) {
+      if (!known(ver, name)) return Promise.reject(new Error("unknown UI chunk " + name));
+      if (defs[name]) return Promise.resolve(defs[name]);
+      if (pending[name]) return pending[name];
+      const p = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = chunkUrl(name, scriptSrc, ver[name]);
+        s.async = true;
+        s.onload = () => {
+          s.remove();
+          if (defs[name]) resolve(defs[name]);
+          else reject(new Error("UI chunk " + name + " defined nothing"));
+        };
+        s.onerror = () => {
+          s.remove();
+          reject(new Error("UI chunk " + name + " failed to load"));
+        };
+        document.head.appendChild(s);
+      }).finally(() => {
+        delete pending[name];
+      });
+      pending[name] = p;
+      return p;
+    }
+    function apply(vm, name, def) {
+      const root = vm.$root;
+      let done = applied.get(root);
+      if (!done) applied.set(root, done = /* @__PURE__ */ new Set());
+      if (done.has(name)) return;
+      const A = window.Alpine;
+      const data = A.closestDataStack(root)[0];
+      const raw = A.raw(data);
+      for (const k of Object.keys(def.state || {})) {
+        if (!(k in raw)) data[k] = def.state[k];
+      }
+      Object.defineProperties(raw, Object.getOwnPropertyDescriptors(def.methods || {}));
+      Object.defineProperties(raw, Object.getOwnPropertyDescriptors(def.getters || {}));
+      if (def.template) {
+        const host = root.querySelector('[data-ff-host="' + name + '"]');
+        if (!host) throw new Error("no host for UI chunk " + name);
+        A.mutateDom(() => {
+          host.innerHTML = def.template;
+        });
+        A.initTree(host);
+      }
+      done.add(name);
+    }
+    return { load, apply };
+  }
+
   // src/main.js
+  var FM_SCRIPT_SRC = document.currentScript && document.currentScript.src || "";
   var FM_ASSETS_BASE = (function() {
     try {
-      const src = document.currentScript && document.currentScript.src;
+      const src = FM_SCRIPT_SRC;
       if (src) {
         return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
       }
@@ -6308,10 +6371,12 @@
   })();
   var _cmStore = /* @__PURE__ */ new WeakMap();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
+  var FM_CHUNK_VER = { "about": "1229efea91" };
+  var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {
     const env = createEnv();
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(FM_ASSETS_BASE), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(_cmStore, FM_ASSETS_BASE, FM_VENDOR_VER), quota());
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), usageView(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(_cmStore, FM_ASSETS_BASE, FM_VENDOR_VER), quota(), features(FM_LOADER));
   }
   window.fluxFilesApp = fluxFilesApp;
 })();

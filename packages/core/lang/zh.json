@@ -304,6 +304,7 @@
     "token_refresh_failed": "无法刷新会话。请重新加载",
     "ext_changed": "无法更改文件扩展名",
     "load_failed": "无法加载此文件夹",
+    "feature_load_failed": "无法加载界面的这一部分。请检查网络连接后重试。",
     "move_into_self": "无法将文件夹移动到其自身内部",
     "import_failed": "导入失败。",
     "ssrf_blocked": "无法访问此 URL。只能导入公开的 URL。",

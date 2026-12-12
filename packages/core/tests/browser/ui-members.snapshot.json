@@ -89,7 +89,6 @@
   "chmodSetOctal",
   "chmodToggle",
   "chunkUpload",
-  "closeAbout",
   "closeActionSheet",
   "closeActivity",
   "closeAiVision",
@@ -141,6 +140,7 @@
   "emptyTrashAll",
   "endBulk",
   "endPan",
+  "ensureFeature",
   "executeBulkMove",
   "executeCrossDisk",
   "extractZip",
@@ -299,7 +299,6 @@
   "toggleTheme",
   "tokenAllows",
   "tp",
-  "trapAboutFocus",
   "trashDuplicate",
   "triggerUpload",
   "tusUpload",
@@ -322,9 +321,7 @@
   "zoomWheel"
  ],
  "getters": [
-  "aboutDocsUrl",
   "aboutEnabled",
-  "aboutNoticesUrl",
   "aiVisionErrorIsInstall",
   "aiVisionGate",
   "auditExportGate",
