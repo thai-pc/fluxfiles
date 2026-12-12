@@ -8,7 +8,8 @@
 // An entry:
 //   id       stable key (x-for :key), unique within its surface
 //   label    i18n key, resolved with t() when the list is built; or (vm) => string
-//   icon     inner SVG markup (spread from ICON); vb is the viewBox edge. No icon = no <svg>
+//   icon     inner SVG markup (spread from ICON); vb is the viewBox edge. REQUIRED on every surface
+//            except bulk, whose template skips the <svg> when there is none (move, copy to disk)
 //   group    'main' | 'danger' (danger renders after the divider, red)
 //   when     (vm, item) => bool   visibility. Reuses the existing gates (_hasPerm, proGate
 //            getters, canXFile) and keeps their short-circuit order, because evaluating a
@@ -101,7 +102,8 @@ const SEL_RENAME = { id: 'rename', label: 'common.rename', group: 'main', ...ICO
 const SEL_COPY_URL = { id: 'copy-url', label: 'toolbar.copy_url', group: 'main', ...ICON.link,
     when: (vm) => one(vm) && vm.detailFile && vm.detailFile.url,
     run(vm) { vm.copyUrl(vm.detailFile); } };
-const SEL_DELETE = { id: 'delete', label: 'common.delete', ...ICON.trash,
+// group is set per surface (main in the bar and toolbar, danger in the more menu).
+const SEL_DELETE = { id: 'delete', label: 'common.delete', group: 'main', ...ICON.trash,
     when: (vm) => vm._hasPerm('delete') && anySel(vm),
     disabled: (vm) => vm.selectionHasHold,
     title: holdTitle,
@@ -159,8 +161,8 @@ const MORE_ACTIONS = [
 
 // Surface -> its table and the icon edge in px. The sheet's icons are larger (touch targets).
 const SURFACES = Object.assign(Object.create(null), {
-    menu: { size: 14, table: ITEM_ACTIONS },
-    sheet: { size: 18, table: ITEM_ACTIONS },
+    menu: { size: 14, table: ITEM_ACTIONS, perItem: true },
+    sheet: { size: 18, table: ITEM_ACTIONS, perItem: true },
     bar: { size: 16, table: BAR_ACTIONS },
     bulk: { size: 12, table: BULK_ACTIONS },
     more: { size: 14, table: MORE_ACTIONS },
@@ -189,7 +191,9 @@ export function actions() {
                     // an on_hold field yields undefined, and Alpine then disables the button.
                     disabled: a.disabled ? a.disabled(this, item) : false,
                     title: a.title ? a.title(this, item) : undefined,
-                    run: () => a.run(this, item),
+                    // A per-item surface (menu, sheet) can re-render with a null item while it closes (the
+                    // sheet's buttons stay tappable for a moment): a second tap must not reach the handler.
+                    run: () => { if (item == null && s.perItem) return; a.run(this, item); },
                 });
             }
             return out;

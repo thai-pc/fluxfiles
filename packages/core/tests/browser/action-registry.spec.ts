@@ -422,3 +422,30 @@ test('mobile action sheet: a real tap closes the sheet and hands the handler the
   }, ITEMS['png']);
   expect(res).toEqual(['closed', 'closed sel=a.png detail=a.png tab=info', 'closed', 'rename(a.png)', 'delete(sel=a.png)']);
 });
+
+test('mobile action sheet: a double tap runs the handler once and raises no page error', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await boot(page, SCENARIOS['full']);
+  const log = await page.evaluate(async (item) => {
+    const w = window as any;
+    const vm = w.Alpine.$data(document.querySelector('.ff-app'));
+    const log: string[] = [];
+    vm.openRename = (it: any) => log.push(`rename(${it && it.key})`);
+    vm.openBulkMove = () => log.push(`move(sel=${vm.selected.map((f: any) => f && f.key)})`);
+    for (const [label, gap] of [['Rename', 20], ['Rename', 100], ['Move', 20], ['Move', 100]] as [string, number][]) {
+      vm.itemContextMenu(item, {});
+      for (let n = 0; n < 100 && !document.querySelector('.ff-sheet-actions button:not([style*="none"])'); n++) await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 200));
+      const b = [...document.querySelectorAll('.ff-sheet-actions button')].find((x) => x.textContent!.trim() === label) as HTMLButtonElement;
+      b.click();
+      await new Promise((r) => setTimeout(r, gap));
+      b.click();
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    return log;
+  }, ITEMS['png']);
+  expect(errors).toEqual([]);
+  expect(log).toEqual(['rename(a.png)', 'rename(a.png)', 'move(sel=a.png)', 'move(sel=a.png)']);
+});

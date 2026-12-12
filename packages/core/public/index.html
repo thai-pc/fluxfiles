@@ -390,7 +390,7 @@
                             <svg :width="a.size" :height="a.size" :view-box.camel="'0 0 ' + a.vb + ' ' + a.vb" fill="none" x-html="a.icon"></svg>
                         </template>
                         <span x-text="a.label"></span>
-                        <span x-show="a.suffix" x-text="a.suffix"></span>
+                        <template x-if="a.suffix"><span x-text="a.suffix"></span></template>
                     </button>
                 </template>
             </div>

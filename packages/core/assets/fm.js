@@ -2017,6 +2017,7 @@
   var SEL_DELETE = {
     id: "delete",
     label: "common.delete",
+    group: "main",
     ...ICON.trash,
     when: (vm) => vm._hasPerm("delete") && anySel(vm),
     disabled: (vm) => vm.selectionHasHold,
@@ -2159,8 +2160,8 @@
     { ...SEL_DELETE, group: "danger" }
   ];
   var SURFACES = Object.assign(/* @__PURE__ */ Object.create(null), {
-    menu: { size: 14, table: ITEM_ACTIONS },
-    sheet: { size: 18, table: ITEM_ACTIONS },
+    menu: { size: 14, table: ITEM_ACTIONS, perItem: true },
+    sheet: { size: 18, table: ITEM_ACTIONS, perItem: true },
     bar: { size: 16, table: BAR_ACTIONS },
     bulk: { size: 12, table: BULK_ACTIONS },
     more: { size: 14, table: MORE_ACTIONS }
@@ -2188,7 +2189,12 @@
             // an on_hold field yields undefined, and Alpine then disables the button.
             disabled: a.disabled ? a.disabled(this, item) : false,
             title: a.title ? a.title(this, item) : void 0,
-            run: () => a.run(this, item)
+            // A per-item surface (menu, sheet) can re-render with a null item while it closes (the
+            // sheet's buttons stay tappable for a moment): a second tap must not reach the handler.
+            run: () => {
+              if (item == null && s.perItem) return;
+              a.run(this, item);
+            }
           });
         }
         return out;
