@@ -596,3 +596,93 @@ test.describe('phone: the More menu', () => {
     expect(await page.locator('.ff-mobile-more .ff-usage-modal, .ff-mobile-more .ff-doctor-modal').count()).toBe(0);
   });
 });
+
+// Terminal (embeds chunk) from the phone More menu: the same nested x-data scope; this failed on master
+// ("Could not load this part of the interface") before the loader resolved the outermost root.
+test.describe('phone: the More menu, embeds', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('opens the Terminal through the embeds chunk', async ({ page }) => {
+    await page.route('http://127.0.0.1:1/**', (r) => r.fulfill({ contentType: 'text/html', body: '<p>embed</p>' }));
+    await openManager(page, mintTokenWithClaims(EMBED_CLAIMS));
+    await page.locator('.ff-mobile-more .ff-more-btn').click();
+    await page.locator('.ff-more-menu').getByRole('button', { name: 'Terminal' }).click();
+    await expect(page.locator('.ff-term-modal iframe[title="terminal"]')).toBeVisible();
+    await expect(page.locator('.ff-toast', { hasText: 'Could not load' })).toHaveCount(0);
+    expect(await page.locator('.ff-mobile-more .ff-term-modal').count()).toBe(0);
+  });
+});
+
+// ── usage / doctor: state resets and in-flight guards ────────────────────────────────────────────
+const countReq = (page: Page, re: RegExp, method = 'GET') => {
+  const hits: string[] = [];
+  page.on('request', (r) => { if (r.method() === method && re.test(r.url())) hits.push(r.url()); });
+  return hits;
+};
+const delayed = (body: unknown, ms = 400) => async (r: any) => { await new Promise((res) => setTimeout(res, ms)); await r.fulfill(json(body)); };
+
+test('usage: a fast double click on "Move to trash" sends one request', async ({ page }) => {
+  await page.route('**/api/fm/usage*', (r) => r.fulfill(json(USAGE_BODY)));
+  await page.route('**/api/fm/duplicates*', (r) => r.fulfill(json(DUPES_BODY)));
+  await page.route('**/api/fm/trash', delayed({ data: { ok: true } }));
+  const posts = countReq(page, /\/api\/fm\/trash$/, 'POST');
+  await openManager(page, mintToken());
+  await page.getByRole('button', { name: 'Storage usage' }).first().click();
+  const modal = page.locator('.ff-usage-modal');
+  await modal.getByRole('button', { name: 'Find duplicates' }).click();
+  await expect(modal.locator('.ff-dupe-group')).toHaveCount(1);
+  await modal.locator('.ff-dupe-row').nth(1).getByRole('button', { name: 'Move to trash' }).dblclick();
+  await expect(modal.locator('.ff-dupe-group')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(posts).toHaveLength(1);
+});
+
+test('usage: the duplicate result is dropped on every open; findDuplicates ignores a second call while scanning', async ({ page }) => {
+  await page.route('**/api/fm/usage*', (r) => r.fulfill(json(USAGE_BODY)));
+  await page.route('**/api/fm/duplicates*', delayed(DUPES_BODY));
+  const scans = countReq(page, /\/api\/fm\/duplicates\?/);
+  await openManager(page, mintToken());
+  await page.getByRole('button', { name: 'Storage usage' }).first().click();
+  const modal = page.locator('.ff-usage-modal');
+  await expect(modal).toBeVisible();
+  await vmEval(page, 'vm.findDuplicates(); vm.findDuplicates();');
+  await expect(modal.locator('.ff-dupe-group')).toHaveCount(1);
+  expect(scans).toHaveLength(1);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Storage usage' }).first().click();
+  await expect(modal).toBeVisible();
+  expect(await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).dupes)).toBeNull();
+  await expect(modal.getByRole('button', { name: 'Find duplicates' })).toBeVisible();
+  await expect(modal.locator('.ff-dupe-group')).toHaveCount(0);
+});
+
+test('usage: Refresh is debounced to once a minute', async ({ page }) => {
+  await page.route('**/api/fm/usage*', (r) => r.fulfill(json(USAGE_BODY)));
+  const refreshes = countReq(page, /\/api\/fm\/usage\?.*refresh=true/);
+  await openManager(page, mintToken());
+  await page.getByRole('button', { name: 'Storage usage' }).first().click();
+  const btn = page.locator('.ff-usage-modal').getByRole('button', { name: 'Refresh' });
+  await expect(btn).toBeEnabled();
+  await btn.click();
+  await expect.poll(() => refreshes.length).toBe(1);
+  await expect(btn).toBeDisabled();
+  await vmEval(page, 'await vm.refreshUsage(); await vm.refreshUsage();');   // the guard, not just the disabled button
+  expect(refreshes).toHaveLength(1);
+});
+
+test('doctor: the AI test result is dropped on every open; runAiTest ignores a second call while running', async ({ page }) => {
+  await page.route('**/api/fm/disk/doctor*', (r) => r.fulfill(json(DOCTOR_BODY)));
+  await page.route('**/api/fm/ai/test', delayed({ data: { ok: true, latency_ms: 3 }, error: null }));
+  const tests = countReq(page, /\/api\/fm\/ai\/test$/, 'POST');
+  await openManager(page, mintToken());
+  await vmEval(page, 'await vm.openDoctor();');
+  const row = page.locator('.ff-doctor-ai');
+  await expect(row).toBeVisible();
+  await vmEval(page, 'vm.runAiTest(); vm.runAiTest();');
+  await expect(row.locator('.ff-doctor-check.is-ok')).toBeVisible();
+  expect(tests).toHaveLength(1);
+  await page.keyboard.press('Escape');
+  await vmEval(page, 'await vm.openDoctor();');
+  await expect(row).toBeVisible();
+  expect(await page.evaluate(() => (window as any).Alpine.$data(document.querySelector('.ff-app')).aiTestResult)).toBeNull();
+  await expect(row.locator('.ff-doctor-check')).toHaveCount(0);
+});

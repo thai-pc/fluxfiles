@@ -103,7 +103,7 @@ test('laravel proxy: /api/fm/zip streams a zip with the right headers', async ({
 });
 
 // Lazy UI chunks (assets/ui/<name>.min.js) through the Laravel proxy: fm.js is served from
-// /fluxfiles/assets/…, so the chunk URL is derived from that route, and `assets/{file}`
+// /assets/… (the rig mounts the routes without a prefix), so the chunk URL is derived from that route, and `assets/{file}`
 // serves the subdirectory with a JS content type and immutable caching for the stamped ?v=.
 test('laravel proxy: the About chunk loads once through the asset route', async ({ page }) => {
   const chunks: string[] = [];

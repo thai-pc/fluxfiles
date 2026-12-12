@@ -21,6 +21,7 @@ window.FluxFilesUI.__define('usage', {
         dupes: null,
         dupesBusy: false,
         dupesError: '',
+        _dupeTrashing: {},      // file key -> a trash request is in flight (a double click sends one)
     },
     methods: {
         // disk / licensePanel were read at click time (the stub), not after the chunk loaded.
@@ -76,6 +77,7 @@ window.FluxFilesUI.__define('usage', {
         },
 
         async loadLicenseStatus() {
+            if (!this.canSeeLicensePanel) return;   // defence in depth: the stub already gated the call
             try {
                 const data = await this.api('GET', '/api/fm/license/status');
                 this.licenseStatus = data && Array.isArray(data.modules) ? data : null;
@@ -109,6 +111,8 @@ window.FluxFilesUI.__define('usage', {
         // never offered — the button hides once a group is down to one file.
         async trashDuplicate(group, file) {
             if (!group || group.files.length < 2) return;
+            if (this._dupeTrashing[file.key]) return;
+            this._dupeTrashing[file.key] = true;
             try {
                 await this.api('POST', '/api/fm/trash', { disk: this.usageDisk, path: file.key });
                 group.files = group.files.filter(f => f.key !== file.key);
@@ -122,6 +126,8 @@ window.FluxFilesUI.__define('usage', {
                 this.loadFiles();
             } catch (e) {
                 this.showToast(e.message || this.t('error.generic'), 'error', 4000);
+            } finally {
+                delete this._dupeTrashing[file.key];
             }
         },
     },

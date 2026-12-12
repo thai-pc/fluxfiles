@@ -165,7 +165,9 @@
       // Duplicate finder: { groups, total_wasted, scanned_files, truncated }
       dupes: null,
       dupesBusy: false,
-      dupesError: ""
+      dupesError: "",
+      _dupeTrashing: {}
+      // file key -> a trash request is in flight (a double click sends one)
     },
     methods: {
       // disk / licensePanel were read at click time (the stub), not after the chunk loaded.
@@ -219,6 +221,7 @@
         this.navigate(path === "/" ? "" : path.replace(/^\//, ""));
       },
       async loadLicenseStatus() {
+        if (!this.canSeeLicensePanel) return;
         try {
           const data = await this.api("GET", "/api/fm/license/status");
           this.licenseStatus = data && Array.isArray(data.modules) ? data : null;
@@ -250,6 +253,8 @@
       // never offered — the button hides once a group is down to one file.
       async trashDuplicate(group, file) {
         if (!group || group.files.length < 2) return;
+        if (this._dupeTrashing[file.key]) return;
+        this._dupeTrashing[file.key] = true;
         try {
           await this.api("POST", "/api/fm/trash", { disk: this.usageDisk, path: file.key });
           group.files = group.files.filter((f) => f.key !== file.key);
@@ -263,6 +268,8 @@
           this.loadFiles();
         } catch (e) {
           this.showToast(e.message || this.t("error.generic"), "error", 4e3);
+        } finally {
+          delete this._dupeTrashing[file.key];
         }
       }
     },

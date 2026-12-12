@@ -5905,7 +5905,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "doctor": "350c1e8045", "editor": "9c693519b9", "embeds": "378ab87ad4", "usage": "293755816a" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "chmod": "9642b29ace", "doctor": "350c1e8045", "editor": "9c693519b9", "embeds": "378ab87ad4", "usage": "5c4a70fe2d" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

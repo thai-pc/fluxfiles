@@ -66,7 +66,7 @@ const FM_VENDOR_VER = { codemirror: 'c85a77bda6' }; // vendor-ver
 // Content hashes of the lazy UI chunks (assets/ui/<name>.min.js), the ?v= of their URL and
 // the allow-list of chunk names. Rewritten by scripts/build-ui.sh (stamp-ver.mjs);
 // tests/unit/test-vendor-ver.php fails when they no longer match the files.
-const FM_CHUNK_VER = { 'about': '1229efea91', 'chmod': '9642b29ace', 'doctor': '350c1e8045', 'editor': '9c693519b9', 'embeds': '378ab87ad4', 'usage': '293755816a' }; // chunk-ver
+const FM_CHUNK_VER = { 'about': '1229efea91', 'chmod': '9642b29ace', 'doctor': '350c1e8045', 'editor': '9c693519b9', 'embeds': '378ab87ad4', 'usage': '5c4a70fe2d' }; // chunk-ver
 const FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
 
 // Decoded JWT payload, memoised per token string. Read by tokenAllows() and every
