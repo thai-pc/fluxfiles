@@ -99,7 +99,7 @@ final class PublicContext
     /** The standalone app's context: env secret, `DiskConfig::load()`, the registry's licence. */
     public static function standalone(?LicenseCheckInterface $license = null): self
     {
-        return new self(null, null, null, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $license ?? ModuleRegistry::license(), false);
+        return new self(null, null, null, (string) ($_ENV['FLUXFILES_SECRET'] ?? ''), $license ?? (new RequestLicense())->get(), false);
     }
 
     /** @return array<string,mixed> */

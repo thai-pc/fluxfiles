@@ -52,7 +52,7 @@ final class ComplianceHandlers
         if (!$claims->hasPerm('audit')) {
             throw new ApiException('Permission denied', 403, 'forbidden');
         }
-        return \FluxFiles\ComplianceScorecard::build($claims, \FluxFiles\ModuleRegistry::license());
+        return \FluxFiles\ComplianceScorecard::build($claims, $c->license->get());
     }
 
     /**
@@ -69,7 +69,7 @@ final class ComplianceHandlers
             throw new ApiException('Permission denied', 403, 'forbidden');
         }
         /** @var \FluxFiles\AuditExport\AuditExportModule $module */
-        $module = \FluxFiles\ModuleRegistry::require('audit-export', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('audit-export', $c->license->get(), $claims);
         $module->export($auditLog, $claims, [
             'action' => $_GET['action'] ?? null,
             'from'   => $_GET['from'] ?? null,
@@ -99,7 +99,7 @@ final class ComplianceHandlers
         if (!$claims->hasDisk($disk)) {
             throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
         }
-        $module = \FluxFiles\ModuleRegistry::requireCapability('legal-hold', \FluxFiles\RetentionProviderInterface::class, \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::requireCapability('legal-hold', \FluxFiles\RetentionProviderInterface::class, $c->license->get(), $claims);
         // Fail safe: only an explicit false (false, int 0, or the string 0/false/no/off) runs live; anything else is a dry run.
         $dryRun = !(($raw = $body['dry_run'] ?? true) === false || $raw === 0 || (is_string($raw) && in_array(strtolower(trim($raw, " \t\n\r")), ['0', 'false', 'no', 'off'], true)));
         // The module owns the sweep; core carries no fallback (an old module gets 501 module_update_required).
@@ -139,7 +139,7 @@ final class ComplianceHandlers
         if (!$claims->hasDisk($disk)) {
             throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
         }
-        $module = \FluxFiles\ModuleRegistry::requireCapability('audit-export', \FluxFiles\FixityProviderInterface::class, \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::requireCapability('audit-export', \FluxFiles\FixityProviderInterface::class, $c->license->get(), $claims);
         $auditRows = static fn (?int $since): array =>
             $since !== null
                 ? $metaRepo->readAuditWindow($disk, $since)
@@ -191,7 +191,7 @@ final class ComplianceHandlers
         if (!$claims->hasDisk($disk)) {
             throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
         }
-        $module = \FluxFiles\ModuleRegistry::requireCapability('audit-export', \FluxFiles\AuditVerifierInterface::class, \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::requireCapability('audit-export', \FluxFiles\AuditVerifierInterface::class, $c->license->get(), $claims);
         $entries = array_merge($metaRepo->readAuditArchive($disk), $metaRepo->readAudit($disk));
         return $module->verifyChain($entries);
     }
@@ -227,7 +227,7 @@ final class ComplianceHandlers
             throw new ApiException('An explicit `before` cutoff (or a token audit_retention_days) is required', 400, 'audit_purge_no_cutoff');
         }
         /** @var \FluxFiles\AuditExport\AuditExportModule $module */
-        $module = \FluxFiles\ModuleRegistry::require('audit-export', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('audit-export', $c->license->get(), $claims);
         return $module->purge($metaRepo, $claims, $disk, $before);
     }
 
@@ -290,7 +290,7 @@ final class ComplianceHandlers
             throw new ApiException('Missing required field: path', 400, 'missing_param');
         }
         /** @var \FluxFiles\LegalHold\LegalHoldModule $module */
-        $module = \FluxFiles\ModuleRegistry::require('legal-hold', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('legal-hold', $c->license->get(), $claims);
         return $module->place($metaRepo, $diskManager, $claims, $disk, (string) $b['path'], (string) ($b['reason'] ?? ''));
     }
 
@@ -311,7 +311,7 @@ final class ComplianceHandlers
             throw new ApiException('Missing required field: hold_id', 400, 'missing_param');
         }
         /** @var \FluxFiles\LegalHold\LegalHoldModule $module */
-        $module = \FluxFiles\ModuleRegistry::require('legal-hold', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('legal-hold', $c->license->get(), $claims);
         return $module->release($metaRepo, $claims, $disk, (string) $b['hold_id'], (string) ($b['reason'] ?? ''));
     }
 
@@ -329,7 +329,7 @@ final class ComplianceHandlers
         }
         $includeReleased = filter_var($_GET['include_released'] ?? false, FILTER_VALIDATE_BOOLEAN);
         /** @var \FluxFiles\LegalHold\LegalHoldModule $module */
-        $module = \FluxFiles\ModuleRegistry::require('legal-hold', \FluxFiles\ModuleRegistry::license(), $claims);
+        $module = \FluxFiles\ModuleRegistry::require('legal-hold', $c->license->get(), $claims);
         return $module->list($metaRepo, $claims, $disk, $includeReleased);
     }
 
