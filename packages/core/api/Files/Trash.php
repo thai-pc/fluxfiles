@@ -29,17 +29,16 @@ final class Trash
 
     private MetaSync $metaSync;
 
-    /** @var \Closure(string,mixed,string,string):void FileManager::moveDirectoryTree() until Transfer owns it */
-    private \Closure $moveTree;
+    private Transfer $transfer;
 
-    public function __construct(FileContext $ctx, AccessPolicy $access, NamePolicy $names, WriteGuard $guard, MetaSync $metaSync, \Closure $moveTree)
+    public function __construct(FileContext $ctx, AccessPolicy $access, NamePolicy $names, WriteGuard $guard, MetaSync $metaSync, Transfer $transfer)
     {
         $this->ctx = $ctx;
         $this->access = $access;
         $this->names = $names;
         $this->guard = $guard;
         $this->metaSync = $metaSync;
-        $this->moveTree = $moveTree;
+        $this->transfer = $transfer;
     }
 
     private function assertDisk(string $disk): void
@@ -204,7 +203,7 @@ final class Trash
 
     private function moveDirectoryTree(string $disk, $fs, string $from, string $to): void
     {
-        ($this->moveTree)($disk, $fs, $from, $to);
+        $this->transfer->moveDirectoryTree($disk, $fs, $from, $to);
     }
 
     public function delete(string $disk, string $path): array

@@ -9,7 +9,7 @@
 
 | Where | Check | Calls |
 |---|---|---|
-| `FileManager::trashScoped()` | `instanceof StorageMetadataHandler` | `assertTrashWritable()` |
+| `Files\Trash::trashScoped()` | `instanceof StorageMetadataHandler` | `assertTrashWritable()` |
 | `FileManager::chunkInitMetadata()` | `!instanceof StorageMetadataHandler` → `[]` | (the owner header at multipart initiate) |
 | `FileManager::beginIndexBatch()` / `endIndexBatch()` | `instanceof StorageMetadataHandler` | `beginIndexBatch()` / `endIndexBatch()` |
 | `FileManager::bulkTick()` | `instanceof StorageMetadataHandler` | `checkpointIndexBatch()` |

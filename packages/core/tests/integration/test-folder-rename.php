@@ -275,8 +275,8 @@ function walkMove(string $root, string $from, string $to): void
     $claims = new Claims('u', ['read', 'write', 'delete'], ['local'], '', 50, null, 0, false);
     $fm = new FileManager($dm, $claims, new StorageMetadataHandler($dm));
 
-    $m = new \ReflectionMethod(FileManager::class, 'moveDirectoryTree');
-    $m->invoke($fm, 'objstore', $dm->disk('local'), $from, $to);
+    $transfer = (new \ReflectionMethod(FileManager::class, 'transfer'))->invoke($fm);
+    $transfer->moveDirectoryTree('objstore', $dm->disk('local'), $from, $to);
 }
 
 test('object-store walk relocates an empty folder', function () {
