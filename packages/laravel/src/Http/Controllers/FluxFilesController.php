@@ -52,6 +52,8 @@ class FluxFilesController
         // 403 thrown below (token_not_access) must not be audited under the PREVIOUS
         // request's identity.
         $this->lastClaims = null;
+        $this->lastFm = null;
+        $this->requestLicense = null;
         $this->lastRequest = $request;
         $secret = config('fluxfiles.secret');
         $token = $request->bearerToken();
@@ -62,9 +64,6 @@ class FluxFilesController
 
         // Remembered so error() can audit a refused (403) request — see auditDenied().
         $claims = $this->lastClaims = JwtMiddleware::handle($token, $secret);
-        // One licence resolution per request (core's RequestLicense), whichever controller
-        // instance the container hands back.
-        $this->requestLicense = null;
 
         // Here rather than in fileManager(): search, quota and usage never build one.
         foreach ($claims->byobDisks as $byobName => $byobConfig) {

@@ -2450,11 +2450,11 @@ test('activation UX: the provider registers <storage_path>/modules with the modu
 require_once __DIR__ . '/module-dual-path-fixtures.php';
 
 /** Run one module route of the adapter with $class registered as that module. */
-function dualCall(array $route, string $class, ?array $tokenOver = null): array
+function dualCall(array $route, string $class, ?array $tokenOver = null, ?callable $license = null): array
 {
     \FluxFiles\ModuleRegistry::reset();
     \FluxFiles\ModuleRegistry::register($route['id'], $class);
-    \FluxFiles\ModuleRegistry::setLicenseResolver(static fn () => new \FxDual\LicAll());
+    \FluxFiles\ModuleRegistry::setLicenseResolver($license ?? static fn () => new \FxDual\LicAll());
     \FxDual\Rec::reset();
     try {
         $ctrl = freshController();
@@ -2668,6 +2668,69 @@ test('dual path: audit export gates (501) before the stream starts, then streams
             \FluxFiles\ModuleRegistry::setLicenseResolver(null);
         }
     }
+});
+
+test('dual path: the level-2 probe is false at the adapter\'s declared core floor', function () {
+    $has = \FluxFiles\Laravel\ModuleBridge::coreHasHost();
+    assertEqual(interface_exists(\FluxFiles\Module\WebhookEvents::class), $has, 'the probe is the complete-interface check');
+    if (getenv('FLUXFILES_CORE_AUTOLOAD')) { // scripts/check-adapter-core-floor.sh
+        assertTrue(!$has, 'a floor core has no level 2');
+    }
+});
+
+test('dual path: retention/fixity need the released interface, a module with only the method is 501', function () {
+    foreach (['retention run' => \FxDual\MethodOnlyLegalHold::class, 'fixity check' => \FxDual\MethodOnlyAuditExport::class] as $label => $class) {
+        $r = array_values(array_filter(\FxDual\routes(), static fn ($x) => $x['label'] === $label))[0];
+        [$status, $body, $calls] = dualCall($r, $class);
+        assertEqual([501, 'module_update_required', []], [$status, $body['error_code'] ?? null, $calls], $label);
+    }
+});
+
+test('dual path: the on-demand virus scan keeps the gate (402 unlicensed, 403 without the claim, 501 not installed)', function () {
+    $r = ['label' => 'virus scan', 'id' => 'virus', 'lv' => 'virusScan', 'verb' => 'POST', 'req' => ['disk' => 'local', 'path' => 'nothing.txt'], 'tok' => ['allow_virus_scan' => true]];
+    [$status, $body, $calls] = dualCall($r, \FxDual\L1Virus::class, null, static fn () => new \FluxFiles\NoLicense());
+    assertEqual([402, []], [$status, $calls], 'unlicensed: ' . json_encode($body));
+    [$status, $body, $calls] = dualCall($r, \FxDual\L1Virus::class, ['perms' => ['read', 'write']]);
+    assertEqual([403, 'allow_virus_scan_forbidden', []], [$status, $body['error_code'] ?? null, $calls], 'claim missing');
+    [$status, $body] = dualCall($r, 'FxDual\\DefinitelyMissing');
+    assertEqual([501, 'module_not_installed'], [$status, $body['error_code'] ?? null], 'not installed');
+});
+
+test('dual path: the host carries the request\'s claims, the stream secret (as core), the mailer and an audit writer', function () use ($ffTmp) {
+    if (!interface_exists(\FluxFiles\Module\WebhookEvents::class)) {
+        return;
+    }
+    require_once __DIR__ . '/../src/MailerResolver.php';
+    $r = array_values(array_filter(\FxDual\routes(), static fn ($x) => $x['label'] === 'intake create'))[0];
+    $r['req'] += ['request' => ['send_now' => true]];
+    $expect = \FluxFiles\Laravel\MailerResolver::resolve();
+    [$status, $body] = dualCall($r, \FxDual\L2Intake::class);
+    assertEqual(200, $status, json_encode($body));
+    assertEqual('u1', \FxDual\Rec::$hostUser, 'claims');
+    assertEqual($GLOBALS['LARAVEL_CONFIG']['fluxfiles.secret'], \FxDual\Rec::$hostSecret, 'secret (core parity: every route host)');
+    assertEqual($expect === null ? null : get_class($expect), \FxDual\Rec::$hostMailer, 'mailer only because of request.send_now');
+    $rows = array_values(array_filter(smokeAuditRows($ffTmp . '/disk'), static fn ($x) => ($x['action'] ?? '') === 'dual_probe'));
+    assertTrue($rows !== [] && ($rows[count($rows) - 1]['user_id'] ?? '') === 'u1', 'host audit() lands in the audit log as the request\'s user');
+    // No send_now: no transport is built for the host.
+    $r['req'] = ['disk' => 'local', 'path' => 'in'];
+    dualCall($r, \FxDual\L2Intake::class);
+    assertEqual(null, \FxDual\Rec::$hostMailer, 'no mailer without send_now');
+});
+
+test('dual path: per-request state is reset at the top of claims() (a reused controller, Octane)', function () {
+    $ctrl = freshController();
+    $set = static function (string $prop, $v) use ($ctrl) { $p = new \ReflectionProperty(FluxFilesController::class, $prop); $p->setValue($ctrl, $v); };
+    $get = static function (string $prop) use ($ctrl) { return (new \ReflectionProperty(FluxFilesController::class, $prop))->getValue($ctrl); };
+    if (!class_exists(\FluxFiles\RequestLicense::class)) {
+        $set('lastFm', null);
+    } else {
+        $set('requestLicense', new \FluxFiles\RequestLicense(new \FxDual\LicAll()));
+    }
+    $stale = (new \ReflectionMethod($ctrl, 'fileManager'))->invoke($ctrl, \FluxFiles\JwtMiddleware::handle((new FluxFilesManager())->token('old'), $GLOBALS['LARAVEL_CONFIG']['fluxfiles.secret']));
+    assertTrue($get('lastFm') === $stale, 'fileManager() remembers its build');
+    $ctrl->versions(new Request('GET', ['disk' => 'local', 'path' => 'x'], bearer(['rate_read' => 900], 'new'), null, 'https://app.example.com', [], 'api/fm/versions'));
+    assertTrue($get('lastFm') !== $stale, 'the previous request\'s FileManager is not kept');
+    assertTrue($get('requestLicense') === null || !($get('requestLicense')->get() instanceof \FxDual\LicAll), 'the previous request\'s licence is not kept');
 });
 
 echo "\n{$cyan}──────────────────────────────────────────────────{$reset}\n";

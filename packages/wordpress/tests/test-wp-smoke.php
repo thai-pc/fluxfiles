@@ -3905,7 +3905,9 @@ test('fileManager(): the AI tagger is wired only for ai_auto_tag AND a configure
         assertTrue($ffProp($ffFileManager([])->fm, 'aiTagger') === null, 'provider without the claim: none (stricter than core)');
         assertTrue($ffProp($ffFileManager(['ai_auto_tag' => true])->fm, 'aiTagger') !== null, 'claim + provider: wired');
     } finally {
-        if ($keep === null) { unset($GLOBALS['WP_OPTIONS']['fluxfiles_ai_provider']); } else { $GLOBALS['WP_OPTIONS']['fluxfiles_ai_provider'] = $keep; }
+        foreach (['fluxfiles_ai_provider' => $keep[0], 'fluxfiles_ai_api_key' => $keep[1]] as $k => $v) {
+            if ($v === null) { unset($GLOBALS['WP_OPTIONS'][$k]); } else { $GLOBALS['WP_OPTIONS'][$k] = $v; }
+        }
     }
 });
 
@@ -5801,12 +5803,12 @@ function dualLicense(?callable $filter): void
 }
 
 /** Run one module route of the plugin with $class registered as that module. */
-function dualCall(array $route, string $class, ?array $tokenOver = null): array
+function dualCall(array $route, string $class, ?array $tokenOver = null, ?callable $license = null): array
 {
     global $ffAsUser;
     \FluxFiles\ModuleRegistry::reset();
     \FluxFiles\ModuleRegistry::register($route['id'], $class);
-    dualLicense(static fn () => new \FxDual\LicAll());
+    dualLicense($license ?? static fn () => new \FxDual\LicAll());
     \FxDual\Rec::reset();
     try {
         return $ffAsUser(4242, ($tokenOver ?? $route['tok']) + ['rate_read' => 900, 'rate_write' => 900], function () use ($route) {
@@ -5997,6 +5999,86 @@ test('dual path: a webhook reaches a level-1 module by name and a level-2 module
     \FxDual\Bare::$id = 'webhooks';
     [$status] = $run(\FxDual\Bare::class);
     assertEqual(200, $status, 'a too-old webhooks module does not break the write');
+});
+
+test('dual path: the level-2 probe is false at the plugin\'s declared core floor', function () {
+    $has = FluxFilesModuleBridge::coreHasHost();
+    assertEqual(interface_exists(\FluxFiles\Module\WebhookEvents::class), $has, 'the probe is the complete-interface check');
+    if (getenv('FLUXFILES_CORE_AUTOLOAD')) { // scripts/check-adapter-core-floor.sh
+        assertTrue(!$has, 'a floor core has no level 2');
+    }
+});
+
+test('dual path: retention/fixity need the released interface, a module with only the method is 501', function () {
+    foreach (['retention run' => \FxDual\MethodOnlyLegalHold::class, 'fixity check' => \FxDual\MethodOnlyAuditExport::class] as $label => $class) {
+        $r = array_values(array_filter(\FxDual\routes(), static fn ($x) => $x['label'] === $label))[0];
+        [$status, $body, $calls] = dualCall($r, $class);
+        assertEqual([501, 'module_update_required', []], [$status, $body['error_code'] ?? null, $calls], $label);
+    }
+});
+
+test('dual path: the on-demand virus scan keeps the gate (402 unlicensed, 403 without the claim, 501 not installed)', function () {
+    $r = ['label' => 'virus scan', 'id' => 'virus', 'wp' => 'handleVirusScan', 'req' => ['disk' => 'local', 'path' => 'nothing.txt'], 'tok' => ['allow_virus_scan' => true]];
+    [$status, $body, $calls] = dualCall($r, \FxDual\L1Virus::class, null, static fn () => new \FluxFiles\NoLicense());
+    assertEqual([402, []], [$status, $calls], 'unlicensed: ' . json_encode($body));
+    [$status, $body, $calls] = dualCall($r, \FxDual\L1Virus::class, ['perms' => ['read', 'write']]);
+    assertEqual([403, 'allow_virus_scan_forbidden', []], [$status, $body['error_code'] ?? null, $calls], 'claim missing');
+    [$status, $body] = dualCall($r, 'FxDual\\DefinitelyMissing');
+    assertEqual([501, 'module_not_installed'], [$status, $body['error_code'] ?? null], 'not installed');
+});
+
+test('dual path: the host carries the request\'s claims, the stream secret (as core), the mailer and an audit writer', function () {
+    if (!interface_exists(\FluxFiles\Module\WebhookEvents::class)) {
+        return;
+    }
+    $r = array_values(array_filter(\FxDual\routes(), static fn ($x) => $x['label'] === 'intake create'))[0];
+    $r['req'] += ['request' => ['send_now' => true]];
+    $expect = (new FluxFilesApi())->mailer();
+    [$status, $body] = dualCall($r, \FxDual\L2Intake::class);
+    assertEqual(200, $status, json_encode($body));
+    assertEqual('4242', \FxDual\Rec::$hostUser, 'claims');
+    assertEqual((string) get_option('fluxfiles_secret', ''), \FxDual\Rec::$hostSecret, 'secret (core parity: every route host)');
+    assertEqual($expect === null ? null : get_class($expect), \FxDual\Rec::$hostMailer, 'mailer only because of request.send_now');
+    $log = (string) @file_get_contents(FluxFilesPlugin::storagePath() . '/uploads/_fluxfiles/audit.jsonl');
+    $hit = false;
+    foreach (array_filter(explode("\n", $log)) as $line) {
+        $row = json_decode($line, true);
+        $hit = $hit || (($row['action'] ?? '') === 'dual_probe' && ($row['context']['user_id'] ?? '') === '4242');
+    }
+    assertTrue($hit, 'host audit() lands in the audit log as the request\'s user');
+    $r['req'] = ['disk' => 'local', 'path' => 'in'];
+    dualCall($r, \FxDual\L2Intake::class);
+    assertEqual(null, \FxDual\Rec::$hostMailer, 'no mailer without send_now');
+});
+
+test('dual path: a webhook host that cannot be built never fails the write (best-effort)', function () {
+    // An ai_auto_tag token with a corrupt AI option (a non-string key) makes fileManager() throw a TypeError.
+    $keep = [$GLOBALS['WP_OPTIONS']['fluxfiles_ai_provider'] ?? null, $GLOBALS['WP_OPTIONS']['fluxfiles_ai_api_key'] ?? null];
+    $GLOBALS['WP_OPTIONS']['fluxfiles_ai_provider'] = 'openai';
+    $GLOBALS['WP_OPTIONS']['fluxfiles_ai_api_key'] = ['not', 'a', 'string'];
+    $api = new FluxFilesApi();
+    $claims = \FluxFiles\JwtMiddleware::handle(FluxFilesPlugin::generateToken(4247, ['allow_webhooks' => true, 'webhook_url' => 'https://hooks.acme.com/flux', 'ai_auto_tag' => true]), (string) get_option('fluxfiles_secret', ''));
+    \FluxFiles\ModuleRegistry::register('webhooks', \FxDual\L1Webhooks::class);
+    dualLicense(static fn () => new \FxDual\LicAll());
+    try {
+        $threw = false;
+        try {
+            (new ReflectionMethod($api, 'fileManager'))->invoke($api, $claims);
+        } catch (\Throwable $e) {
+            $threw = true;
+        }
+        assertTrue($threw, 'sanity: building the FileManager fails with this config');
+        if (FluxFilesModuleBridge::coreHasHost()) { // only a core with ModuleHost builds one for the webhook
+            (new ReflectionMethod($api, 'dispatchWebhook'))->invoke($api, $claims, 'mkdir', ['disk' => 'local', 'path' => 'a', 'name' => 'a']);
+        }
+        assertTrue(true, 'dispatchWebhook() did not throw');
+    } finally {
+        foreach (['fluxfiles_ai_provider' => $keep[0], 'fluxfiles_ai_api_key' => $keep[1]] as $k => $v) {
+            if ($v === null) { unset($GLOBALS['WP_OPTIONS'][$k]); } else { $GLOBALS['WP_OPTIONS'][$k] = $v; }
+        }
+        \FluxFiles\ModuleRegistry::reset();
+        dualLicense(null);
+    }
 });
 
 echo "\n{$cyan}──────────────────────────────────────────────────{$reset}\n";

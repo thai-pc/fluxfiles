@@ -30,12 +30,16 @@ final class Rec
     public static array $calls = [];
     public static ?string $hostUser = null;
     public static int $hostCalls = 0;
+    public static ?string $hostMailer = null;
+    public static string $hostSecret = '';
 
     public static function reset(): void
     {
         self::$calls = [];
         self::$hostUser = null;
         self::$hostCalls = 0;
+        self::$hostMailer = null;
+        self::$hostSecret = '';
     }
 
     /**
@@ -78,23 +82,64 @@ const RET = [
 
 // ── Level 1 ─────────────────────────────────────────────────────────────────
 
-abstract class L1Base implements ModuleInterface
+/**
+ * Level 1, with EXPLICIT methods (no __call: is_callable() is true for anything on a magic
+ * class, so a typo'd method name in the adapter would pass). The names are the real modules'.
+ */
+trait L1Rec
 {
     public static function claim(): string { return ''; }
     /** @param list<mixed> $a */
-    public function __call(string $n, array $a): array { Rec::$calls[] = [$n, $a]; return RET; }
+    private function rec(string $n, array $a): array { Rec::$calls[] = [$n, $a]; return RET; }
 }
-final class L1Share extends L1Base { public static function id(): string { return 'share'; } }
-final class L1Intake extends L1Base { public static function id(): string { return 'intake'; } }
-final class L1Versioning extends L1Base { public static function id(): string { return 'versioning'; } }
-final class L1Ai extends L1Base { public static function id(): string { return 'ai'; } }
-final class L1Ocr extends L1Base { public static function id(): string { return 'ocr'; } }
-final class L1Backup extends L1Base { public static function id(): string { return 'backup'; } }
-final class L1C2pa extends L1Base { public static function id(): string { return 'c2pa'; } }
-
-final class L1Webhooks extends L1Base
+final class L1Share implements ModuleInterface
 {
-    public static function id(): string { return 'webhooks'; }
+    use L1Rec; public static function id(): string { return 'share'; }
+    public function createShare(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function listShares(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function revokeShare(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function analytics(...$a): array { return $this->rec(__FUNCTION__, $a); }
+}
+final class L1Intake implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'intake'; }
+    public function createPortal(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function listPortals(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function revokePortal(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function analytics(...$a): array { return $this->rec(__FUNCTION__, $a); }
+}
+final class L1Versioning implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'versioning'; }
+    public function listVersions(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function restore(...$a): array { return $this->rec(__FUNCTION__, $a); }
+}
+final class L1Ai implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'ai'; }
+    public function run(...$a): array { return $this->rec(__FUNCTION__, $a); }
+}
+final class L1Ocr implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'ocr'; }
+    public function run(...$a): array { return $this->rec(__FUNCTION__, $a); }
+}
+final class L1Backup implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'backup'; }
+    public function run(...$a): array { return $this->rec(__FUNCTION__, $a); }
+}
+final class L1C2pa implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'c2pa'; }
+    public function verify(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function sign(...$a): array { return $this->rec(__FUNCTION__, $a); }
+}
+
+final class L1Webhooks implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'webhooks'; }
+    public function test(...$a): array { return $this->rec(__FUNCTION__, $a); }
     /** @param array<string,mixed> $context */
     public function dispatch(Claims $claims, string $secret, string $event, array $context): void
     {
@@ -103,9 +148,12 @@ final class L1Webhooks extends L1Base
 }
 
 /** The legal-hold module as it was before level 2: the retention interface + by-name place/release/list. */
-final class L1LegalHold extends L1Base implements \FluxFiles\RetentionProviderInterface
+final class L1LegalHold implements ModuleInterface, \FluxFiles\RetentionProviderInterface
 {
-    public static function id(): string { return 'legal-hold'; }
+    use L1Rec; public static function id(): string { return 'legal-hold'; }
+    public function place(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function release(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function list(...$a): array { return $this->rec(__FUNCTION__, $a); }
     public function runRetention(FileManager $fm, string $disk, bool $dryRun = true, int $maxActions = 500): array
     {
         Rec::$calls[] = ['runRetention', [$fm, $disk, $dryRun]];
@@ -114,15 +162,29 @@ final class L1LegalHold extends L1Base implements \FluxFiles\RetentionProviderIn
 }
 
 /** audit-export before level 2: fixity + verifier interfaces, by-name export/purge. */
-final class L1AuditExport extends L1Base implements \FluxFiles\FixityProviderInterface, \FluxFiles\AuditVerifierInterface
+final class L1AuditExport implements ModuleInterface, \FluxFiles\FixityProviderInterface, \FluxFiles\AuditVerifierInterface
 {
-    public static function id(): string { return 'audit-export'; }
+    use L1Rec; public static function id(): string { return 'audit-export'; }
+    public function export(...$a): array { return $this->rec(__FUNCTION__, $a); }
+    public function purge(...$a): array { return $this->rec(__FUNCTION__, $a); }
     public function runFixityCheck(FileManager $fm, string $disk, $auditEntries, int $budgetBytes = 1073741824, bool $rebaseline = false): array
     {
         Rec::$calls[] = ['runFixityCheck', [$fm, $disk, $auditEntries, $budgetBytes, $rebaseline]];
         return RET;
     }
     public function verifyChain(array $entries): array { Rec::$calls[] = ['verifyChain', []]; return ['ok' => true]; }
+}
+
+/** The method but NOT the released interface: retention/fixity were always gated by the interface. */
+final class MethodOnlyLegalHold implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'legal-hold'; }
+    public function runRetention(...$a): array { return $this->rec(__FUNCTION__, $a); }
+}
+final class MethodOnlyAuditExport implements ModuleInterface
+{
+    use L1Rec; public static function id(): string { return 'audit-export'; }
+    public function runFixityCheck(...$a): array { return $this->rec(__FUNCTION__, $a); }
 }
 
 final class L1Virus implements ModuleInterface
@@ -158,6 +220,9 @@ if (interface_exists(\FluxFiles\Module\WebhookEvents::class) && class_exists(\Fl
             Rec::$calls[] = [$n, $a];
             Rec::$hostUser = $a[0]->claims()->userId;
             Rec::$hostCalls++;
+            Rec::$hostMailer = $a[0]->mailer() === null ? null : get_class($a[0]->mailer());
+            Rec::$hostSecret = $a[0]->streamSecret();
+            $a[0]->audit('dual_probe', 'local', 'probe-key', 'via-host');
             return RET;
         }
     }

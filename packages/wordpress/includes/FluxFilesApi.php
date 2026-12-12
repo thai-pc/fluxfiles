@@ -946,26 +946,32 @@ class FluxFilesApi
      */
     private function dispatchWebhook(\FluxFiles\Claims $claims, string $event, array $context, bool $scopePath = true): void
     {
-        // The request's FileManager and stores let a level-2 WebhookEvents module get its
-        // ModuleHost; core < 1.14 takes only (claims, secret) and ignores the rest (remove
-        // when the floor passes it).
-        $dispatch = \FluxFiles\FileManagerFactory::webhookDispatcher(
-            $claims,
-            (string) get_option('fluxfiles_secret', ''),
-            $this->requestLicenseOrNull(),
-            $claims->allowWebhooks && $claims->webhookUrl !== '' ? $this->hostFileManager($claims) : null,
-            $this->diskManager,
-            $this->metaRepo
-        );
-        if ($dispatch === null) {
-            return;
+        // Best-effort by contract: building the host's FileManager can throw (a bad AI config on an
+        // ai_auto_tag token), and the write this event reports has already happened.
+        try {
+            // The request's FileManager and stores let a level-2 WebhookEvents module get its
+            // ModuleHost; core < 1.14 takes only (claims, secret) and ignores the rest (remove
+            // when the floor passes it).
+            $dispatch = \FluxFiles\FileManagerFactory::webhookDispatcher(
+                $claims,
+                (string) get_option('fluxfiles_secret', ''),
+                $this->requestLicenseOrNull(),
+                $claims->allowWebhooks && $claims->webhookUrl !== '' ? $this->hostFileManager($claims) : null,
+                $this->diskManager,
+                $this->metaRepo
+            );
+            if ($dispatch === null) {
+                return;
+            }
+            // Core sends the scoped audit key as `path`; most callers here pass the
+            // relative one. Idempotent, so already-scoped callers are unaffected.
+            if ($scopePath && isset($context['path']) && is_string($context['path'])) {
+                $context['path'] = $this->auditKey($claims, $context['path']);
+            }
+            $dispatch($event, $context);
+        } catch (\Throwable $e) {
+            FluxFilesPlugin::debugLog('FluxFiles: webhook dispatch skipped - ' . get_class($e));
         }
-        // Core sends the scoped audit key as `path`; most callers here pass the
-        // relative one. Idempotent, so already-scoped callers are unaffected.
-        if ($scopePath && isset($context['path']) && is_string($context['path'])) {
-            $context['path'] = $this->auditKey($claims, $context['path']);
-        }
-        $dispatch($event, $context);
     }
 
     /**
