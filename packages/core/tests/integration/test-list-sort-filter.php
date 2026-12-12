@@ -147,7 +147,7 @@ test('the extension buckets are the UI\'s fileIcon() lists, exactly', function (
     $start = strpos($js, 'fileIcon(file) {');
     assertTrue($start !== false, 'fileIcon() found in src/core/listview.js');
     $body = substr($js, $start, 900);
-    $ref = new \ReflectionClassConstant(FileManager::class, 'LIST_KIND_EXT');
+    $ref = new \ReflectionClassConstant(\FluxFiles\Files\Listing::class, 'LIST_KIND_EXT');
     foreach (['image' => 'imageExts', 'video' => 'videoExts', 'audio' => 'audioExts', 'document' => 'docExts'] as $kind => $var) {
         assertTrue((bool) preg_match('/const ' . $var . ' = \[([^\]]*)\]/', $body, $m), "{$var} in src/core/listview.js");
         preg_match_all("/'([a-z0-9]+)'/", $m[1], $mm);
