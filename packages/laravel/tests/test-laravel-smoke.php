@@ -1830,6 +1830,20 @@ test('L12: assets are immutable when versioned (?v=), else ETag + a real 304', f
     assertEqual(200, $get([], ['If-None-Match' => '"stale"'])->getStatusCode(), 'stale ETag -> 200');
 });
 
+test('L12b: a directory under assets/ is a 404, not a 500', function () use ($ffTmp) {
+    @mkdir($ffTmp . '/core-assets/assets/ui', 0775, true);
+    @mkdir($ffTmp . '/core-assets/assets/vendor', 0775, true);
+    foreach (['ui', 'ui/', 'vendor', '../assets/ui', '..'] as $dir) {
+        $code = null;
+        try {
+            withConfig(['fluxfiles.base_path' => $ffTmp . '/core-assets'], fn () => (new FluxFilesController())->asset($dir, new Request('GET', [])));
+        } catch (\Throwable $e) {
+            $code = method_exists($e, 'getStatusCode') ? $e->getStatusCode() : $e->getCode();
+        }
+        assertEqual(404, $code, "asset('$dir') aborts with 404");
+    }
+});
+
 test('L13: UI html points at fm.min.* when the core ships them, else (or in debug) the sources', function () use ($ffTmp) {
     $dir = $ffTmp . '/core-min/assets';
     @mkdir($dir . '/vendor/alpine', 0775, true);
