@@ -262,10 +262,6 @@ $declaredDynamic = [
         'ai_bad_response',
         'ai_provider_error',
     ],
-    'FileManager.php' => [
-        'virus_failed',   // shared staging step feeds both the virus and DLP
-        'dlp_failed',     // scanners — the code picks whichever scanner is active.
-    ],
     'WriteGuard.php' => [
         'virus_failed',   // the staging helpers moved here from FileManager: same
         'dlp_failed',     // dynamic code, picked by whichever scanner is active.
