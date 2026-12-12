@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Guards the split of assets/src/main.js into composed parts: the component that
 // index.html's x-data="fluxFilesApp()" binds to must keep exactly the same member
@@ -23,7 +24,7 @@ test('fluxFilesApp() member names match the snapshot', async ({ page }) => {
     return out;
   });
 
-  const expected = JSON.parse(readFileSync(join(__dirname, 'ui-members.snapshot.json'), 'utf8'));
+  const expected = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ui-members.snapshot.json'), 'utf8'));
   expect(actual.getters).toEqual(expected.getters);
   expect(actual.methods).toEqual(expected.methods);
   expect(actual.fields).toEqual(expected.fields);
