@@ -39,107 +39,12 @@ final class Listing
         $this->media = $media;
     }
 
-    private function assertDisk(string $disk): void
-    {
-        $this->access->assertDisk($disk);
-    }
-
-    private function assertPerm(string $perm): void
-    {
-        $this->access->assertPerm($perm);
-    }
-
-    private function scopedPath(string $path): string
-    {
-        return $this->access->scopedPath($path);
-    }
-
-    private function outKey(string $key): string
-    {
-        return $this->access->outKey($key);
-    }
-
-    private function unscopeItems(array $items): array
-    {
-        return $this->access->unscopeItems($items);
-    }
-
-    private function assertNotSystem(string $scopedPath, string $disk = ''): void
-    {
-        $this->access->assertNotSystem($scopedPath, $disk);
-    }
-
-    private function assertNotHidden(string $scopedPath): void
-    {
-        $this->access->assertNotHidden($scopedPath);
-    }
-
-    private function isPathVisibleToToken(string $scopedPath): bool
-    {
-        return $this->access->isPathVisibleToToken($scopedPath);
-    }
-
-    private function isVisibleKey(string $key): bool
-    {
-        return $this->access->isPathVisibleToToken($key);
-    }
-
     /** The disk's filesystem after the disk and permission gates (same as FileManager::filesystemFor()). */
     private function filesystemFor(string $disk, string $perm = 'read'): \League\Flysystem\FilesystemOperator
     {
-        $this->assertDisk($disk);
-        $this->assertPerm($perm);
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm($perm);
         return $this->ctx->disks->disk($disk);
-    }
-
-    private function variantKey(string $key, string $size): string
-    {
-        return $this->metaSync->variantKey($key, $size);
-    }
-
-    private function downloadUrl(string $disk, string $key, ?string $version = null): ?string
-    {
-        return $this->media->downloadUrl($disk, $key, $version);
-    }
-
-    private function downloadVariants(string $disk, string $key, array $known = []): ?array
-    {
-        return $this->media->downloadVariants($disk, $key, $known);
-    }
-
-    private function existingVariants(string $disk, array $items): array
-    {
-        return $this->media->existingVariants($disk, $items);
-    }
-
-    private function variantExists(string $disk, string $variantKey, array $known): bool
-    {
-        return $this->media->variantExists($disk, $variantKey, $known);
-    }
-
-    private function permanentUrl(string $disk, string $path): ?string
-    {
-        return $this->media->permanentUrl($disk, $path);
-    }
-
-    private function fileUrl(string $disk, string $path, ?string $version = null): string
-    {
-        return $this->media->fileUrl($disk, $path, $version);
-    }
-
-    private function imgBaseUrl(string $disk, string $path, ?string $version = null): ?string
-    {
-        return $this->media->imgBaseUrl($disk, $path, $version);
-    }
-
-    private function buildSrcset(string $imgBase, int $naturalWidth): string
-    {
-        return $this->media->buildSrcset($imgBase, $naturalWidth);
-    }
-
-    private function srcsetWidthList(string $imgBase, int $naturalWidth): array
-    {
-        return $this->media->srcsetWidthList($imgBase, $naturalWidth);
     }
 
     /** Sort keys list() accepts ('' = key order, the original API behaviour). */
@@ -167,8 +72,8 @@ final class Listing
     public function list(string $disk, string $path, int $limit = 0, string $cursor = '',
         string $sort = '', string $order = 'asc', string $type = 'all', bool $dirsOnly = false, bool $compactSrcset = false): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('read');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('read');
         $this->listDirsMemo = null;
         $this->compactSrcset = $compactSrcset;
         $order = $order === '' ? 'asc' : $order;
@@ -183,11 +88,11 @@ final class Listing
             throw new ApiException('Invalid type filter', 400, 'invalid_type');
         }
 
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped);
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped);
         // The per-entry dotfile filter below only hides a dot-NAMED child; listing
         // a dot-directory by path (`.ssh`) would still enumerate its contents.
-        $this->assertNotHidden($scoped);
+        $this->access->assertNotHidden($scoped);
         $fs = $this->ctx->disks->disk($disk);
 
         // S3/R2, a later page that resumes among the FILES (folders sort first, so
@@ -198,13 +103,13 @@ final class Listing
         // the first page's count).
         // Only in key order: StartAfter resumes in the bucket's byte order.
         if (!$dirsOnly && $limit > 0 && $cursor !== '' && $sort === '' && $order === 'asc') {
-            $tail = $this->listS3FilesAfter($disk, $fs, $scoped, $this->scopedPath($cursor), $limit, $type);
+            $tail = $this->listS3FilesAfter($disk, $fs, $scoped, $this->access->scopedPath($cursor), $limit, $type);
             if ($tail !== null) {
                 [$page, $hasMore] = $tail;
                 $this->attachMetadata($disk, $page);
                 return [
-                    'items'       => $this->unscopeItems($page),
-                    'next_cursor' => $hasMore ? $this->outKey($page[count($page) - 1]['key']) : null,
+                    'items'       => $this->access->unscopeItems($page),
+                    'next_cursor' => $hasMore ? $this->access->outKey($page[count($page) - 1]['key']) : null,
                     'total'       => null,
                     'disk_driver' => 's3',
                 ];
@@ -268,7 +173,7 @@ final class Listing
             // Skip past cursor (exclusive). The client echoes the relative cursor
             // we handed out, so re-scope it to the absolute key space first.
             if ($cursor !== '') {
-                $absCursor = $this->scopedPath($cursor);
+                $absCursor = $this->access->scopedPath($cursor);
                 $start = null;
                 foreach ($all as $i => $it) {
                     if ($it['key'] === $absCursor) {
@@ -289,13 +194,13 @@ final class Listing
 
             $page = array_slice($all, 0, $limit);
             $nextCursor = (count($page) === $limit && $limit < count($all))
-                ? $this->outKey($page[count($page) - 1]['key'])
+                ? $this->access->outKey($page[count($page) - 1]['key'])
                 : null;
 
             $this->attachMetadata($disk, $page);
 
             return [
-                'items'       => $this->unscopeItems($page),
+                'items'       => $this->access->unscopeItems($page),
                 'next_cursor' => $nextCursor,
                 'total'       => $total,
                 // Lets the UI show driver-specific actions (e.g. chmod on SFTP).
@@ -305,7 +210,7 @@ final class Listing
 
         // Legacy mode: return flat array with all items + metadata.
         $this->attachMetadata($disk, $all);
-        return $this->unscopeItems($all);
+        return $this->access->unscopeItems($all);
     }
 
     /**
@@ -583,7 +488,7 @@ final class Listing
         // Which variants/posters exist, from ONE listing per `_variants/` folder
         // instead of 3–4 fileExists() per file — on S3/R2/SFTP each of those is a
         // round trip, so a 200-image page cost ~600 requests before it rendered.
-        $variantSet = $this->ctx->claims->allowDownload ? $this->existingVariants($disk, $items) : [];
+        $variantSet = $this->ctx->claims->allowDownload ? $this->media->existingVariants($disk, $items) : [];
 
         foreach ($items as &$item) {
             $hold = $holdMap[$item['key']] ?? null;
@@ -605,7 +510,7 @@ final class Listing
             if (($item['type'] ?? '') === 'file') {
                 // Preview-only tokens (allow_download=false) get no clean download URL.
                 $version = isset($item['modified']) ? $item['modified'] . '-' . ($item['size'] ?? '') : null;
-                $url = $this->downloadUrl($disk, $item['key'], $version);
+                $url = $this->media->downloadUrl($disk, $item['key'], $version);
                 if ($url !== null) {
                     $item['url'] = $url;
                 }
@@ -613,7 +518,7 @@ final class Listing
                 // Preview-only tokens get no stable URL and no clean WebP variants —
                 // the (watermarked) img_base is the only image view they receive.
                 if ($this->ctx->claims->allowDownload) {
-                    $perm = $this->permanentUrl($disk, $item['key']);
+                    $perm = $this->media->permanentUrl($disk, $item['key']);
                     if ($perm !== null) {
                         $item['permanent_url'] = $perm;
                     }
@@ -625,31 +530,31 @@ final class Listing
                         }
                     }
                 }
-                $item['variants'] = $this->downloadVariants($disk, $item['key'], $variantSet);
+                $item['variants'] = $this->media->downloadVariants($disk, $item['key'], $variantSet);
                 // Poster for a PDF/video (page 1 / a frame). Withheld from
                 // preview-only tokens like the clean variants above — it is an
                 // un-watermarked render of the content.
                 if ($this->ctx->claims->allowDownload && MediaPoster::kindFor($item['key']) !== null) {
-                    $pk = $this->variantKey($item['key'], 'thumb');
+                    $pk = $this->metaSync->variantKey($item['key'], 'thumb');
                     try {
-                        if ($this->variantExists($disk, $pk, $variantSet)) {
-                            $item['poster'] = $this->fileUrl($disk, $pk, $variantSet[dirname($pk)][$pk] ?? null);
+                        if ($this->media->variantExists($disk, $pk, $variantSet)) {
+                            $item['poster'] = $this->media->fileUrl($disk, $pk, $variantSet[dirname($pk)][$pk] ?? null);
                         }
                     } catch (\Throwable $e) {
                         // no poster
                     }
                 }
-                $imgBase = $this->imgBaseUrl($disk, $item['key'], $version);
+                $imgBase = $this->media->imgBaseUrl($disk, $item['key'], $version);
                 if ($imgBase !== null) {
                     $item['img_base'] = $imgBase;
                     $natural = isset($item['width']) ? (int) $item['width'] : 0;
-                    $widths = $this->srcsetWidthList($imgBase, $natural);
+                    $widths = $this->media->srcsetWidthList($imgBase, $natural);
                     if ($widths !== []) {
                         // Widths always; the srcset string repeats the whole token once per
                         // width (~2.7 KB/image), so a compact listing leaves it to the client.
                         $item['img_widths'] = $widths;
                         if (!$this->compactSrcset) {
-                            $item['img_srcset'] = $this->buildSrcset($imgBase, $natural);
+                            $item['img_srcset'] = $this->media->buildSrcset($imgBase, $natural);
                         }
                         if ($this->ctx->claims->srcsetSizes !== '') {
                             $item['img_sizes'] = $this->ctx->claims->srcsetSizes;
@@ -659,6 +564,65 @@ final class Listing
             }
         }
         unset($item);
+    }
+
+    public function fileMeta(string $disk, string $path): array
+    {
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('read');
+
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped);
+        $this->access->assertNotHidden($scoped);
+        $fs = $this->ctx->disks->disk($disk);
+
+        // A path with no object at all is a 404, not a 200 full of nulls: callers (the
+        // MCP write tool, any "does it exist?" probe) read a 200 as "it is there". A
+        // folder is a valid target too, reported as type 'dir' (its size/modified are
+        // null on S3/SFTP). The token's scope root always exists (the tenant's empty
+        // folder, same as /list answering 200 with no items). If the existence probe
+        // itself fails, don't turn a transient backend error into a false 404, and
+        // don't guess either: type stays null (unknown) unless a check succeeded.
+        $type = null;
+        if ($scoped === trim($this->ctx->claims->pathPrefix, '/')) {
+            $type = 'dir';
+        } else {
+            try {
+                if ($fs->fileExists($scoped)) {
+                    $type = 'file';
+                } elseif ($fs->directoryExists($scoped)) {
+                    $type = 'dir';
+                } else {
+                    throw new ApiException('File or directory not found', 404, 'not_found');
+                }
+            } catch (ApiException $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+            }
+        }
+
+        // Each lookup is best-effort: some S3-compatible backends (notably Cloudflare R2)
+        // don't return a ContentType on HeadObject, which makes Flysystem's mimeType()
+        // throw. Fall back to an extension-based guess instead of failing the whole call.
+        $size = null;
+        try { $size = $fs->fileSize($scoped); } catch (\Throwable $e) {}
+
+        $mime = null;
+        try { $mime = $fs->mimeType($scoped); } catch (\Throwable $e) {}
+        if ($mime === null || $mime === '') {
+            $mime = (new \League\MimeTypeDetection\ExtensionMimeTypeDetector())
+                ->detectMimeTypeFromPath($scoped) ?? 'application/octet-stream';
+        }
+
+        $modified = null;
+        try { $modified = $fs->lastModified($scoped); } catch (\Throwable $e) {}
+
+        return [
+            'size'     => $size,
+            'mime'     => $mime,
+            'modified' => $modified,
+            'type'     => $type,
+        ];
     }
 
     /**
@@ -675,9 +639,9 @@ final class Listing
      */
     public function findDuplicates(string $disk, int $maxGroups = 50, int $hashBudgetBytes = 512 * 1024 * 1024): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('read');
-        $root = $this->scopedPath('');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('read');
+        $root = $this->access->scopedPath('');
         $fs = $this->ctx->disks->disk($disk);
 
         $bySize = [];
@@ -687,7 +651,7 @@ final class Listing
                 continue;
             }
             $key = $item->path();
-            if (!$this->isPathVisibleToToken($key)
+            if (!$this->access->isPathVisibleToToken($key)
                 || ReservedPaths::isGuardKey($this->ctx->disks->config($disk), $key)) {
                 continue;
             }
@@ -738,7 +702,7 @@ final class Listing
                 'size'   => (int) $size,
                 'count'  => count($files),
                 'wasted' => $wasted,
-                'files'  => array_map(fn ($f) => ['key' => $this->outKey($f['key']), 'modified' => $f['modified']], $files),
+                'files'  => array_map(fn ($f) => ['key' => $this->access->outKey($f['key']), 'modified' => $f['modified']], $files),
             ];
         }
         usort($groups, static fn ($a, $b) => $b['wasted'] <=> $a['wasted']);
@@ -765,7 +729,7 @@ final class Listing
     public function visibleFiles(string $disk, string $relRoot = '', string $perm = 'read'): iterable
     {
         $fs = $this->filesystemFor($disk, $perm);
-        $root = $this->scopedPath($relRoot);
+        $root = $this->access->scopedPath($relRoot);
         return $this->walkVisibleFiles($fs, $root, $this->ctx->disks->config($disk));
     }
 
@@ -781,7 +745,7 @@ final class Listing
                     continue;
                 }
                 $key = $item->path();
-                if (!$this->isVisibleKey($key) || ReservedPaths::isGuardKey($diskConfig, $key)) {
+                if (!$this->access->isPathVisibleToToken($key) || ReservedPaths::isGuardKey($diskConfig, $key)) {
                     continue;
                 }
                 $size = 0;
@@ -790,7 +754,7 @@ final class Listing
                 } catch (\Throwable $e) {
                     // size is advisory
                 }
-                yield ['key' => $key, 'rel' => $this->outKey($key), 'mtime' => (int) ($item->lastModified() ?? $now), 'size' => $size];
+                yield ['key' => $key, 'rel' => $this->access->outKey($key), 'mtime' => (int) ($item->lastModified() ?? $now), 'size' => $size];
             }
         } catch (\Throwable $e) {
             return;

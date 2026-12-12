@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 require_once __DIR__ . '/../../embed.php';
+require_once __DIR__ . '/_helpers/source.php';
 
 use Aws\CommandInterface;
 use Aws\Result;
@@ -199,12 +200,12 @@ test('audit 2026-12-06: watermark originals, usage cache, optimize stats and /im
     \FluxFiles\OptimizeStats::record($dm->disk('s3'), 'user', 100);
     $k = array_keys($seen)[0] ?? '';
     assertEqual('private', $seen[$k] ?? null, 'optimize stats ' . $k);
-    $fm = (string) file_get_contents(__DIR__ . '/../../api/Files/Edit.php');
+    $fm = fluxCodeOnly(__DIR__ . '/../../api/Files/Edit.php');
     assertTrue(str_contains($fm, '$fs->write($backupKey, $sourceBytes, StorageMetadataHandler::INTERNAL_WRITE)'), 'watermark original private');
     assertTrue(str_contains($fm, "hash('sha256', (string) \$result['data']), StorageMetadataHandler::INTERNAL_WRITE)"), 'watermark sum private');
-    $idx = (string) file_get_contents(__DIR__ . '/../../api/index.php');
+    $idx = fluxCodeOnly(__DIR__ . '/../../api/index.php');
     assertTrue(str_contains($idx, '(string) json_encode($resp), \\FluxFiles\\StorageMetadataHandler::INTERNAL_WRITE)'), 'usage cache private');
-    $me = (string) file_get_contents(__DIR__ . '/../../api/MediaEndpoint.php');
+    $me = fluxCodeOnly(__DIR__ . '/../../api/MediaEndpoint.php');
     assertTrue(str_contains($me, '$fs->write($cacheKey, $out[\'data\'], StorageMetadataHandler::INTERNAL_WRITE)'), '/img cache private');
 });
 

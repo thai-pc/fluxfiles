@@ -9,8 +9,6 @@ namespace FluxFiles;
 // phpcs:disable WordPress.WP.AlternativeFunctions.parse_url_parse_url -- core is a WordPress-independent library; wp_parse_url() does not exist outside WordPress
 // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- operator configuration read from the environment/server (not user input); core is a WordPress-independent library
 
-use Aws\S3\S3Client;
-
 class FileManager
 {
     /** Shared dependencies and wired hooks (the setters below write into it). */
@@ -69,7 +67,8 @@ class FileManager
         return $this->ctx->wiring();
     }
 
-    private function access(): Files\AccessPolicy
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function access(): Files\AccessPolicy
     {
         return $this->access ??= new Files\AccessPolicy($this->ctx);
     }
@@ -84,7 +83,8 @@ class FileManager
         return $this->guard ??= new Files\WriteGuard($this->ctx, $this->access(), $this->names());
     }
 
-    private function metaSync(): Files\MetaSync
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function metaSync(): Files\MetaSync
     {
         return $this->metaSync ??= new Files\MetaSync($this->ctx);
     }
@@ -94,7 +94,8 @@ class FileManager
         return $this->media ??= new Files\MediaUrl($this->ctx, $this->metaSync());
     }
 
-    private function listing(): Files\Listing
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function listing(): Files\Listing
     {
         return $this->listing ??= new Files\Listing($this->ctx, $this->access(), $this->metaSync(), $this->media());
     }
@@ -109,7 +110,8 @@ class FileManager
         return $this->zip ??= new Files\Zip($this->ctx, $this->access(), $this->names(), $this->guard(), $this->metaSync());
     }
 
-    private function uploads(): Files\Uploads
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function uploads(): Files\Uploads
     {
         return $this->uploads ??= new Files\Uploads($this->ctx, $this->access(), $this->names(), $this->guard(), $this->metaSync(), $this->media());
     }
@@ -119,7 +121,8 @@ class FileManager
         return $this->edit ??= new Files\Edit($this->ctx, $this->access(), $this->names(), $this->metaSync(), $this->media(), $this->uploads());
     }
 
-    private function trashService(): Files\Trash
+    /** @internal ModuleHost's direct line to the service (FM-15); not for adapters. */
+    public function trashService(): Files\Trash
     {
         return $this->trash ??= new Files\Trash(
             $this->ctx,
@@ -210,16 +213,6 @@ class FileManager
         $this->ctx->dlpScanner = $fn;
     }
 
-    private function purgeVersionsDir(string $disk, string $dir, $fs): void
-    {
-        $this->metaSync()->purgeVersionsDir($disk, $dir, $fs);
-    }
-
-    private function purgeTrashedVersions(string $disk, array $entry, $fs): void
-    {
-        $this->metaSync()->purgeTrashedVersions($disk, $entry, $fs);
-    }
-
     /**
      * Public, exception-safe form of the index batch for modules that issue
      * several FileManager writes on one disk (Backup's per-file
@@ -236,26 +229,6 @@ class FileManager
     public function withIndexBatch(string $disk, callable $fn)
     {
         return $this->metaSync()->withIndexBatch($disk, $fn);
-    }
-
-    private function deleteTransformCache(string $disk, string $key): void
-    {
-        $this->metaSync()->deleteTransformCache($disk, $key);
-    }
-
-    private function deleteVariantsDir(string $disk, string $dirPath): void
-    {
-        $this->metaSync()->deleteVariantsDir($disk, $dirPath);
-    }
-
-    private function variantKey(string $key, string $size): string
-    {
-        return $this->metaSync()->variantKey($key, $size);
-    }
-
-    private function deleteWatermarkBackupsDir(string $disk, string $scopedDir): void
-    {
-        $this->metaSync()->deleteWatermarkBackupsDir($disk, $scopedDir);
     }
 
     /**
@@ -288,6 +261,12 @@ class FileManager
     public function enforces(Claims $claims): bool
     {
         return $this->claims === $claims;
+    }
+
+    /** @internal Were $disks and $meta the instances this FileManager was built with? (ModuleHost::for()) */
+    public function usesStores(DiskManager $disks, MetadataRepositoryInterface $meta): bool
+    {
+        return $this->ctx->disks === $disks && $this->ctx->meta === $meta;
     }
 
     /**
@@ -405,12 +384,7 @@ class FileManager
      */
     public static function s3TypeHeaders(string $key): array
     {
-        $type = self::presignContentType($key);
-        $out = ['ContentType' => $type];
-        if (!preg_match('#^(video/|audio/|image/(?!svg))|^application/pdf$#', $type)) {
-            $out['ContentDisposition'] = 'attachment';
-        }
-        return $out;
+        return Files\MediaUrl::s3TypeHeaders($key);
     }
 
 
@@ -581,33 +555,33 @@ class FileManager
     /** The disk's filesystem, after the disk and permission gates for `$perm`. */
     public function filesystemFor(string $disk, string $perm = 'read'): \League\Flysystem\FilesystemOperator
     {
-        $this->assertDisk($disk);
-        $this->assertPerm($perm);
+        $this->access()->assertDisk($disk);
+        $this->access()->assertPerm($perm);
         return $this->ctx->disks->disk($disk);
     }
 
     /** A tenant-relative path as its real storage key (prefix applied, dot segments removed). */
     public function scopedKey(string $rel): string
     {
-        return $this->scopedPath($rel);
+        return $this->access()->scopedPath($rel);
     }
 
     /** A real storage key as the tenant-relative path the client sees (prefix stripped). */
     public function relativeKey(string $key): string
     {
-        return $this->outKey($key);
+        return $this->access()->outKey($key);
     }
 
     /** Is this storage key one the token may see: not reserved/internal and not hidden for it? */
     public function isVisibleKey(string $key): bool
     {
-        return $this->isPathVisibleToToken($key);
+        return $this->access()->isPathVisibleToToken($key);
     }
 
     /** Is a legal hold blocking this storage key? (Enforcement is license-independent.) */
     public function isHeld(string $disk, string $key): bool
     {
-        $this->assertDisk($disk);
+        $this->access()->assertDisk($disk);
         return $this->ctx->meta->holdBlocking($disk, $key) !== null;
     }
 
@@ -662,81 +636,7 @@ class FileManager
 
     public function fileMeta(string $disk, string $path): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('read');
-
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped);
-        $this->assertNotHidden($scoped);
-        $fs = $this->ctx->disks->disk($disk);
-
-        // A path with no object at all is a 404, not a 200 full of nulls: callers (the
-        // MCP write tool, any "does it exist?" probe) read a 200 as "it is there". A
-        // folder is a valid target too, reported as type 'dir' (its size/modified are
-        // null on S3/SFTP). The token's scope root always exists (the tenant's empty
-        // folder, same as /list answering 200 with no items). If the existence probe
-        // itself fails, don't turn a transient backend error into a false 404, and
-        // don't guess either: type stays null (unknown) unless a check succeeded.
-        $type = null;
-        if ($scoped === trim($this->claims->pathPrefix, '/')) {
-            $type = 'dir';
-        } else {
-            try {
-                if ($fs->fileExists($scoped)) {
-                    $type = 'file';
-                } elseif ($fs->directoryExists($scoped)) {
-                    $type = 'dir';
-                } else {
-                    throw new ApiException('File or directory not found', 404, 'not_found');
-                }
-            } catch (ApiException $e) {
-                throw $e;
-            } catch (\Throwable $e) {
-            }
-        }
-
-        // Each lookup is best-effort: some S3-compatible backends (notably Cloudflare R2)
-        // don't return a ContentType on HeadObject, which makes Flysystem's mimeType()
-        // throw. Fall back to an extension-based guess instead of failing the whole call.
-        $size = null;
-        try { $size = $fs->fileSize($scoped); } catch (\Throwable $e) {}
-
-        $mime = null;
-        try { $mime = $fs->mimeType($scoped); } catch (\Throwable $e) {}
-        if ($mime === null || $mime === '') {
-            $mime = (new \League\MimeTypeDetection\ExtensionMimeTypeDetector())
-                ->detectMimeTypeFromPath($scoped) ?? 'application/octet-stream';
-        }
-
-        $modified = null;
-        try { $modified = $fs->lastModified($scoped); } catch (\Throwable $e) {}
-
-        return [
-            'size'     => $size,
-            'mime'     => $mime,
-            'modified' => $modified,
-            'type'     => $type,
-        ];
-    }
-
-    private function scopedPath(string $path): string
-    {
-        return $this->access()->scopedPath($path);
-    }
-
-    private function outKey(string $key): string
-    {
-        return $this->access()->outKey($key);
-    }
-
-    private function isGatedLocal(array $config): bool
-    {
-        return $this->media()->isGatedLocal($config);
-    }
-
-    private function mediaRouteUrl(string $route, string $token): string
-    {
-        return $this->media()->mediaRouteUrl($route, $token);
+        return $this->listing()->fileMeta($disk, $path);
     }
 
     /**
@@ -780,51 +680,16 @@ class FileManager
         return $this->zip()->extractZip($disk, $path, $dest);
     }
 
-    private function permanentUrl(string $disk, string $path): ?string
-    {
-        return $this->media()->permanentUrl($disk, $path);
-    }
-
-    private function fileUrl(string $disk, string $path, ?string $version = null): string
-    {
-        return $this->media()->fileUrl($disk, $path, $version);
-    }
-
     /** @see Files\MediaUrl::presignContentType() */
     public static function presignContentType(string $path): string
     {
         return Files\MediaUrl::presignContentType($path);
     }
 
-    private function assertOwner(string $disk, string $scopedPath): void
-    {
-        $this->access()->assertOwner($disk, $scopedPath);
-    }
-
-    private function assertExactLocalSpelling(string $disk, string $scopedPath): void
-    {
-        $this->access()->assertExactLocalSpelling($disk, $scopedPath);
-    }
-
-    private function assertNotSystem(string $scopedPath, string $disk = ''): void
-    {
-        $this->access()->assertNotSystem($scopedPath, $disk);
-    }
-
-    private function assertNotHidden(string $scopedPath): void
-    {
-        $this->access()->assertNotHidden($scopedPath);
-    }
-
     /** Delegates to Files\AccessPolicy::isPathVisibleToToken(); the contract is documented there. */
     public function isPathVisibleToToken(string $scopedPath): bool
     {
         return $this->access()->isPathVisibleToToken($scopedPath);
-    }
-
-    private static function isGitInternalSegment(string $key): bool
-    {
-        return Files\AccessPolicy::isGitInternalSegment($key);
     }
 
     /**
@@ -852,26 +717,6 @@ class FileManager
     public static function isGuardKey(array $diskConfig, string $key): bool
     {
         return ReservedPaths::isGuardKey($diskConfig, $key);
-    }
-
-    private function assertDisk(string $disk): void
-    {
-        $this->access()->assertDisk($disk);
-    }
-
-    private function assertPerm(string $perm): void
-    {
-        $this->access()->assertPerm($perm);
-    }
-
-    private function assertFileLeaf(string $scopedKey): void
-    {
-        $this->names()->assertFileLeaf($scopedKey);
-    }
-
-    private function assertNameNotHidden(string $name): void
-    {
-        $this->names()->assertNameNotHidden($name);
     }
 
     /** Delegates to Files\NamePolicy::validateUploadName(); the contract is documented there. */
@@ -908,11 +753,6 @@ class FileManager
     public function assertCanUseScopedPath(string $disk, string $scopedPath): string
     {
         return $this->access()->assertCanUseScopedPath($disk, $scopedPath);
-    }
-
-    private function assertNoHoldIfExists(string $disk, string $scopedPath): void
-    {
-        $this->access()->assertNoHoldIfExists($disk, $scopedPath);
     }
 
     /**

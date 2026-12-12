@@ -113,11 +113,11 @@ function makeFM(array $diskConfigs): FileManager
     return new FileManager($dm, $claims, new NullMetaRepo());
 }
 
-/** Call the private fileUrl() via reflection. */
+/** Call MediaUrl::fileUrl() via the facade's private media() accessor. */
 function fileUrl(FileManager $fm, string $disk, string $path): string
 {
-    $ref = new ReflectionMethod($fm, 'fileUrl');
-    return (string) $ref->invoke($fm, $disk, $path);
+    $media = (new ReflectionMethod($fm, 'media'))->invoke($fm);
+    return (string) $media->fileUrl($disk, $path);
 }
 
 $DUMMY = [

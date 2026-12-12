@@ -10,6 +10,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/_helpers/source.php';
 
 use FluxFiles\ApiException;
 use FluxFiles\Claims;
@@ -92,11 +93,57 @@ test('MED-2: validateScopedPath/validateUserPath are disk-aware for the SFTP .gi
 test('MED-2: extractZip checks every entry target with the disk (source guard)', function () {
     // The extract moved out of FileManager into Files\Zip; the guard must sit in the extract itself
     // (other Files\* parts carry the same call, so scan Zip.php and the extractZip body only).
-    $src = (string) file_get_contents(__DIR__ . '/../../api/Files/Zip.php');
+    // Comments are stripped first: a commented-out guard must not satisfy the needle.
+    $src = fluxCodeOnly(__DIR__ . '/../../api/Files/Zip.php');
     $src = substr($src, (int) strpos($src, 'function extractZip('));
-    assertTrue(strpos($src, '$this->assertNotSystem($target, $disk);') !== false, 'per-entry disk-aware guard present');
-    $guard = (string) file_get_contents(__DIR__ . '/../../api/Files/WriteGuard.php');
+    assertTrue(preg_match('/^[ \t]*\$this->access->assertNotSystem\(\$target, \$disk\);/m', $src) === 1, 'per-entry disk-aware guard present');
+    $guard = fluxCodeOnly(__DIR__ . '/../../api/Files/WriteGuard.php');
     assertTrue(strpos($guard, '$this->access->validateScopedPath($intent->key, $intent->disk)') !== false, 'module write helpers re-validate');
+});
+
+test('MED-2: extract refuses an entry that lands on a disk-root guard file (per-entry assertNotSystem)', function () {
+    // Reachable ONLY through the per-entry disk-aware guard: the entry's relative name passes
+    // ReservedPaths/ext checks, the destination is the disk root, and guard.txt is a configured
+    // hidden_files key. Without the guard the archive silently overwrites the adapter's file.
+    $root = sys_get_temp_dir() . '/fluxfiles-sf-guard-' . uniqid();
+    mkdir($root, 0777, true);
+    $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root, 'url' => '/s', 'hidden_files' => ['guard.txt']]]);
+    $claims = new Claims('u1', ['read', 'write', 'delete'], ['local'], '', 50, null, 0, false);
+    $claims->showHidden = true;
+    $fm = new FileManager($dm, $claims, new StorageMetadataHandler($dm));
+    file_put_contents($root . '/guard.txt', 'ORIGINAL');
+    foreach (['guard.txt', 'GUARD.txt'] as $entry) {
+        $z = new \ZipArchive();
+        @unlink($root . '/a.zip');
+        $z->open($root . '/a.zip', \ZipArchive::CREATE);
+        $z->addFromString($entry, 'PLANTED');
+        $z->close();
+        expectCode('system_path', fn () => $fm->extractZip('local', 'a.zip', '/'));
+        assertTrue(file_get_contents($root . '/guard.txt') === 'ORIGINAL', "{$entry}: guard file untouched");
+    }
+    assertTrue(!is_file($root . '/GUARD (1).txt'), 'no renamed copy either');
+});
+
+test('S3 presign headers: active-content types are forced to attachment, media/pdf stay inline', function () {
+    foreach (['x.html', 'x.htm', 'x.svg', 'x.xml', 'x.xhtml', 'x.js', 'x.txt', 'x.zip'] as $k) {
+        $h = \FluxFiles\Files\MediaUrl::s3TypeHeaders($k);
+        assertTrue(($h['ContentDisposition'] ?? '') === 'attachment', "{$k} must be attachment");
+    }
+    foreach (['x.png' => 'image/png', 'x.mp4' => 'video/mp4', 'x.mp3' => 'audio/mpeg', 'x.pdf' => 'application/pdf'] as $k => $type) {
+        $h = \FluxFiles\Files\MediaUrl::s3TypeHeaders($k);
+        assertTrue(!isset($h['ContentDisposition']) && $h['ContentType'] === $type, "{$k} stays inline");
+    }
+    // Type comes from the extension, never from the stored object.
+    assertTrue(\FluxFiles\Files\MediaUrl::s3TypeHeaders('photo.png')['ContentType'] === 'image/png', 'type from extension');
+});
+
+test('fileMeta refuses the _fluxfiles system namespace (assertNotSystem, not just assertNotHidden)', function () {
+    // showHidden=true so the dotfile guard cannot be what refuses it.
+    [$fm, , $root] = sfEnv(['showHidden' => true]);
+    mkdir($root . '/_fluxfiles', 0777, true);
+    file_put_contents($root . '/_fluxfiles/trash.json', '{}');
+    expectCode('system_path', fn () => $fm->fileMeta('local', '_fluxfiles/trash.json'));
+    expectCode('system_path', fn () => $fm->fileMeta('local', '_FLUXFILES/trash.json'));
 });
 
 // ── LOW-MED-5: inflated bytes capped at the declared size ───────────────────

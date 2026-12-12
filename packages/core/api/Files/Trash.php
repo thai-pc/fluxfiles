@@ -41,179 +41,14 @@ final class Trash
         $this->transfer = $transfer;
     }
 
-    private function assertDisk(string $disk): void
-    {
-        $this->access->assertDisk($disk);
-    }
-
-    private function assertPerm(string $perm): void
-    {
-        $this->access->assertPerm($perm);
-    }
-
-    private function scopedPath(string $path): string
-    {
-        return $this->access->scopedPath($path);
-    }
-
-    private function outKey(string $key): string
-    {
-        return $this->access->outKey($key);
-    }
-
-    private function assertNotSystem(string $scopedPath, string $disk = ''): void
-    {
-        $this->access->assertNotSystem($scopedPath, $disk);
-    }
-
-    private function assertNotHidden(string $scopedPath): void
-    {
-        $this->access->assertNotHidden($scopedPath);
-    }
-
-    private function isHiddenForToken(string $scopedPath): bool
-    {
-        return $this->access->isHiddenForToken($scopedPath);
-    }
-
-    private function assertOwner(string $disk, string $scopedPath): void
-    {
-        $this->access->assertOwner($disk, $scopedPath);
-    }
-
-    private function assertOwnsTree(string $disk, string $scopedDir, bool $failClosed = false): void
-    {
-        $this->access->assertOwnsTree($disk, $scopedDir, $failClosed);
-    }
-
-    private function assertNotDiskRoot(string $scopedKey): void
-    {
-        $this->access->assertNotDiskRoot($scopedKey);
-    }
-
-    private function assertNoActiveHold(string $disk, string $scopedPath): void
-    {
-        $this->access->assertNoActiveHold($disk, $scopedPath);
-    }
-
-    private function assertScopedKeyInScope(string $scopedKey): void
-    {
-        $this->access->assertScopedKeyInScope($scopedKey);
-    }
-
-    private function assertRelocationExt(string $scopedFrom, string $scopedTo): void
-    {
-        $this->names->assertRelocationExt($scopedFrom, $scopedTo);
-    }
-
-    private function assertSafeFilename(string $name): void
-    {
-        $this->names->assertSafeFilename($name);
-    }
-
-    private function assertTargetAvailable($fs, string $target): void
-    {
-        $this->names->assertTargetAvailable($fs, $target);
-    }
-
-    private function assertValidName(string $name, bool $checkChars = true): void
-    {
-        $this->names->assertValidName($name, $checkChars);
-    }
-
-    private function existingSize($fs, string $key): ?int
-    {
-        return $this->guard->existingSize($fs, $key);
-    }
-
-    private function purgeVersions(string $disk, string $scopedKey, $fs): void
-    {
-        $this->metaSync->purgeVersions($disk, $scopedKey, $fs);
-    }
-
-    private function moveVersions(string $disk, string $fromKey, string $toKey, $fs): void
-    {
-        $this->metaSync->moveVersions($disk, $fromKey, $toKey, $fs);
-    }
-
-    private function moveVersionsDir(string $disk, string $fromDir, string $toDir, $fs): void
-    {
-        $this->metaSync->moveVersionsDir($disk, $fromDir, $toDir, $fs);
-    }
-
-    private function purgeVersionsDir(string $disk, string $dir, $fs): void
-    {
-        $this->metaSync->purgeVersionsDir($disk, $dir, $fs);
-    }
-
-    private function purgeTrashedVersions(string $disk, array $entry, $fs): void
-    {
-        $this->metaSync->purgeTrashedVersions($disk, $entry, $fs);
-    }
-
-    private function safeRel(string $rel): string
-    {
-        return $this->metaSync->safeRel($rel);
-    }
-
-    private function bulkOpen(string $disk): array
-    {
-        return $this->metaSync->bulkOpen($disk);
-    }
-
-    private function bulkTick(string $disk, array &$b): void
-    {
-        $this->metaSync->bulkTick($disk, $b);
-    }
-
-    private function bulkClose(string $disk, array &$b): void
-    {
-        $this->metaSync->bulkClose($disk, $b);
-    }
-
-    private function deleteTransformCache(string $disk, string $key): void
-    {
-        $this->metaSync->deleteTransformCache($disk, $key);
-    }
-
-    private function deleteVariants(string $disk, string $key): void
-    {
-        $this->metaSync->deleteVariants($disk, $key);
-    }
-
-    private function deleteVariantsDir(string $disk, string $dirPath): void
-    {
-        $this->metaSync->deleteVariantsDir($disk, $dirPath);
-    }
-
-    private function variantKey(string $key, string $size): string
-    {
-        return $this->metaSync->variantKey($key, $size);
-    }
-
-    private function deleteWatermarkBackup(string $disk, string $scopedKey, $fs = null): void
-    {
-        $this->metaSync->deleteWatermarkBackup($disk, $scopedKey, $fs);
-    }
-
-    private function deleteWatermarkBackupsDir(string $disk, string $scopedDir): void
-    {
-        $this->metaSync->deleteWatermarkBackupsDir($disk, $scopedDir);
-    }
-
-    private function moveDirectoryTree(string $disk, $fs, string $from, string $to): void
-    {
-        $this->transfer->moveDirectoryTree($disk, $fs, $from, $to);
-    }
-
     public function delete(string $disk, string $path): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
-        $scoped = $this->scopedPath($path);
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
+        $scoped = $this->access->scopedPath($path);
         // A token that can't see a dotfile can't delete it by name either (module
         // sweeps call deleteScoped() directly and are not affected).
-        $this->assertNotHidden($scoped);
+        $this->access->assertNotHidden($scoped);
 
         return $this->deleteScoped($disk, $scoped);
     }
@@ -226,13 +61,13 @@ final class Trash
      */
     private function deleteScoped(string $disk, string $scoped): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
-        $this->assertScopedKeyInScope($scoped);
-        $this->assertNotSystem($scoped, $disk);
-        $this->assertOwner($disk, $scoped);
-        $this->assertNotDiskRoot($scoped);
-        $this->assertNoActiveHold($disk, $scoped);
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
+        $this->access->assertScopedKeyInScope($scoped);
+        $this->access->assertNotSystem($scoped, $disk);
+        $this->access->assertOwner($disk, $scoped);
+        $this->access->assertNotDiskRoot($scoped);
+        $this->access->assertNoActiveHold($disk, $scoped);
         $fs = $this->ctx->disks->disk($disk);
 
         $isDir = false;
@@ -251,21 +86,21 @@ final class Trash
         }
 
         if ($isDir) {
-            $this->assertOwnsTree($disk, $scoped);
+            $this->access->assertOwnsTree($disk, $scoped);
         }
 
         try {
             if ($isDir) {
-                $this->deleteVariantsDir($disk, $scoped);
-                $this->deleteWatermarkBackupsDir($disk, $scoped);
-                $this->purgeVersionsDir($disk, $scoped, $fs); // walk BEFORE the tree is gone
+                $this->metaSync->deleteVariantsDir($disk, $scoped);
+                $this->metaSync->deleteWatermarkBackupsDir($disk, $scoped);
+                $this->metaSync->purgeVersionsDir($disk, $scoped, $fs); // walk BEFORE the tree is gone
                 $fs->deleteDirectory($scoped);
                 $this->ctx->meta->deleteChildren($disk, $scoped);
                 $this->ctx->meta->deleteDirPrefix($disk, $scoped);
             } else {
-                $this->deleteVariants($disk, $scoped);
-                $this->deleteWatermarkBackup($disk, $scoped);
-                $this->purgeVersions($disk, $scoped, $fs);
+                $this->metaSync->deleteVariants($disk, $scoped);
+                $this->metaSync->deleteWatermarkBackup($disk, $scoped);
+                $this->metaSync->purgeVersions($disk, $scoped, $fs);
                 $fs->delete($scoped);
                 $this->ctx->meta->delete($disk, $scoped);
             }
@@ -284,10 +119,10 @@ final class Trash
      */
     public function trash(string $disk, string $path): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
-        $scoped = $this->scopedPath($path);
-        $this->assertNotHidden($scoped);   // same rule as delete()
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotHidden($scoped);   // same rule as delete()
 
         return $this->trashScoped($disk, $scoped);
     }
@@ -322,15 +157,15 @@ final class Trash
     /** trash() for an already-scoped key — see deleteScoped() for why. */
     private function trashScoped(string $disk, string $scoped): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
-        $this->assertScopedKeyInScope($scoped);
-        $this->assertNotSystem($scoped, $disk);
-        $this->assertOwner($disk, $scoped);
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
+        $this->access->assertScopedKeyInScope($scoped);
+        $this->access->assertNotSystem($scoped, $disk);
+        $this->access->assertOwner($disk, $scoped);
         // Covers both the file and directory branches below (trashDirectory() is a
         // private helper only ever reached through here).
-        $this->assertNotDiskRoot($scoped);
-        $this->assertNoActiveHold($disk, $scoped);
+        $this->access->assertNotDiskRoot($scoped);
+        $this->access->assertNoActiveHold($disk, $scoped);
 
         // A corrupt trash manifest cannot take the new entry: refuse BEFORE anything moves.
         if ($this->ctx->meta instanceof Metadata\TrashPreflight) {
@@ -369,9 +204,9 @@ final class Trash
         $movedVariants = [];
         // Resized copies served by /img would stay at the old path while the file sits in
         // the trash; drop them (rebuilt on demand after a restore).
-        $this->deleteTransformCache($disk, $scoped);
+        $this->metaSync->deleteTransformCache($disk, $scoped);
         foreach (['thumb', 'medium', 'large'] as $vsize) {
-            $vk = $this->variantKey($scoped, $vsize);
+            $vk = $this->metaSync->variantKey($scoped, $vsize);
             try {
                 if ($fs->fileExists($vk)) {
                     $fs->move($vk, $trashDir . '/v/' . $vsize . '.webp');
@@ -386,10 +221,10 @@ final class Trash
         // columns — so restore/purge simply try the trash key AND the legacy
         // original key; the versioning module ignores a key with no history and
         // never takes history from under a live file.)
-        $this->moveVersions($disk, $scoped, $trashDir . '/' . $basename, $fs);
+        $this->metaSync->moveVersions($disk, $scoped, $trashDir . '/' . $basename, $fs);
         // The pre-watermark original is dropped on trash (documented: a restored file
         // keeps its burned-in mark and cannot "remove watermark").
-        $this->deleteWatermarkBackup($disk, $scoped);
+        $this->metaSync->deleteWatermarkBackup($disk, $scoped);
 
         // Drop the active metadata; the trash entry (written last) is the commit point.
         $this->ctx->meta->delete($disk, $scoped);
@@ -431,7 +266,7 @@ final class Trash
      */
     private function trashDirectory(string $disk, string $scoped, string $id, string $trashDir, $fs): array
     {
-        $this->assertOwnsTree($disk, $scoped);
+        $this->access->assertOwnsTree($disk, $scoped);
 
         // Walk first: the relocation below would disturb a recursive listing, and
         // per-file metadata has to be snapshotted while it is still in the index.
@@ -464,15 +299,15 @@ final class Trash
         // subdirectories travel into the payload and the source is only dropped
         // once the payload is in place.
         try {
-            $this->moveDirectoryTree($disk, $fs, $scoped, $trashDir . '/payload');
+            $this->transfer->moveDirectoryTree($disk, $fs, $scoped, $trashDir . '/payload');
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: trash failed (trash_failed) — ' . $e->getMessage());
             throw new ApiException('Trash failed', 500, 'trash_failed');
         }
         $this->setTrashVisibility($disk, $fs, $trashDir . '/payload', true, 'private');
 
-        $this->moveVersionsDir($disk, $scoped, $trashDir . '/payload', $fs); // see the file case
-        $this->deleteWatermarkBackupsDir($disk, $scoped);
+        $this->metaSync->moveVersionsDir($disk, $scoped, $trashDir . '/payload', $fs); // see the file case
+        $this->metaSync->deleteWatermarkBackupsDir($disk, $scoped);
 
         $this->ctx->meta->deleteChildren($disk, $scoped);
         $this->ctx->meta->deleteDirPrefix($disk, $scoped);
@@ -492,7 +327,7 @@ final class Trash
         } catch (\Throwable $e) {
             // Same as the file case: relocate the tree back so nothing is orphaned.
             try {
-                $this->moveDirectoryTree($disk, $fs, $trashDir . '/payload', $scoped);
+                $this->transfer->moveDirectoryTree($disk, $fs, $trashDir . '/payload', $scoped);
                 foreach ($files as $f) {
                     if (!empty($f['meta'])) {
                         $this->ctx->meta->save($disk, $scoped . '/' . $f['rel'], $f['meta']);
@@ -512,11 +347,11 @@ final class Trash
     /** Restore a trashed file or directory to its original key (or $newPath). */
     public function restore(string $disk, string $id, ?string $newPath = null): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
         // A restore puts bytes back on the disk, so it is a write as much as it
         // is an undo — without this a delete-only token could land a file.
-        $this->assertPerm('write');
+        $this->access->assertPerm('write');
         $this->assertSafeTrashId($id);
 
         $entry = $this->ctx->meta->getTrash($disk, $id);
@@ -527,21 +362,21 @@ final class Trash
 
         $origin = (string) ($entry['original_key'] ?? '');
         $target = ($newPath !== null && $newPath !== '')
-            ? $this->scopedPath($newPath)
+            ? $this->access->scopedPath($newPath)
             : $origin;
-        $this->assertNotSystem($target, $disk);
+        $this->access->assertNotSystem($target, $disk);
         // A caller-chosen name follows the full name rule; a manifest name only the
         // length rule (it may predate the character rule, and must stay restorable).
-        $this->assertValidName(basename($target), $newPath !== null && $newPath !== '');
+        $this->names->assertValidName(basename($target), $newPath !== null && $newPath !== '');
         // show_hidden=false: a trashed dotfile must not come back under a
         // visible name (nor anything be restored as a dotfile).
-        $this->assertNotHidden($origin);
-        $this->assertNotHidden($target);
+        $this->access->assertNotHidden($origin);
+        $this->access->assertNotHidden($target);
         // A hold binds to the tenant-visible path and outlives a soft-delete
         // (purgeTrash() checks the same key) — restoring is a relocation of the
         // held record, refused like move()'s source. Source-side only, as in
         // move(): the target can't exist yet (assertTargetAvailable below).
-        $this->assertNoActiveHold($disk, $origin);
+        $this->access->assertNoActiveHold($disk, $origin);
 
         // Restore is a relocation out of the trash, so it gets the same
         // extension rules as rename/move/copy. Without them a caller could
@@ -550,13 +385,13 @@ final class Trash
         // Directories have no extension (mirroring rename), but their name is
         // still checked for a dangerous double extension.
         if (!empty($entry['is_dir'])) {
-            $this->assertSafeFilename(basename($target));
+            $this->names->assertSafeFilename(basename($target));
         } else {
-            $this->assertRelocationExt((string) ($entry['original_key'] ?? $target), $target);
+            $this->names->assertRelocationExt((string) ($entry['original_key'] ?? $target), $target);
         }
 
         $fs = $this->ctx->disks->disk($disk);
-        $this->assertTargetAvailable($fs, $target);
+        $this->names->assertTargetAvailable($fs, $target);
 
         $trashDir = '_fluxfiles/trash/' . $id;
         $this->assertRestoreFits($disk, $entry, $trashDir, $fs);
@@ -579,7 +414,7 @@ final class Trash
             $src = $trashDir . '/v/' . $vsize . '.webp';
             try {
                 if ($fs->fileExists($src)) {
-                    $fs->move($src, $this->variantKey($target, (string) $vsize));
+                    $fs->move($src, $this->metaSync->variantKey($target, (string) $vsize));
                 }
             } catch (\Throwable $e) { /* best effort */ }
         }
@@ -591,14 +426,14 @@ final class Trash
         // entry trashed before that still has it under the original key: re-key it
         // too when restoring somewhere new (a no-op when there is none, and the
         // module refuses to take it from under a live file).
-        $this->moveVersions($disk, $trashDir . '/' . $payloadName, $target, $fs);
-        $this->moveVersions($disk, (string) ($entry['original_key'] ?? $target), $target, $fs);
+        $this->metaSync->moveVersions($disk, $trashDir . '/' . $payloadName, $target, $fs);
+        $this->metaSync->moveVersions($disk, (string) ($entry['original_key'] ?? $target), $target, $fs);
         $this->ctx->meta->trackParents($disk, $target);
 
         try { $fs->deleteDirectory($trashDir); } catch (\Throwable $e) { /* best effort */ }
         $this->ctx->meta->removeTrash($disk, $id);
 
-        return ['restored' => true, 'key' => $this->outKey($target)];
+        return ['restored' => true, 'key' => $this->access->outKey($target)];
     }
 
     /**
@@ -621,7 +456,7 @@ final class Trash
 
         if ($hasPayload) {
             try {
-                $this->moveDirectoryTree($disk, $fs, $payload, $target);
+                $this->transfer->moveDirectoryTree($disk, $fs, $payload, $target);
             } catch (\Throwable $e) {
                 \FluxFiles\Log::warn('FluxFiles: restore failed (restore_failed) — ' . $e->getMessage());
                 throw new ApiException('Restore failed', 500, 'restore_failed');
@@ -634,21 +469,21 @@ final class Trash
         }
 
         // One index/dirs write for the whole folder, not one per entry (see bulkOpen()).
-        $bulk = $this->bulkOpen($disk);
+        $bulk = $this->metaSync->bulkOpen($disk);
         try {
             foreach (($entry['dirs'] ?? []) as $d) {
-                $rel = $this->safeRel((string) $d); // strip any traversal
+                $rel = $this->metaSync->safeRel((string) $d); // strip any traversal
                 if ($rel === '') {
                     continue;
                 }
                 try { $fs->createDirectory($target . '/' . $rel); } catch (\Throwable $e) { /* best effort */ }
                 // trackDir ignores reserved segments, so `_variants/` stays out of the index.
                 $this->ctx->meta->trackDir($disk, $target . '/' . $rel);
-                $this->bulkTick($disk, $bulk);
+                $this->metaSync->bulkTick($disk, $bulk);
             }
 
             foreach (($entry['files'] ?? []) as $f) {
-                $rel = $this->safeRel((string) ($f['rel'] ?? '')); // strip any traversal
+                $rel = $this->metaSync->safeRel((string) ($f['rel'] ?? '')); // strip any traversal
                 if ($rel === '') {
                     continue;
                 }
@@ -660,25 +495,25 @@ final class Trash
                 if (strpos($rel, '_variants/') === false) {
                     $this->ctx->meta->trackParents($disk, $dst);
                 }
-                $this->bulkTick($disk, $bulk);
+                $this->metaSync->bulkTick($disk, $bulk);
             }
             $this->ctx->meta->trackDir($disk, $target);
         } finally {
-            $this->bulkClose($disk, $bulk);
+            $this->metaSync->bulkClose($disk, $bulk);
         }
         // Same as the file case: history comes back from the trash payload, and an
         // older entry's history is re-keyed from the original path when restoring
         // somewhere new.
-        $this->moveVersionsDir($disk, $payload, $target, $fs);
+        $this->metaSync->moveVersionsDir($disk, $payload, $target, $fs);
         $origin = rtrim((string) ($entry['original_key'] ?? $target), '/');
         if ($origin !== $target) {
-            $this->moveVersionsDir($disk, $origin, $target, $fs);
+            $this->metaSync->moveVersionsDir($disk, $origin, $target, $fs);
         }
 
         try { $fs->deleteDirectory($trashDir); } catch (\Throwable $e) { /* best effort */ }
         $this->ctx->meta->removeTrash($disk, $id);
 
-        return ['restored' => true, 'key' => $this->outKey($target)];
+        return ['restored' => true, 'key' => $this->access->outKey($target)];
     }
 
     /**
@@ -714,7 +549,7 @@ final class Trash
             }
         } else {
             $payload = $trashDir . '/' . basename((string) ($entry['basename'] ?? ''));
-            $bytes = $this->existingSize($fs, $payload) ?? (int) ($entry['size'] ?? 0);
+            $bytes = $this->guard->existingSize($fs, $payload) ?? (int) ($entry['size'] ?? 0);
             $files = 1;
         }
         if (trim($this->ctx->claims->pathPrefix, '/') === '') {
@@ -730,8 +565,8 @@ final class Trash
     /** List trash entries the caller may see (scoped to prefix + owner). */
     public function listTrash(string $disk): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
         $out = [];
         foreach ($this->ctx->meta->allTrash($disk) as $id => $e) {
             // An all-digit trash id comes back as an int array key; removeTrash() and
@@ -743,7 +578,7 @@ final class Trash
             $out[] = [
                 'trash_id'     => $id,
                 'name'         => $e['basename'] ?? basename((string) ($e['original_key'] ?? '')),
-                'original_key' => $this->outKey((string) ($e['original_key'] ?? '')),
+                'original_key' => $this->access->outKey((string) ($e['original_key'] ?? '')),
                 'is_dir'       => !empty($e['is_dir']),
                 'size'         => $e['size'] ?? 0,
                 'deleted_at'   => $e['deleted_at'] ?? 0,
@@ -757,8 +592,8 @@ final class Trash
     /** Permanently delete one trash item. */
     public function purgeTrash(string $disk, string $id): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
         $this->assertSafeTrashId($id);
         $entry = $this->ctx->meta->getTrash($disk, $id);
         if ($entry === null) {
@@ -768,13 +603,13 @@ final class Trash
         // A hold binds to the tenant-visible path, so it must still apply after
         // the file has been soft-deleted — check the trash entry's ORIGINAL key,
         // not the internal _fluxfiles/trash/<id>/… path it currently lives at.
-        $this->assertNoActiveHold($disk, (string) ($entry['original_key'] ?? ''));
+        $this->access->assertNoActiveHold($disk, (string) ($entry['original_key'] ?? ''));
 
         $fs = $this->ctx->disks->disk($disk);
         // Permanent delete → the version history (Versioning module) goes too,
         // same as `/delete`; otherwise "trash then purge" leaves the old bytes
         // restorable under `_fluxfiles/versions/` (erasure + storage leak).
-        $this->purgeTrashedVersions($disk, ['_id' => $id] + $entry, $fs);
+        $this->metaSync->purgeTrashedVersions($disk, ['_id' => $id] + $entry, $fs);
         // Drop the manifest entry only once the bytes are really gone; a failed delete
         // keeps the entry so the purge can be retried (it used to orphan the payload).
         try {
@@ -796,14 +631,14 @@ final class Trash
      */
     public function emptyTrash(string $disk): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
         $fs = $this->ctx->disks->disk($disk);
         $n = 0;
         $held = 0;
         $failed = 0;
         // trash.json is rewritten once per batch window, not once per purged item.
-        $bulk = $this->bulkOpen($disk);
+        $bulk = $this->metaSync->bulkOpen($disk);
         try {
             foreach ($this->ctx->meta->allTrash($disk) as $id => $e) {
                 $id = (string) $id; // see listTrash(): all-digit ids arrive as int keys
@@ -814,7 +649,7 @@ final class Trash
                     $held++;
                     continue;
                 }
-                $this->purgeTrashedVersions($disk, ['_id' => (string) $id] + $e, $fs); // permanent → history goes too
+                $this->metaSync->purgeTrashedVersions($disk, ['_id' => (string) $id] + $e, $fs); // permanent → history goes too
                 try {
                     $fs->deleteDirectory('_fluxfiles/trash/' . $id);
                 } catch (\Throwable $ex) {
@@ -825,10 +660,10 @@ final class Trash
                 }
                 $this->ctx->meta->removeTrash($disk, $id);
                 $n++;
-                $this->bulkTick($disk, $bulk);
+                $this->metaSync->bulkTick($disk, $bulk);
             }
         } finally {
-            $this->bulkClose($disk, $bulk);
+            $this->metaSync->bulkClose($disk, $bulk);
         }
         $out = ['purged' => $n, 'held' => $held];
         if ($failed > 0) {
@@ -860,7 +695,7 @@ final class Trash
             return false;
         }
         // A trashed dotfile stays out of a token's trash list, as it was out of its listing.
-        if ($this->isHiddenForToken((string) ($entry['original_key'] ?? ''))) {
+        if ($this->access->isHiddenForToken((string) ($entry['original_key'] ?? ''))) {
             return false;
         }
         return true;
@@ -892,9 +727,9 @@ final class Trash
         if ($mode !== 'trash' && $mode !== 'delete') {
             throw new \InvalidArgumentException("removeKeys mode must be 'trash' or 'delete'");
         }
-        $this->assertDisk($disk);
-        $this->assertPerm('delete');
-        $bulk = $this->bulkOpen($disk);
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('delete');
+        $bulk = $this->metaSync->bulkOpen($disk);
         try {
             foreach ($keys as $key) {
                 $key = (string) $key;
@@ -904,11 +739,11 @@ final class Trash
                 } catch (ApiException $e) {
                     $error = $e;
                 }
-                $each($key, $this->outKey($key), $error);
-                $this->bulkTick($disk, $bulk);
+                $each($key, $this->access->outKey($key), $error);
+                $this->metaSync->bulkTick($disk, $bulk);
             }
         } finally {
-            $this->bulkClose($disk, $bulk);
+            $this->metaSync->bulkClose($disk, $bulk);
         }
     }
 }

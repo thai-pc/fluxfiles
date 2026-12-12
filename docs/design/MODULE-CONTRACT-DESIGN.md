@@ -50,13 +50,13 @@ The [integration contract](../reference/INTEGRATION-CONTRACT.md) already says "a
 
 ### 2. `ModuleHost`: the one object a module gets from core
 
-`FluxFiles\ModuleHost` is a `final` class created per request by core. Modules receive it instead of `FileManager`, `DiskManager`, `Claims` and the metadata repository. It exposes exactly the surface the survey found, under stable names, and delegates to whichever core service owns each part today. After item 6, those services are the split pieces of `FileManager`.
+`FluxFiles\ModuleHost` is a `final` class created per request by core. Modules receive it instead of `FileManager`, `DiskManager`, `Claims` and the metadata repository. It exposes exactly the surface the survey found, under stable names, and calls the owning `Files\*` service directly (not the `FileManager` facade; the facade keeps its public methods for adapters).
 
 | Group | Methods (delegate today) |
 |---|---|
 | Identity | `claims(): Claims`. `Claims` itself stays the module-facing view of the token; item 7, the claim registry, narrows it later. |
 | Paths | `validateUserPath`, `assertCanUse`, `assertCanModify`, `assertCanReadTree`, `scopedKey`, `relativeKey`, `isVisibleKey`, `isReserved` (→ `ReservedPaths`), `isHeld` |
-| Storage | `filesystem(disk)` (→ `filesystemFor`), `diskConfig(disk)`, `presignGetUrl(...)`, `visibleFiles(...)` |
+| Storage | `filesystem(disk)` (→ `AccessPolicy` disk and permission gates, then the disk), `diskConfig(disk)`, `presignGetUrl(...)`, `visibleFiles(...)` |
 | Writes | `upload` (an Intake drop on a `forPublic()` host), `writeFile`, `writeStream` (they run the whole write guard incl. `owner_only`; still call `assertCanModify` first to get the safe key before reading the old bytes), `attachDerivedFile`, `attachCopiedFile`, `removeKeys`, `withIndexBatch` |
 | Metadata | `metadata(): MetadataRepositoryInterface` (holds, audit purge, owner lookups) |
 | Policy | `retentionRules()`. This replaces the reflection read of `FileManager::$claims`. |

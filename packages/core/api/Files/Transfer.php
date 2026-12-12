@@ -38,166 +38,6 @@ final class Transfer
         $this->media = $media;
     }
 
-    private function assertDisk(string $disk): void
-    {
-        $this->access->assertDisk($disk);
-    }
-
-    private function assertPerm(string $perm): void
-    {
-        $this->access->assertPerm($perm);
-    }
-
-    private function scopedPath(string $path): string
-    {
-        return $this->access->scopedPath($path);
-    }
-
-    private function outKey(string $key): string
-    {
-        return $this->access->outKey($key);
-    }
-
-    private function assertNotSystem(string $scopedPath, string $disk = ''): void
-    {
-        $this->access->assertNotSystem($scopedPath, $disk);
-    }
-
-    private function assertNotHidden(string $scopedPath): void
-    {
-        $this->access->assertNotHidden($scopedPath);
-    }
-
-    private function assertOwner(string $disk, string $scopedPath): void
-    {
-        $this->access->assertOwner($disk, $scopedPath);
-    }
-
-    private function assertOwnsTree(string $disk, string $scopedDir, bool $failClosed = false): void
-    {
-        $this->access->assertOwnsTree($disk, $scopedDir, $failClosed);
-    }
-
-    private function assertNotDiskRoot(string $scopedKey): void
-    {
-        $this->access->assertNotDiskRoot($scopedKey);
-    }
-
-    private function assertNotTenantRoot(string $scopedKey): void
-    {
-        $this->access->assertNotTenantRoot($scopedKey);
-    }
-
-    private function assertNoActiveHold(string $disk, string $scopedPath): void
-    {
-        $this->access->assertNoActiveHold($disk, $scopedPath);
-    }
-
-    private function assertScopedKeyInScope(string $scopedKey): void
-    {
-        $this->access->assertScopedKeyInScope($scopedKey);
-    }
-
-    private function assertRelocationExt(string $scopedFrom, string $scopedTo): void
-    {
-        $this->names->assertRelocationExt($scopedFrom, $scopedTo);
-    }
-
-    private function assertSafeFilename(string $name): void
-    {
-        $this->names->assertSafeFilename($name);
-    }
-
-    private function assertTargetAvailable($fs, string $target): void
-    {
-        $this->names->assertTargetAvailable($fs, $target);
-    }
-
-    private function assertValidName(string $name, bool $checkChars = true): void
-    {
-        $this->names->assertValidName($name, $checkChars);
-    }
-
-    private function quotaCheck(string $disk, int $bytes, int $files): void
-    {
-        $this->guard->quotaCheck($disk, $bytes, $files);
-    }
-
-    private function copyScanNeeds($fs, string $scopedPath): array
-    {
-        return $this->guard->copyScanNeeds($fs, $scopedPath);
-    }
-
-    private function stageScannedCopy($fs, string $scopedPath): ?string
-    {
-        return $this->guard->stageScannedCopy($fs, $scopedPath);
-    }
-
-    private function writeCopyStream($srcFs, string $srcKey, $dstFs, string $dstKey, ?string $scannedTmp, array $config): void
-    {
-        $this->guard->writeCopyStream($srcFs, $srcKey, $dstFs, $dstKey, $scannedTmp, $config);
-    }
-
-    private function purgeVersions(string $disk, string $scopedKey, $fs): void
-    {
-        $this->metaSync->purgeVersions($disk, $scopedKey, $fs);
-    }
-
-    private function moveVersions(string $disk, string $fromKey, string $toKey, $fs): void
-    {
-        $this->metaSync->moveVersions($disk, $fromKey, $toKey, $fs);
-    }
-
-    private function moveVersionsDir(string $disk, string $fromDir, string $toDir, $fs): void
-    {
-        $this->metaSync->moveVersionsDir($disk, $fromDir, $toDir, $fs);
-    }
-
-    private function copyMetadata(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $sameBytes = true, ?array $srcMeta = null, bool $fresh = false, bool $moved = false): void
-    {
-        $this->metaSync->copyMetadata($srcDisk, $srcKey, $dstDisk, $dstKey, $sameBytes, $srcMeta, $fresh, $moved);
-    }
-
-    private function s3WriteConfig(string $disk, string $key, array $data): array
-    {
-        return $this->metaSync->s3WriteConfig($disk, $key, $data);
-    }
-
-    private function moveMetadata(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, ?array $srcMeta = null): void
-    {
-        $this->metaSync->moveMetadata($srcDisk, $srcKey, $dstDisk, $dstKey, $srcMeta);
-    }
-
-    private function copyVariants(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey): void
-    {
-        $this->metaSync->copyVariants($srcDisk, $srcKey, $dstDisk, $dstKey);
-    }
-
-    private function moveVariants(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey): void
-    {
-        $this->metaSync->moveVariants($srcDisk, $srcKey, $dstDisk, $dstKey);
-    }
-
-    private function deleteVariants(string $disk, string $key): void
-    {
-        $this->metaSync->deleteVariants($disk, $key);
-    }
-
-    private function deleteWatermarkBackup(string $disk, string $scopedKey, $fs = null): void
-    {
-        $this->metaSync->deleteWatermarkBackup($disk, $scopedKey, $fs);
-    }
-
-    private function moveWatermarkBackup(string $disk, string $from, string $to): void
-    {
-        $this->metaSync->moveWatermarkBackup($disk, $from, $to);
-    }
-
-    private function downloadUrl(string $disk, string $key, ?string $version = null): ?string
-    {
-        return $this->media->downloadUrl($disk, $key, $version);
-    }
-
     private function moveWatermarkBackupsDir(string $disk, string $fromDir, string $toDir): void
     {
         $this->metaSync->moveWatermarkBackupsDir($disk, $fromDir, $toDir, fn (string $d, $fs, string $f, string $t) => $this->moveDirectoryTree($d, $fs, $f, $t));
@@ -205,22 +45,22 @@ final class Transfer
 
     public function rename(string $disk, string $path, string $newName): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
 
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped, $disk);
-        $this->assertNotHidden($scoped);
-        $this->assertOwner($disk, $scoped);
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped, $disk);
+        $this->access->assertNotHidden($scoped);
+        $this->access->assertOwner($disk, $scoped);
         // Renaming a held path would let it evade holdBlocking()'s path-string
         // match (§6 of the design doc) — blocked as a security requirement, not
         // just a nicety.
-        $this->assertNotDiskRoot($scoped);
+        $this->access->assertNotDiskRoot($scoped);
         // A tenant's own root has no name it may change: renaming it rebuilds the
         // key from dirname(prefix), i.e. OUTSIDE the prefix, which would move the
         // whole tree into a sibling (another tenant's) folder.
-        $this->assertNotTenantRoot($scoped);
-        $this->assertNoActiveHold($disk, $scoped);
+        $this->access->assertNotTenantRoot($scoped);
+        $this->access->assertNoActiveHold($disk, $scoped);
 
         $newName = trim($newName);
         if ($newName === '') {
@@ -228,20 +68,20 @@ final class Transfer
         }
         // A dot-only name is a path segment, not a name: `..` would resolve the
         // target to the parent directory.
-        $this->assertValidName($newName);
+        $this->names->assertValidName($newName);
 
-        $this->assertSafeFilename($newName);
+        $this->names->assertSafeFilename($newName);
 
         $fs = $this->ctx->disks->disk($disk);
 
         $dir = dirname($scoped);
         $newPath = ($dir !== '.' && $dir !== '') ? $dir . '/' . $newName : $newName;
         // Belt and braces: the target must stay inside the token's scope.
-        $this->assertScopedKeyInScope($newPath);
-        $this->assertNotSystem($newPath, $disk);
+        $this->access->assertScopedKeyInScope($newPath);
+        $this->access->assertNotSystem($newPath, $disk);
         // show_hidden=false: renaming `.env` → `env.txt` would expose it, and the
         // reverse would hide a file from the token that owns it.
-        $this->assertNotHidden($newPath);
+        $this->access->assertNotHidden($newPath);
 
         if ($scoped === $newPath) {
             throw new ApiException('New name is the same as current name', 400, 'name_same');
@@ -251,7 +91,7 @@ final class Transfer
         // photo.txt) on a case-insensitive filesystem "finds" the source itself.
         $caseOnly = $this->isCaseOnlyRename($disk, $fs, $scoped, $newPath);
         if (!$caseOnly) {
-            $this->assertTargetAvailable($fs, $newPath);
+            $this->names->assertTargetAvailable($fs, $newPath);
         }
 
         $isDir = false;
@@ -284,7 +124,7 @@ final class Transfer
         }
 
         if ($isDir) {
-            $this->assertOwnsTree($disk, $scoped);
+            $this->access->assertOwnsTree($disk, $scoped);
             // Relocate the whole subtree — files, `_variants/` (it lives inside
             // the folder) and subdirectories that hold no files at all. This runs
             // before any index bookkeeping so a failure can never leave the folder
@@ -300,7 +140,7 @@ final class Transfer
             $this->ctx->meta->renameChildren($disk, $scoped, $newPath);
             $this->ctx->meta->renameDirPrefix($disk, $scoped, $newPath);
             // Version history is keyed by scoped path — re-key every child's.
-            $this->moveVersionsDir($disk, $scoped, $newPath, $fs);
+            $this->metaSync->moveVersionsDir($disk, $scoped, $newPath, $fs);
             $this->moveWatermarkBackupsDir($disk, $scoped, $newPath);
         } else {
             if ($caseOnly) {
@@ -312,25 +152,25 @@ final class Transfer
                 $fs->move($tmpPath, $newPath);
                 $caseMeta = $this->ctx->meta->get($disk, $scoped) ?: [];
                 $this->ctx->meta->delete($disk, $scoped);
-                $this->copyMetadata($disk, $scoped, $disk, $newPath, true, $caseMeta, false, true);
+                $this->metaSync->copyMetadata($disk, $scoped, $disk, $newPath, true, $caseMeta, false, true);
             } else {
                 $fs->move($scoped, $newPath);
                 // Move metadata
-                $this->moveMetadata($disk, $scoped, $disk, $newPath);
+                $this->metaSync->moveMetadata($disk, $scoped, $disk, $newPath);
             }
             // Move image variants
-            $this->moveVariants($disk, $scoped, $disk, $newPath);
-            $this->moveWatermarkBackup($disk, $scoped, $newPath);
+            $this->metaSync->moveVariants($disk, $scoped, $disk, $newPath);
+            $this->metaSync->moveWatermarkBackup($disk, $scoped, $newPath);
             // Move version history (Versioning module) with the file
-            $this->moveVersions($disk, $scoped, $newPath, $fs);
+            $this->metaSync->moveVersions($disk, $scoped, $newPath, $fs);
 
             $this->ctx->meta->trackParents($disk, $newPath);
         }
 
         return [
-            'key'  => $this->outKey($newPath),
+            'key'  => $this->access->outKey($newPath),
             'name' => $newName,
-            'url'  => $isDir ? null : $this->downloadUrl($disk, $newPath),
+            'url'  => $isDir ? null : $this->media->downloadUrl($disk, $newPath),
         ];
     }
 
@@ -356,24 +196,24 @@ final class Transfer
 
     public function move(string $disk, string $from, string $to): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
 
-        $scopedFrom = $this->scopedPath($from);
-        $this->assertNotSystem($scopedFrom, $disk);
-        $this->assertNotHidden($scopedFrom);
-        $this->assertOwner($disk, $scopedFrom);
+        $scopedFrom = $this->access->scopedPath($from);
+        $this->access->assertNotSystem($scopedFrom, $disk);
+        $this->access->assertNotHidden($scopedFrom);
+        $this->access->assertOwner($disk, $scopedFrom);
         // Source-side only — moving a file INTO an existing hold's subtree is
         // fine (§6 of the design doc); only relocating a held path is blocked.
-        $this->assertNotDiskRoot($scopedFrom);
+        $this->access->assertNotDiskRoot($scopedFrom);
         // Same rule as rename(): a tenant's own root is not a relocation source
         // (it used to be refused only incidentally, as move_into_self).
-        $this->assertNotTenantRoot($scopedFrom);
-        $this->assertNoActiveHold($disk, $scopedFrom);
-        $scopedTo   = $this->scopedPath($to);
+        $this->access->assertNotTenantRoot($scopedFrom);
+        $this->access->assertNoActiveHold($disk, $scopedFrom);
+        $scopedTo   = $this->access->scopedPath($to);
         $this->guard->relocationTarget($disk, $scopedTo, NamePolicy::leafOf($scopedFrom) !== NamePolicy::leafOf($scopedTo));
         $fs = $this->ctx->disks->disk($disk);
-        $this->assertTargetAvailable($fs, $scopedTo);
+        $this->names->assertTargetAvailable($fs, $scopedTo);
         $isDir = false;
         try {
             $isDir = $fs->directoryExists($scopedFrom);
@@ -382,10 +222,10 @@ final class Transfer
         }
 
         if ($isDir) {
-            $this->assertOwnsTree($disk, $scopedFrom);
+            $this->access->assertOwnsTree($disk, $scopedFrom);
             $this->moveDirectoryTree($disk, $fs, $scopedFrom, $scopedTo);
         } else {
-            $this->assertRelocationExt($scopedFrom, $scopedTo);
+            $this->names->assertRelocationExt($scopedFrom, $scopedTo);
             if (!$fs->fileExists($scopedFrom)) {
                 throw new ApiException('File not found', 404, 'not_found');
             }
@@ -396,30 +236,30 @@ final class Transfer
         if ($isDir) {
             $this->ctx->meta->renameChildren($disk, $scopedFrom, $scopedTo);
             $this->ctx->meta->renameDirPrefix($disk, $scopedFrom, $scopedTo);
-            $this->moveVersionsDir($disk, $scopedFrom, $scopedTo, $fs);
+            $this->metaSync->moveVersionsDir($disk, $scopedFrom, $scopedTo, $fs);
             $this->moveWatermarkBackupsDir($disk, $scopedFrom, $scopedTo);
         } else {
-            $this->moveMetadata($disk, $scopedFrom, $disk, $scopedTo);
-            $this->moveVariants($disk, $scopedFrom, $disk, $scopedTo);
-            $this->moveWatermarkBackup($disk, $scopedFrom, $scopedTo);
-            $this->moveVersions($disk, $scopedFrom, $scopedTo, $fs);
+            $this->metaSync->moveMetadata($disk, $scopedFrom, $disk, $scopedTo);
+            $this->metaSync->moveVariants($disk, $scopedFrom, $disk, $scopedTo);
+            $this->metaSync->moveWatermarkBackup($disk, $scopedFrom, $scopedTo);
+            $this->metaSync->moveVersions($disk, $scopedFrom, $scopedTo, $fs);
             $this->ctx->meta->trackParents($disk, $scopedTo);
         }
 
-        return ['key' => $this->outKey($scopedTo)];
+        return ['key' => $this->access->outKey($scopedTo)];
     }
 
     public function copy(string $disk, string $from, string $to): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('read');
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('read');
+        $this->access->assertPerm('write');
 
-        $scopedFrom = $this->scopedPath($from);
-        $this->assertNotSystem($scopedFrom, $disk);
-        $this->assertNotHidden($scopedFrom);
-        $this->assertOwner($disk, $scopedFrom);
-        $scopedTo   = $this->scopedPath($to);
+        $scopedFrom = $this->access->scopedPath($from);
+        $this->access->assertNotSystem($scopedFrom, $disk);
+        $this->access->assertNotHidden($scopedFrom);
+        $this->access->assertOwner($disk, $scopedFrom);
+        $scopedTo   = $this->access->scopedPath($to);
         $this->guard->relocationTarget($disk, $scopedTo, NamePolicy::leafOf($scopedFrom) !== NamePolicy::leafOf($scopedTo));
         $fs = $this->ctx->disks->disk($disk);
 
@@ -435,21 +275,21 @@ final class Transfer
             throw new ApiException('Folders cannot be copied', 400, 'copy_dir_unsupported');
         }
 
-        $this->assertRelocationExt($scopedFrom, $scopedTo);
+        $this->names->assertRelocationExt($scopedFrom, $scopedTo);
 
         if (!$fs->fileExists($scopedFrom)) {
             throw new ApiException('File not found', 404, 'not_found');
         }
         // After the extension rule and the source check, in the same order as
         // crossCopy()/crossMove() (a double violation answers the same code).
-        $this->assertTargetAvailable($fs, $scopedTo);
+        $this->names->assertTargetAvailable($fs, $scopedTo);
 
         // Quota/file-count check — same-disk copy() creates a new object just
         // like upload() does, so it must be bounded the same way (crossCopy()
         // already checked this on the destination disk; this closed the gap
         // where repeatedly copying one file in-place bypassed both limits).
         $fileSize = (int) ($fs->fileSize($scopedFrom) ?: 0);
-        $this->quotaCheck($disk, $fileSize, 1);
+        $this->guard->quotaCheck($disk, $fileSize, 1);
 
         // Virus/PII scan (paid modules): a copy is a new object — scan before writing.
         // Everything that can throw is built BEFORE the temp file exists, so nothing
@@ -458,26 +298,26 @@ final class Transfer
         // s3WriteMetadata() reserves a pending object uuid for the target, and an
         // unused reservation makes the copy's row uuid disagree with the header
         // that the plain $fs->copy() path ends up with.
-        [$needVirus, $needPii] = $this->copyScanNeeds($fs, $scopedFrom);
+        [$needVirus, $needPii] = $this->guard->copyScanNeeds($fs, $scopedFrom);
         $scanned = null;
         if ($needVirus || $needPii) {
             $srcMeta = $this->ctx->meta->get($disk, $scopedFrom) ?: [];
-            $writeConfig = $this->s3WriteConfig($disk, $scopedTo, $srcMeta);
-            $scanned = $this->stageScannedCopy($fs, $scopedFrom);
+            $writeConfig = $this->metaSync->s3WriteConfig($disk, $scopedTo, $srcMeta);
+            $scanned = $this->guard->stageScannedCopy($fs, $scopedFrom);
         }
         if ($scanned === null) {
             $fs->copy($scopedFrom, $scopedTo);
         } else {
             // Write from the scanned bytes, not a second read of the source (TOCTOU).
-            $this->writeCopyStream($fs, $scopedFrom, $fs, $scopedTo, $scanned, $writeConfig);
+            $this->guard->writeCopyStream($fs, $scopedFrom, $fs, $scopedTo, $scanned, $writeConfig);
         }
 
-        $this->copyMetadata($disk, $scopedFrom, $disk, $scopedTo, true, null, true);
-        $this->copyVariants($disk, $scopedFrom, $disk, $scopedTo);
+        $this->metaSync->copyMetadata($disk, $scopedFrom, $disk, $scopedTo, true, null, true);
+        $this->metaSync->copyVariants($disk, $scopedFrom, $disk, $scopedTo);
         $this->ctx->meta->trackParents($disk, $scopedTo);
 
         $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
-        return ['key' => $this->outKey($scopedTo)];
+        return ['key' => $this->access->outKey($scopedTo)];
     }
 
     /** Folders cannot cross disks; without this a folder answered 404 "File not found". */
@@ -492,22 +332,22 @@ final class Transfer
 
     public function crossCopy(string $srcDisk, string $srcPath, string $dstDisk, string $dstPath): array
     {
-        $this->assertDisk($srcDisk);
-        $this->assertDisk($dstDisk);
-        $this->assertPerm('read');
-        $this->assertPerm('write');
+        $this->access->assertDisk($srcDisk);
+        $this->access->assertDisk($dstDisk);
+        $this->access->assertPerm('read');
+        $this->access->assertPerm('write');
 
         if ($srcDisk === $dstDisk) {
             return $this->copy($srcDisk, $srcPath, $dstPath);
         }
 
-        $scopedSrc = $this->scopedPath($srcPath);
-        $this->assertNotSystem($scopedSrc, $srcDisk);
-        $this->assertNotHidden($scopedSrc);
-        $this->assertOwner($srcDisk, $scopedSrc);
-        $scopedDst = $this->scopedPath($dstPath);
+        $scopedSrc = $this->access->scopedPath($srcPath);
+        $this->access->assertNotSystem($scopedSrc, $srcDisk);
+        $this->access->assertNotHidden($scopedSrc);
+        $this->access->assertOwner($srcDisk, $scopedSrc);
+        $scopedDst = $this->access->scopedPath($dstPath);
         $this->guard->relocationTarget($dstDisk, $scopedDst, NamePolicy::leafOf($scopedSrc) !== NamePolicy::leafOf($scopedDst));
-        $this->assertRelocationExt($scopedSrc, $scopedDst);
+        $this->names->assertRelocationExt($scopedSrc, $scopedDst);
 
         $srcFs = $this->ctx->disks->disk($srcDisk);
         $dstFs = $this->ctx->disks->disk($dstDisk);
@@ -519,11 +359,11 @@ final class Transfer
         }
         // Don't silently clobber an existing destination — match same-disk copy()
         // (409 name_exists), so cross-disk can't overwrite another user's file either.
-        $this->assertTargetAvailable($dstFs, $scopedDst);
+        $this->names->assertTargetAvailable($dstFs, $scopedDst);
 
         // Quota check on destination
         $fileSize = (int) $srcFs->fileSize($scopedSrc);
-        $this->quotaCheck($dstDisk, $fileSize, 1);
+        $this->guard->quotaCheck($dstDisk, $fileSize, 1);
 
         // Virus/PII scan (paid modules) BEFORE the bytes reach the destination: the
         // source disk may be unscanned, so this is the only gate.
@@ -531,18 +371,18 @@ final class Transfer
         // With a scanner wired the bytes come from the scanned temp file (TOCTOU).
         // Meta/config are built before staging so a throw can't leak the temp file.
         $srcMeta = $this->ctx->meta->get($srcDisk, $scopedSrc) ?: [];
-        $writeConfig = $this->s3WriteConfig($dstDisk, $scopedDst, $srcMeta);
-        $scanned = $this->stageScannedCopy($srcFs, $scopedSrc);
-        $this->writeCopyStream($srcFs, $scopedSrc, $dstFs, $scopedDst, $scanned, $writeConfig);
+        $writeConfig = $this->metaSync->s3WriteConfig($dstDisk, $scopedDst, $srcMeta);
+        $scanned = $this->guard->stageScannedCopy($srcFs, $scopedSrc);
+        $this->guard->writeCopyStream($srcFs, $scopedSrc, $dstFs, $scopedDst, $scanned, $writeConfig);
 
-        $this->copyMetadata($srcDisk, $scopedSrc, $dstDisk, $scopedDst, true, $srcMeta, true);
-        $this->copyVariants($srcDisk, $scopedSrc, $dstDisk, $scopedDst);
+        $this->metaSync->copyMetadata($srcDisk, $scopedSrc, $dstDisk, $scopedDst, true, $srcMeta, true);
+        $this->metaSync->copyVariants($srcDisk, $scopedSrc, $dstDisk, $scopedDst);
         $this->ctx->meta->trackParents($dstDisk, $scopedDst);
 
         $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return [
-            'key'      => $this->outKey($scopedDst),
-            'url'      => $this->downloadUrl($dstDisk, $scopedDst),
+            'key'      => $this->access->outKey($scopedDst),
+            'url'      => $this->media->downloadUrl($dstDisk, $scopedDst),
             'src_disk' => $srcDisk,
             'dst_disk' => $dstDisk,
         ];
@@ -550,25 +390,25 @@ final class Transfer
 
     public function crossMove(string $srcDisk, string $srcPath, string $dstDisk, string $dstPath): array
     {
-        $this->assertDisk($srcDisk);
-        $this->assertDisk($dstDisk);
-        $this->assertPerm('write');
-        $this->assertPerm('delete');
+        $this->access->assertDisk($srcDisk);
+        $this->access->assertDisk($dstDisk);
+        $this->access->assertPerm('write');
+        $this->access->assertPerm('delete');
 
         if ($srcDisk === $dstDisk) {
             return $this->move($srcDisk, $srcPath, $dstPath);
         }
 
-        $scopedSrc = $this->scopedPath($srcPath);
-        $this->assertNotSystem($scopedSrc, $srcDisk);
-        $this->assertNotHidden($scopedSrc);
-        $this->assertOwner($srcDisk, $scopedSrc);
+        $scopedSrc = $this->access->scopedPath($srcPath);
+        $this->access->assertNotSystem($scopedSrc, $srcDisk);
+        $this->access->assertNotHidden($scopedSrc);
+        $this->access->assertOwner($srcDisk, $scopedSrc);
         // Source-side only, same as move() above.
-        $this->assertNotDiskRoot($scopedSrc);
-        $this->assertNoActiveHold($srcDisk, $scopedSrc);
-        $scopedDst = $this->scopedPath($dstPath);
+        $this->access->assertNotDiskRoot($scopedSrc);
+        $this->access->assertNoActiveHold($srcDisk, $scopedSrc);
+        $scopedDst = $this->access->scopedPath($dstPath);
         $this->guard->relocationTarget($dstDisk, $scopedDst, NamePolicy::leafOf($scopedSrc) !== NamePolicy::leafOf($scopedDst));
-        $this->assertRelocationExt($scopedSrc, $scopedDst);
+        $this->names->assertRelocationExt($scopedSrc, $scopedDst);
 
         $srcFs = $this->ctx->disks->disk($srcDisk);
         $dstFs = $this->ctx->disks->disk($dstDisk);
@@ -578,7 +418,7 @@ final class Transfer
         if (!$srcFs->fileExists($scopedSrc)) {
             throw new ApiException('File not found', 404, 'not_found');
         }
-        $this->assertTargetAvailable($dstFs, $scopedDst);
+        $this->names->assertTargetAvailable($dstFs, $scopedDst);
 
         // Quota check on destination — crossCopy() already does this; crossMove()
         // writes the same way (writeStream to $dstFs) and must be bounded the
@@ -586,35 +426,35 @@ final class Transfer
         // globally, so moving in from an unconstrained disk must still respect
         // the destination's cap.
         $fileSize = (int) $srcFs->fileSize($scopedSrc);
-        $this->quotaCheck($dstDisk, $fileSize, 1);
+        $this->guard->quotaCheck($dstDisk, $fileSize, 1);
 
         // Virus/PII scan (paid modules) before the bytes enter the destination disk.
         // Written from the scanned temp file (TOCTOU); the source is deleted below
         // only after this write succeeded. Meta/config first so a throw can't leak the temp.
         $srcMeta = $this->ctx->meta->get($srcDisk, $scopedSrc) ?: [];
-        $writeConfig = $this->s3WriteConfig($dstDisk, $scopedDst, $srcMeta);
-        $scanned = $this->stageScannedCopy($srcFs, $scopedSrc);
-        $this->writeCopyStream($srcFs, $scopedSrc, $dstFs, $scopedDst, $scanned, $writeConfig);
+        $writeConfig = $this->metaSync->s3WriteConfig($dstDisk, $scopedDst, $srcMeta);
+        $scanned = $this->guard->stageScannedCopy($srcFs, $scopedSrc);
+        $this->guard->writeCopyStream($srcFs, $scopedSrc, $dstFs, $scopedDst, $scanned, $writeConfig);
 
-        $this->moveMetadata($srcDisk, $scopedSrc, $dstDisk, $scopedDst, $srcMeta);
-        $this->moveVariants($srcDisk, $scopedSrc, $dstDisk, $scopedDst);
+        $this->metaSync->moveMetadata($srcDisk, $scopedSrc, $dstDisk, $scopedDst, $srcMeta);
+        $this->metaSync->moveVariants($srcDisk, $scopedSrc, $dstDisk, $scopedDst);
         $srcFs->delete($scopedSrc);
         // moveVariants() skips cross-disk when a scanner is wired — drop the source's
         // variants + watermark backup so they don't outlive the file.
-        $this->deleteVariants($srcDisk, $scopedSrc);
-        $this->deleteWatermarkBackup($srcDisk, $scopedSrc);
+        $this->metaSync->deleteVariants($srcDisk, $scopedSrc);
+        $this->metaSync->deleteWatermarkBackup($srcDisk, $scopedSrc);
         // Version history is per-disk (it lives under the SOURCE disk's
         // `_fluxfiles/versions/`), so it can't follow the file across disks —
         // and left behind it would be orphaned there, or silently re-attach to
         // an unrelated file later created at the same source key.
-        $this->purgeVersions($srcDisk, $scopedSrc, $srcFs);
+        $this->metaSync->purgeVersions($srcDisk, $scopedSrc, $srcFs);
 
         $this->ctx->meta->trackParents($dstDisk, $scopedDst);
 
         $this->ctx->quotaManager?->commitMeter(); // the write succeeded: refresh the meter cache from this check
         return [
-            'key'      => $this->outKey($scopedDst),
-            'url'      => $this->downloadUrl($dstDisk, $scopedDst),
+            'key'      => $this->access->outKey($scopedDst),
+            'url'      => $this->media->downloadUrl($dstDisk, $scopedDst),
             'src_disk' => $srcDisk,
             'dst_disk' => $dstDisk,
         ];
@@ -704,19 +544,19 @@ final class Transfer
 
     public function mkdir(string $disk, string $path): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
 
         // Every segment the caller typed follows the shared name rule (a newline in a
         // name used to reach Flysystem and surface as a 500).
         foreach (explode('/', str_replace('\\', '/', $path)) as $segment) {
             if ($segment !== '' && $segment !== '.' && $segment !== '..') {
-                $this->assertValidName($segment);
+                $this->names->assertValidName($segment);
             }
         }
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped, $disk);
-        $this->assertNotHidden($scoped);   // as upload's validateUserPath() does
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped, $disk);
+        $this->access->assertNotHidden($scoped);   // as upload's validateUserPath() does
         $fs = $this->ctx->disks->disk($disk);
 
         // Refuse to "create" a folder that already exists (as a folder OR a file

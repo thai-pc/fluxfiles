@@ -48,116 +48,6 @@ final class Edit
         $this->uploads = $uploads;
     }
 
-    private function assertDisk(string $disk): void
-    {
-        $this->access->assertDisk($disk);
-    }
-
-    private function assertNoActiveHold(string $disk, string $scopedPath): void
-    {
-        $this->access->assertNoActiveHold($disk, $scopedPath);
-    }
-
-    private function assertNotHidden(string $scopedPath): void
-    {
-        $this->access->assertNotHidden($scopedPath);
-    }
-
-    private function assertNotSystem(string $scopedPath, string $disk = ''): void
-    {
-        $this->access->assertNotSystem($scopedPath, $disk);
-    }
-
-    private function assertOwner(string $disk, string $scopedPath): void
-    {
-        $this->access->assertOwner($disk, $scopedPath);
-    }
-
-    private function assertOwnsTree(string $disk, string $scopedDir, bool $failClosed = false): void
-    {
-        $this->access->assertOwnsTree($disk, $scopedDir, $failClosed);
-    }
-
-    private function assertPerm(string $perm): void
-    {
-        $this->access->assertPerm($perm);
-    }
-
-    private function assertTargetAvailable($fs, string $target): void
-    {
-        $this->names->assertTargetAvailable($fs, $target);
-    }
-
-    private function validateUploadName(string $name, int $sizeBytes = 0): void
-    {
-        $this->names->validateUploadName($name, $sizeBytes);
-    }
-
-    private function scopedPath(string $path): string
-    {
-        return $this->access->scopedPath($path);
-    }
-
-    private function outKey(string $key): string
-    {
-        return $this->access->outKey($key);
-    }
-
-    private function unscopeItems(array $items): array
-    {
-        return $this->access->unscopeItems($items);
-    }
-
-    private function downloadUrl(string $disk, string $key, ?string $version = null): ?string
-    {
-        return $this->media->downloadUrl($disk, $key, $version);
-    }
-
-    private function variantUrls(string $disk, array $processed): ?array
-    {
-        return $this->media->variantUrls($disk, $processed);
-    }
-
-    private function copyMetadata(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, bool $sameBytes = true, ?array $srcMeta = null, bool $fresh = false, bool $moved = false): void
-    {
-        $this->metaSync->copyMetadata($srcDisk, $srcKey, $dstDisk, $dstKey, $sameBytes, $srcMeta, $fresh, $moved);
-    }
-
-    private function s3WriteConfigFor(string $disk, string $key, bool $exists): array
-    {
-        return $this->metaSync->s3WriteConfigFor($disk, $key, $exists);
-    }
-
-    private function watermarkBackupKey(string $scopedKey): string
-    {
-        return $this->metaSync->watermarkBackupKey($scopedKey);
-    }
-
-    private function watermarkSumKey(string $scopedKey): string
-    {
-        return $this->metaSync->watermarkSumKey($scopedKey);
-    }
-
-    private function watermarkBackupValid($fs, string $scopedKey): bool
-    {
-        return $this->metaSync->watermarkBackupValid($fs, $scopedKey);
-    }
-
-    private function deleteWatermarkBackup(string $disk, string $scopedKey, $fs = null): void
-    {
-        $this->metaSync->deleteWatermarkBackup($disk, $scopedKey, $fs);
-    }
-
-    private function writeScopedFile(string $disk, string $scopedPath, string $content): void
-    {
-        $this->uploads->writeScopedFile($disk, $scopedPath, $content);
-    }
-
-    private function writeScopedContent(string $disk, string $scopedPath, string $content, ?callable $beforeWrite): void
-    {
-        $this->uploads->writeScopedContent($disk, $scopedPath, $content, $beforeWrite);
-    }
-
     /**
      * @param string  $disk
      * @param string  $path
@@ -177,13 +67,13 @@ final class Edit
         int $height,
         ?string $savePath = null
     ): array {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
 
-        $scopedSrc = $this->scopedPath($path);
-        $this->assertNotSystem($scopedSrc, $disk);
-        $this->assertNotHidden($scopedSrc);
-        $this->assertOwner($disk, $scopedSrc);
+        $scopedSrc = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scopedSrc, $disk);
+        $this->access->assertNotHidden($scopedSrc);
+        $this->access->assertOwner($disk, $scopedSrc);
         $fs = $this->ctx->disks->disk($disk);
 
         // Every destination rule runs BEFORE the (expensive) read + decode, so a
@@ -191,34 +81,34 @@ final class Edit
         $ext = strtolower(pathinfo($scopedSrc, PATHINFO_EXTENSION));
         $format = in_array($ext, ['jpg', 'jpeg']) ? 'jpg' : ($ext === 'webp' ? 'webp' : 'png');
 
-        $scopedDst = $savePath ? $this->scopedPath($savePath) : $scopedSrc;
-        $this->assertNotSystem($scopedDst, $disk);
-        $this->assertNotHidden($scopedDst);
+        $scopedDst = $savePath ? $this->access->scopedPath($savePath) : $scopedSrc;
+        $this->access->assertNotSystem($scopedDst, $disk);
+        $this->access->assertNotHidden($scopedDst);
         if ($savePath !== null) {
             // Extension is immutable — a "save as" crop keeps the source format,
             // same rule applyWatermark() enforces.
             if (strtolower(pathinfo($scopedDst, PATHINFO_EXTENSION)) !== $ext) {
                 throw new ApiException('Cannot change the file extension', 422, 'ext_changed');
             }
-            $this->validateUploadName(basename($scopedDst), 0);
+            $this->names->validateUploadName(basename($scopedDst), 0);
             // "Save as" to a different path must not silently clobber an existing file
             // (in-place crop, where dst == src, is still allowed to overwrite).
             if ($scopedDst !== $scopedSrc) {
-                $this->assertTargetAvailable($fs, $scopedDst);
+                $this->names->assertTargetAvailable($fs, $scopedDst);
             }
         }
         if ($scopedDst === $scopedSrc) {
             // An in-place crop rewrites the held record's bytes — refuse before decoding.
-            $this->assertNoActiveHold($disk, $scopedSrc);
+            $this->access->assertNoActiveHold($disk, $scopedSrc);
         }
 
         $imageData = $fs->read($scopedSrc);
         $result = $this->ctx->imageOptimizer->crop($imageData, $x, $y, $width, $height, $format);
-        $this->writeScopedFile($disk, $scopedDst, $result['data']);
+        $this->uploads->writeScopedFile($disk, $scopedDst, $result['data']);
         if ($scopedDst !== $scopedSrc) {
             // "Save as copy" creates a new file — carry over metadata (title/tags/
             // uploaded_by) and register it in the search + folder index, same as copy().
-            $this->copyMetadata($disk, $scopedSrc, $disk, $scopedDst, false);
+            $this->metaSync->copyMetadata($disk, $scopedSrc, $disk, $scopedDst, false);
             $this->ctx->meta->trackParents($disk, $scopedDst);
         }
 
@@ -227,16 +117,16 @@ final class Edit
 
         $variants = null;
         try {
-            $variants = $this->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scopedDst, $tmpFile));
+            $variants = $this->media->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scopedDst, $tmpFile));
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: Variant regeneration after crop failed — ' . $e->getMessage());
         } finally {
             @unlink($tmpFile);
         }
 
-        return $this->unscopeItems([[
-            'key'      => $this->outKey($scopedDst),
-            'url'      => $this->downloadUrl($disk, $scopedDst),
+        return $this->access->unscopeItems([[
+            'key'      => $this->access->outKey($scopedDst),
+            'url'      => $this->media->downloadUrl($disk, $scopedDst),
             'width'    => $result['width'],
             'height'   => $result['height'],
             'variants' => $variants,
@@ -254,8 +144,8 @@ final class Edit
      */
     public function applyWatermark(string $disk, string $path, array $wm, ?string $savePath = null): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
 
         // Burn-in and the serve-time OVERLAY are mutually exclusive. An overlay
         // token is preview-only (the clean file is withheld), so burning a second
@@ -265,10 +155,10 @@ final class Edit
             throw new ApiException('Burn-in is not available on a preview/overlay-watermark token', 409, 'watermark_overlay_active');
         }
 
-        $scopedSrc = $this->scopedPath($path);
-        $this->assertNotSystem($scopedSrc, $disk);
-        $this->assertNotHidden($scopedSrc);
-        $this->assertOwner($disk, $scopedSrc);
+        $scopedSrc = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scopedSrc, $disk);
+        $this->access->assertNotHidden($scopedSrc);
+        $this->access->assertOwner($disk, $scopedSrc);
         $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scopedSrc)) {
             throw new ApiException('File not found', 404, 'not_found');
@@ -280,14 +170,14 @@ final class Edit
         $ext = strtolower(pathinfo($scopedSrc, PATHINFO_EXTENSION));
         $format = in_array($ext, ['jpg', 'jpeg'], true) ? 'jpg' : ($ext === 'webp' ? 'webp' : 'png');
 
-        $scopedDst = $savePath ? $this->scopedPath($savePath) : $scopedSrc;
-        $this->assertNotSystem($scopedDst, $disk);
-        $this->assertNotHidden($scopedDst);
+        $scopedDst = $savePath ? $this->access->scopedPath($savePath) : $scopedSrc;
+        $this->access->assertNotSystem($scopedDst, $disk);
+        $this->access->assertNotHidden($scopedDst);
         $inPlace = ($scopedDst === $scopedSrc);
         if ($inPlace) {
             // A burn-in rewrites the held record's bytes — refuse before the
             // original is snapshotted, not after.
-            $this->assertNoActiveHold($disk, $scopedSrc);
+            $this->access->assertNoActiveHold($disk, $scopedSrc);
         } else {
             // Every destination rule runs before the burn, so a refused "save as"
             // costs nothing.
@@ -295,8 +185,8 @@ final class Edit
             if (strtolower(pathinfo($scopedDst, PATHINFO_EXTENSION)) !== $ext) {
                 throw new ApiException('Cannot change the file extension', 422, 'ext_changed');
             }
-            $this->validateUploadName(basename($scopedDst), 0);
-            $this->assertTargetAvailable($fs, $scopedDst);
+            $this->names->validateUploadName(basename($scopedDst), 0);
+            $this->names->assertTargetAvailable($fs, $scopedDst);
         }
 
         // Non-destructive burn-in: keep the true original so re-editing never STACKS
@@ -304,10 +194,10 @@ final class Edit
         // serious tool uses — Image Watermark / Easy Watermark / Envira). The
         // backup is made once, before the first in-place burn; re-edits then read
         // FROM the clean original, not the already-watermarked file.
-        $backupKey = $this->watermarkBackupKey($scopedSrc);
+        $backupKey = $this->metaSync->watermarkBackupKey($scopedSrc);
         // A backup only counts while it still belongs to THIS file's current bytes
         // (see watermarkBackupValid); a stale leftover is overwritten on the first burn.
-        $hasBackup = $this->watermarkBackupValid($fs, $scopedSrc);
+        $hasBackup = $this->metaSync->watermarkBackupValid($fs, $scopedSrc);
         // Always burn from the clean original when we have one (re-edit = re-burn
         // from scratch at the new position), else from the source itself.
         $sourceBytes = $hasBackup ? (string) $fs->read($backupKey) : (string) $fs->read($scopedSrc);
@@ -322,10 +212,10 @@ final class Edit
             ? fn() => $fs->write($backupKey, $sourceBytes, StorageMetadataHandler::INTERNAL_WRITE)
             : null;
         try {
-            $this->writeScopedContent($disk, $scopedDst, $result['data'], $makeBackup);
+            $this->uploads->writeScopedContent($disk, $scopedDst, $result['data'], $makeBackup);
         } catch (\Throwable $e) {
             if ($makeBackup !== null) {
-                $this->deleteWatermarkBackup($disk, $scopedSrc, $fs); // a failed write must not strand the snapshot it just took
+                $this->metaSync->deleteWatermarkBackup($disk, $scopedSrc, $fs); // a failed write must not strand the snapshot it just took
             }
             throw $e;
         }
@@ -337,14 +227,14 @@ final class Edit
             // A backup without its sidecar is never trusted, so if the sidecar can't be
             // written, drop the backup too (the burn stays, "remove watermark" is lost).
             try {
-                $fs->write($this->watermarkSumKey($scopedDst), hash('sha256', (string) $result['data']), StorageMetadataHandler::INTERNAL_WRITE);
+                $fs->write($this->metaSync->watermarkSumKey($scopedDst), hash('sha256', (string) $result['data']), StorageMetadataHandler::INTERNAL_WRITE);
             } catch (\Throwable $e) {
-                $this->deleteWatermarkBackup($disk, $scopedDst);
+                $this->metaSync->deleteWatermarkBackup($disk, $scopedDst);
             }
         } else {
             // "Save as copy" creates a new file — carry over metadata (title/tags/
             // uploaded_by) and register it in the search + folder index, same as copy().
-            $this->copyMetadata($disk, $scopedSrc, $disk, $scopedDst, false);
+            $this->metaSync->copyMetadata($disk, $scopedSrc, $disk, $scopedDst, false);
             $this->ctx->meta->trackParents($disk, $scopedDst);
         }
 
@@ -353,16 +243,16 @@ final class Edit
         $variants = null;
         try {
             file_put_contents($tmpFile, $result['data']);
-            $variants = $this->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scopedDst, $tmpFile));
+            $variants = $this->media->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scopedDst, $tmpFile));
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: Variant regen after watermark failed — ' . $e->getMessage());
         } finally {
             @unlink($tmpFile);
         }
 
-        return $this->unscopeItems([[
-            'key'      => $this->outKey($scopedDst),
-            'url'      => $this->downloadUrl($disk, $scopedDst),
+        return $this->access->unscopeItems([[
+            'key'      => $this->access->outKey($scopedDst),
+            'url'      => $this->media->downloadUrl($disk, $scopedDst),
             'width'    => $result['width'],
             'height'   => $result['height'],
             'variants' => $variants,
@@ -380,31 +270,31 @@ final class Edit
      */
     public function removeWatermark(string $disk, string $path): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
 
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped, $disk);
-        $this->assertNotHidden($scoped);   // as watermark() does
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped, $disk);
+        $this->access->assertNotHidden($scoped);   // as watermark() does
         $fs = $this->ctx->disks->disk($disk);
         // Must target an existing file: otherwise a stale backup would RECREATE a
         // deleted file (bypassing owner_only, quota and scanning).
         if (!$fs->fileExists($scoped)) {
             throw new ApiException('File not found', 404, 'not_found');
         }
-        $this->assertOwner($disk, $scoped);
-        $this->assertNoActiveHold($disk, $scoped);
+        $this->access->assertOwner($disk, $scoped);
+        $this->access->assertNoActiveHold($disk, $scoped);
 
-        $backupKey = $this->watermarkBackupKey($scoped);
-        if (!$this->watermarkBackupValid($fs, $scoped)) {
+        $backupKey = $this->metaSync->watermarkBackupKey($scoped);
+        if (!$this->metaSync->watermarkBackupValid($fs, $scoped)) {
             throw new ApiException('No watermark to remove', 404, 'no_watermark_backup');
         }
         // Not scanned on purpose: this puts back the system-written backup of this very
         // file in place (no new object), like move()/trash restore.
         $original = (string) $fs->read($backupKey);
-        $fs->write($scoped, $original, $this->s3WriteConfigFor($disk, $scoped, true));
+        $fs->write($scoped, $original, $this->metaSync->s3WriteConfigFor($disk, $scoped, true));
         $fs->delete($backupKey);
-        $this->deleteWatermarkBackup($disk, $scoped); // sidecar
+        $this->metaSync->deleteWatermarkBackup($disk, $scoped); // sidecar
         $this->ctx->meta->save($disk, $scoped, ['watermarked' => false]);
 
         // Regenerate variants from the restored original (best-effort).
@@ -412,16 +302,16 @@ final class Edit
         $variants = null;
         try {
             file_put_contents($tmpFile, $original);
-            $variants = $this->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scoped, $tmpFile));
+            $variants = $this->media->variantUrls($disk, $this->ctx->imageOptimizer->process($fs, $scoped, $tmpFile));
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: Variant regen after watermark removal failed — ' . $e->getMessage());
         } finally {
             @unlink($tmpFile);
         }
 
-        return $this->unscopeItems([[
-            'key'      => $this->outKey($scoped),
-            'url'      => $this->downloadUrl($disk, $scoped),
+        return $this->access->unscopeItems([[
+            'key'      => $this->access->outKey($scoped),
+            'url'      => $this->media->downloadUrl($disk, $scoped),
             'variants' => $variants,
             'watermarked' => false,
         ]])[0];
@@ -429,20 +319,20 @@ final class Edit
 
     public function aiTag(string $disk, string $path): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
 
         if ($this->ctx->aiTagger === null) {
             throw new ApiException('AI tagging is not configured', 400, 'ai_not_configured');
         }
 
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped);
-        $this->assertNotHidden($scoped);
-        $this->assertOwner($disk, $scoped);
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped);
+        $this->access->assertNotHidden($scoped);
+        $this->access->assertOwner($disk, $scoped);
         // It rewrites title/alt/caption/tags — the same metadata edit the
         // metadata endpoints refuse on a held file.
-        $this->assertNoActiveHold($disk, $scoped);
+        $this->access->assertNoActiveHold($disk, $scoped);
         $fs = $this->ctx->disks->disk($disk);
 
         $name = basename($scoped);
@@ -495,14 +385,14 @@ final class Edit
      */
     public function getContent(string $disk, string $path): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('read');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('read');
         if (!$this->ctx->claims->allowDownload) {
             throw new ApiException('Downloading the original is not allowed', 403, 'download_forbidden');
         }
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped);
-        $this->assertNotHidden($scoped);
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped);
+        $this->access->assertNotHidden($scoped);
 
         $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scoped)) {
@@ -529,11 +419,11 @@ final class Edit
      */
     public function getMode(string $disk, string $path): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('read');
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped);
-        $this->assertNotHidden($scoped);
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('read');
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped);
+        $this->access->assertNotHidden($scoped);
 
         [$conn, $root] = $this->ctx->disks->sftpConnection($disk);
         $location = ($root !== '' ? $root . '/' : '') . $scoped;
@@ -554,22 +444,22 @@ final class Edit
      */
     public function setMode(string $disk, string $path, string $mode): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('write');
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('write');
         if (!preg_match('/^0?[0-7]{3}$/', $mode)) {
             throw new ApiException('Invalid mode: use a 3-digit octal like 644 or 755', 422, 'invalid_mode');
         }
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped, $disk);
-        $this->assertNotHidden($scoped);
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped, $disk);
+        $this->access->assertNotHidden($scoped);
         // assertOwner() skips directories and an empty path resolves to the tenant
         // root, so under owner_only a directory chmod would otherwise reach a folder
         // of other people's files. The root itself is never a chmod target.
-        if (trim($this->outKey($scoped), '/') === '') {
+        if (trim($this->access->outKey($scoped), '/') === '') {
             throw new ApiException('The root folder permissions cannot be changed', 403, 'chmod_root_forbidden');
         }
-        $this->assertOwner($disk, $scoped);
-        $this->assertNoActiveHold($disk, $scoped);
+        $this->access->assertOwner($disk, $scoped);
+        $this->access->assertNoActiveHold($disk, $scoped);
 
         [$conn, $root] = $this->ctx->disks->sftpConnection($disk);
         $location = ($root !== '' ? $root . '/' : '') . $scoped;
@@ -581,7 +471,7 @@ final class Edit
         // confirm the caller owns everything inside before changing its mode.
         if (is_array($stat) && (($stat['type'] ?? 0) === 2 || ((int) ($stat['mode'] ?? 0) & 0170000) === 0040000)) {
             // Fail closed: an unlistable tree must not read as "all yours".
-            $this->assertOwnsTree($disk, $scoped, true);
+            $this->access->assertOwnsTree($disk, $scoped, true);
         }
         if (!$conn->chmod(octdec($mode), $location, false)) {
             throw new ApiException('Failed to set permissions', 500, 'chmod_failed');
@@ -600,11 +490,11 @@ final class Edit
      */
     public function scanForViruses(string $disk, string $path, callable $scanner): array
     {
-        $this->assertDisk($disk);
-        $this->assertPerm('read');
-        $scoped = $this->scopedPath($path);
-        $this->assertNotSystem($scoped);
-        $this->assertNotHidden($scoped);
+        $this->access->assertDisk($disk);
+        $this->access->assertPerm('read');
+        $scoped = $this->access->scopedPath($path);
+        $this->access->assertNotSystem($scoped);
+        $this->access->assertNotHidden($scoped);
         $fs = $this->ctx->disks->disk($disk);
         if (!$fs->fileExists($scoped)) {
             throw new ApiException('File not found', 404, 'not_found');
