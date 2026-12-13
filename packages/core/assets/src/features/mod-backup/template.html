@@ -1,0 +1,39 @@
+<div class="ff-modal-overlay" x-show="showBackup" x-transition @click.self="closeBackup()" style="z-index:60;" x-cloak>
+    <div class="ff-aivision-modal" role="dialog" aria-modal="true" :aria-label="t('backup.title')" @keydown.escape.window="showBackup && closeBackup()">
+        <div class="ff-activity-head">
+            <h3 x-text="t('backup.title')"></h3>
+            <button class="ff-activity-close" @click="closeBackup()" :aria-label="t('common.close')">&times;</button>
+        </div>
+        <p class="ff-activity-note" x-text="t('backup.note')"></p>
+        <div class="ff-activity-body">
+            <p class="ff-activity-state" x-text="t('backup.source', { disk: backupDisk, path: '/' + (backupTarget?.key || '') })"></p>
+            <div class="ff-aivision-ops">
+                <label class="ff-ocr-lang">
+                    <span x-text="t('backup.destination')"></span>
+                    <select x-model="backupTo" :disabled="backupBusy">
+                        <template x-for="d in backupDisks" :key="d"><option :value="d" x-text="d"></option></template>
+                    </select>
+                </label>
+                <label class="ff-ocr-lang">
+                    <input type="checkbox" x-model="backupOverwrite" :disabled="backupBusy">
+                    <span x-text="t('backup.overwrite')"></span>
+                </label>
+                <button class="ff-btn ff-btn-ghost" :disabled="backupBusy || !backupTo" @click="runBackup()">
+                    <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><ellipse cx="6" cy="2.8" rx="4" ry="1.4" stroke="currentColor" stroke-width="1.1"/><path d="M2 2.8v6.4c0 .8 1.8 1.4 4 1.4s4-.6 4-1.4V2.8M2 6c0 .8 1.8 1.4 4 1.4s4-.6 4-1.4" stroke="currentColor" stroke-width="1.1"/></svg>
+                    <span x-text="backupBusy ? t('backup.busy') : t('backup.run')"></span>
+                </button>
+            </div>
+            <p class="ff-new-folder-error" x-show="backupError" x-text="backupError"></p>
+            <p x-show="backupError && backupErrorIsInstall">
+                <a class="ff-links-docs" href="https://fluxfiles.thai-pc.com/docs/" target="_blank" rel="noopener noreferrer" x-text="t('links.pro_learn')"></a>
+            </p>
+            <template x-if="backupResult">
+                <div>
+                    <p class="ff-scan-result" :class="backupResult.errors > 0 ? 'ff-scan-infected' : 'ff-scan-clean'"
+                       x-text="t('backup.result', { copied: backupResult.copied, skipped: backupResult.skipped, errors: backupResult.errors, size: formatSize(backupResult.bytes || 0) })"></p>
+                    <p class="ff-activity-note" x-show="backupResult.truncated" x-text="t('backup.truncated')"></p>
+                </div>
+            </template>
+        </div>
+    </div>
+</div>

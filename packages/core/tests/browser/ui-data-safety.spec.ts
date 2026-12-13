@@ -534,11 +534,11 @@ test('AI tags answering after a disk switch touch neither the form nor the new l
 const DIALOGS = [
   { name: 'OCR', url: /\/api\/fm\/ocr/, open: "await vm.openModule('ocr', F)", run: 'vm.runOcr()', close: 'vm.closeOcr()',
     res: ok({ text: 'TEXT OF A' }), state: '[vm.ocrText, vm.ocrError]', clean: [null, ''], busy: 'vm.ocrBusy', rerun: false },
-  { name: 'virus scan', url: /\/api\/fm\/virus\/scan/, open: 'vm.openVirusScan(F)', run: '', close: 'vm.closeVirusScan()',
+  { name: 'virus scan', url: /\/api\/fm\/virus\/scan/, open: "await vm.openModule('virus-scan', F)", run: '', close: 'vm.closeVirusScan()',
     res: ok({ clean: true }), state: '[vm.virusResult, vm.virusError]', clean: [null, ''], busy: 'vm.virusBusy', rerun: true },
-  { name: 'AI vision', url: /\/api\/fm\/ai-vision/, open: 'vm.openAiVision(F)', run: "vm.runAiVision('upscale')", close: 'vm.closeAiVision()',
+  { name: 'AI vision', url: /\/api\/fm\/ai-vision/, open: "await vm.openModule('ai-vision', F)", run: "vm.runAiVision('upscale')", close: 'vm.closeAiVision()',
     res: ok({ path: 'a_up.png' }), state: '[vm.aiVisionResultPath, vm.aiVisionError]', clean: ['', ''], busy: '!!vm.aiVisionBusyOp', rerun: false },
-  { name: 'backup', url: /\/api\/fm\/backup/, open: 'vm.openBackup(F)', run: 'vm.runBackup()', close: 'vm.closeBackup()',
+  { name: 'backup', url: /\/api\/fm\/backup/, open: "await vm.openModule('backup', F)", run: 'vm.runBackup()', close: 'vm.closeBackup()',
     res: ok({ copied: 3 }), state: '[vm.backupResult, vm.backupError]', clean: [null, ''], busy: 'vm.backupBusy', rerun: false },
 ];
 for (const d of DIALOGS) {
@@ -575,9 +575,9 @@ for (const failing of [false, true]) {
   test(`legal hold: a late place ${what} for A does not touch B's dialog`, async ({ page }) => {
     await setup(page);
     const api = await hold(page, /\/api\/fm\/hold$/);
-    await vmEval(page, "vm.loadFiles = () => {}; window.__a = { key: 'a', name: 'a', type: 'file' }; window.__b = { key: 'b', name: 'b', type: 'file' }; vm.openLegalHold(window.__a); vm.startPlaceLegalHold(); vm.legalHoldReason = 'r'; vm.placeLegalHold();");
+    await vmEval(page, "vm.loadFiles = () => {}; window.__a = { key: 'a', name: 'a', type: 'file' }; window.__b = { key: 'b', name: 'b', type: 'file' }; await vm.openLegalHold(window.__a); vm.startPlaceLegalHold(); vm.legalHoldReason = 'r'; vm.placeLegalHold();");
     const a = await api.at(0);
-    await vmEval(page, 'vm.closeLegalHold(); vm.openLegalHold(window.__b); vm.startPlaceLegalHold();');
+    await vmEval(page, 'vm.closeLegalHold(); await vm.openLegalHold(window.__b); vm.startPlaceLegalHold();');
     await a.release(failing ? fail('A failed') : ok({ hold_id: 'h-a' }));
     expect(await get(page, '[vm.legalHoldMode, vm.legalHoldError, vm.legalHoldTarget.hold_id ?? null]')).toEqual(['place', '', null]);
     await expect.poll(() => page.evaluate(() => (window as any).__a.hold_id ?? null)).toBe(failing ? null : 'h-a');
@@ -587,9 +587,9 @@ for (const failing of [false, true]) {
   test(`legal hold: a late release ${what} for A does not touch B's dialog`, async ({ page }) => {
     await setup(page);
     const api = await hold(page, /\/api\/fm\/hold\/release$/);
-    await vmEval(page, `vm.loadFiles = () => {}; vm.openLegalHold({ key: 'a', name: 'a', type: 'file', on_hold: true, hold_id: 'h-a' }); vm.startReleaseLegalHold(); vm.legalHoldReason = 'r'; vm.releaseLegalHold();`);
+    await vmEval(page, `vm.loadFiles = () => {}; await vm.openLegalHold({ key: 'a', name: 'a', type: 'file', on_hold: true, hold_id: 'h-a' }); vm.startReleaseLegalHold(); vm.legalHoldReason = 'r'; vm.releaseLegalHold();`);
     const a = await api.at(0);
-    await vmEval(page, `vm.closeLegalHold(); vm.openLegalHold(${HELD}); vm.startReleaseLegalHold();`);
+    await vmEval(page, `vm.closeLegalHold(); await vm.openLegalHold(${HELD}); vm.startReleaseLegalHold();`);
     await a.release(failing ? fail('A failed') : ok({}));
     expect(await get(page, '[vm.legalHoldMode, vm.legalHoldError, vm.legalHoldTarget.hold_id]')).toEqual(['release', '', 'h-b']);
     if (failing) await expect(toast(page, 'A failed')).toBeVisible();
@@ -610,9 +610,9 @@ for (const failing of [false, true]) {
   test(`retention: a preview ${what} from before the dialog was reopened is dropped`, async ({ page }) => {
     await setup(page);
     const api = await hold(page, /\/api\/fm\/retention\/run/);
-    await vmEval(page, 'vm.openRetention(); vm.runRetention(true);');
+    await vmEval(page, 'await vm.openRetention(); vm.runRetention(true);');
     const a = await api.at(0);
-    await vmEval(page, "vm.closeRetention(); vm.currentDisk = 'other'; vm.openRetention();");
+    await vmEval(page, "vm.closeRetention(); vm.currentDisk = 'other'; await vm.openRetention();");
     await a.release(failing ? fail('A failed') : ok({ items: [{ result: 'would_delete', key: 'x', age_days: 9, action: 'delete' }] }));
     expect(await get(page, '[vm.retentionResult, vm.retentionError, vm.retentionBusy, vm.retentionActionable]')).toEqual([null, '', false, 0]);
     if (failing) await expect(toast(page, 'A failed')).toBeVisible();
@@ -711,7 +711,12 @@ test('switching disk empties the listing before the new one arrives', async ({ p
 test('switching disk closes the dialogs that act on a file of the old one', async ({ page }) => {
   await setup(page);
   const flags = '[vm.showAiVision, vm.showOcr, vm.showVirusScan, vm.showBackup, vm.showLegalHold, vm.showBulkMove, vm.showCrossDisk, vm.linkModal, vm.desktopContextMenu, vm.mobileActionSheet]';
-  await vmEval(page, "await vm.openModule('ocr', { key: 'a.png', name: 'a.png', type: 'file' });");  // its chunk brings showOcr
+  // The chunks bring their own flags: open every panel once (each replaces the pending opening).
+  for (const id of ['ocr', 'ai-vision', 'virus-scan', 'backup']) {
+    await vmEval(page, `await vm.openModule('${id}', ${id === 'backup' ? "{ key: 'd', name: 'd', type: 'dir' }" : "{ key: 'a.png', name: 'a.png', type: 'file' }"}); vm.showOcr = vm.showAiVision = vm.showVirusScan = vm.showBackup = false;`);
+    await expect(page.locator('.ff-aivision-modal:visible')).toHaveCount(0);
+  }
+  await vmEval(page, "await vm.openLegalHold({ key: 'a', type: 'file' }); vm.showLegalHold = false;");
   await vmEval(page, "vm.showAiVision = vm.showOcr = vm.showVirusScan = vm.showBackup = vm.showLegalHold = vm.showBulkMove = vm.showCrossDisk = true; vm.linkModal = 'share'; vm.linkStage = 'form'; vm.desktopContextMenu = { item: vm.files[0], x: 1, y: 1 }; vm.mobileActionSheet = vm.files[0];");
   await vmEval(page, "vm.switchDisk('other');");
   expect(await get(page, flags)).toEqual([false, false, false, false, false, false, false, null, null, null]);
@@ -824,13 +829,13 @@ for (const b of BATCHES) {
 
 const PNG = (n: string) => item(n + '.png');
 for (const c of [
-  { name: 'reopened on another file', then: `vm.openVirusScan(${PNG('b')});`, scans: 2 },
+  { name: 'reopened on another file', then: `await vm.openModule('virus-scan', ${PNG('b')});`, scans: 2 },
   { name: 'closed', then: '', scans: 1 },
 ]) {
   test(`virus scan: a threat found after the dialog was ${c.name} is a toast naming the file`, async ({ page }) => {
     await setup(page);
     const api = await hold(page, /\/api\/fm\/virus\/scan/);
-    await vmEval(page, `vm.openVirusScan(${PNG('a')});`);
+    await vmEval(page, `await vm.openModule('virus-scan', ${PNG('a')});`);
     const a = await api.at(0);
     await vmEval(page, `vm.closeVirusScan(); ${c.then}`);
     if (c.scans === 2) await api.at(1);
@@ -840,11 +845,11 @@ for (const c of [
 }
 
 for (const d of [
-  { name: 'virus scan', url: /\/api\/fm\/virus\/scan/, open: `vm.openVirusScan(${PNG('a')})`, close: 'vm.closeVirusScan()' },
-  { name: 'backup', url: /\/api\/fm\/backup/, open: "vm.openBackup({ key: 'a', name: 'a', type: 'dir' }); vm.runBackup()", close: 'vm.closeBackup()' },
-  { name: 'legal hold place', url: /\/api\/fm\/hold$/, open: "vm.openLegalHold({ key: 'a', type: 'file' }); vm.startPlaceLegalHold(); vm.legalHoldReason = 'r'; vm.placeLegalHold()", close: 'vm.closeLegalHold()' },
-  { name: 'legal hold release', url: /\/api\/fm\/hold\/release$/, open: "vm.openLegalHold({ key: 'a', type: 'file', on_hold: true, hold_id: 'h' }); vm.startReleaseLegalHold(); vm.legalHoldReason = 'r'; vm.releaseLegalHold()", close: 'vm.closeLegalHold()' },
-  { name: 'retention', url: /\/api\/fm\/retention\/run/, open: 'vm.openRetention(); vm.runRetention(true)', close: 'vm.closeRetention()' },
+  { name: 'virus scan', url: /\/api\/fm\/virus\/scan/, open: `await vm.openModule('virus-scan', ${PNG('a')})`, close: 'vm.closeVirusScan()' },
+  { name: 'backup', url: /\/api\/fm\/backup/, open: "await vm.openModule('backup', { key: 'a', name: 'a', type: 'dir' }); vm.runBackup()", close: 'vm.closeBackup()' },
+  { name: 'legal hold place', url: /\/api\/fm\/hold$/, open: "await vm.openLegalHold({ key: 'a', type: 'file' }); vm.startPlaceLegalHold(); vm.legalHoldReason = 'r'; vm.placeLegalHold()", close: 'vm.closeLegalHold()' },
+  { name: 'legal hold release', url: /\/api\/fm\/hold\/release$/, open: "await vm.openLegalHold({ key: 'a', type: 'file', on_hold: true, hold_id: 'h' }); vm.startReleaseLegalHold(); vm.legalHoldReason = 'r'; vm.releaseLegalHold()", close: 'vm.closeLegalHold()' },
+  { name: 'retention', url: /\/api\/fm\/retention\/run/, open: 'await vm.openRetention(); vm.runRetention(true)', close: 'vm.closeRetention()' },
 ]) {
   test(`${d.name}: a failure arriving after the dialog was closed is a toast`, async ({ page }) => {
     await setup(page);
@@ -859,12 +864,12 @@ for (const d of [
 
 for (const c of [
   { name: 'closed', then: '' },
-  { name: 'reopened for another folder', then: "vm.openBackup({ key: 'b', name: 'b', type: 'dir' });" },
+  { name: 'reopened for another folder', then: "await vm.openModule('backup', { key: 'b', name: 'b', type: 'dir' });" },
 ]) {
   test(`backup: a result arriving after the dialog was ${c.name} is a toast`, async ({ page }) => {
     await setup(page);
     const api = await hold(page, /\/api\/fm\/backup/);
-    await vmEval(page, "vm.openBackup({ key: 'a', name: 'a', type: 'dir' }); vm.runBackup();");
+    await vmEval(page, "await vm.openModule('backup', { key: 'a', name: 'a', type: 'dir' }); vm.runBackup();");
     const a = await api.at(0);
     await vmEval(page, `vm.closeBackup(); ${c.then}`);
     await a.release(ok({ copied: 3, skipped: 0, errors: 0, bytes: 10 }));
@@ -874,13 +879,13 @@ for (const c of [
 
 for (const c of [
   { name: 'closed', then: '' },
-  { name: 'reopened', then: 'vm.openRetention();' },
+  { name: 'reopened', then: 'await vm.openRetention();' },
 ]) {
   test(`retention: an Apply answering after the dialog was ${c.name} is a toast`, async ({ page }) => {
     await setup(page);
     page.on('dialog', (d) => d.accept());
     const api = await hold(page, /\/api\/fm\/retention\/run/);
-    await vmEval(page, 'vm.loadFiles = () => {}; vm.openRetention(); vm.runRetention(false);');
+    await vmEval(page, 'vm.loadFiles = () => {}; await vm.openRetention(); vm.runRetention(false);');
     const a = await api.at(0);
     await vmEval(page, `vm.closeRetention(); ${c.then}`);
     await a.release(ok({ acted: 4, held: 1, errors: 0, items: [] }));

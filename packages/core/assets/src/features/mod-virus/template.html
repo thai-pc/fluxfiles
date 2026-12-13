@@ -1,0 +1,22 @@
+<div class="ff-modal-overlay" x-show="showVirusScan" x-transition @click.self="closeVirusScan()" style="z-index:60;" x-cloak>
+    <div class="ff-aivision-modal" role="dialog" aria-modal="true" :aria-label="t('virus.title')" @keydown.escape.window="showVirusScan && closeVirusScan()">
+        <div class="ff-activity-head">
+            <h3 x-text="t('virus.title')"></h3>
+            <button class="ff-activity-close" @click="closeVirusScan()" :aria-label="t('common.close')">&times;</button>
+        </div>
+        <p class="ff-activity-note" x-text="t('virus.note')"></p>
+        <div class="ff-activity-body">
+            <p class="ff-activity-state" x-text="virusTarget?.name"></p>
+            <p class="ff-activity-state" x-show="virusBusy" x-text="t('virus.scanning')"></p>
+            <p class="ff-scan-result ff-scan-clean" x-show="virusResult && virusResult.clean" x-text="t('virus.clean')"></p>
+            <p class="ff-scan-result ff-scan-infected" x-show="virusResult && !virusResult.clean" x-text="t('virus.infected', { threat: virusResult?.threat || '' })"></p>
+            <p class="ff-new-folder-error" x-show="virusError" x-text="virusError"></p>
+            <p x-show="virusError && virusErrorIsInstall">
+                <a class="ff-links-docs" href="https://fluxfiles.thai-pc.com/docs/" target="_blank" rel="noopener noreferrer" x-text="t('links.pro_learn')"></a>
+            </p>
+            <div class="ff-aivision-ops" x-show="!virusBusy && (virusResult || virusError)">
+                <button class="ff-btn ff-btn-ghost" @click="runVirusScan()" x-text="t('virus.rescan')"></button>
+            </div>
+        </div>
+    </div>
+</div>

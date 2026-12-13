@@ -21,7 +21,7 @@
       // Keys currently set in the reactive `selectedMap`, so _setSelected() can apply just the
       // difference (a key that did not change must not wake the card that renders it).
       _selKeys: /* @__PURE__ */ new Set(),
-      // Registered UI modules (core/modules.js): only the newest openModule() may show its panel,
+      // Lazy panels (core/modules.js, _openPanel): only the newest opening may show its panel,
       // and the chunks that have one open are closed when the disk is left.
       _moduleSeq: 0,
       _moduleChunks: /* @__PURE__ */ new Set(),
@@ -1345,11 +1345,7 @@
         this.showBulkMove = false;
         this.showCrossDisk = false;
         this.closeRename();
-        this.closeAiVision();
         this._closeModules();
-        this.closeVirusScan();
-        this.closeBackup();
-        this.closeLegalHold();
         if (this.showChmod) this.closeChmod();
         this.searchQuery = "";
         this.searchResults = null;
@@ -1931,37 +1927,10 @@
         vm.openVersionHistory(item);
       }
     },
-    {
-      id: "ai-vision",
-      label: "aivision.title",
-      group: "main",
-      ...ICON.aivision,
-      when: (vm, item) => vm.canAiVisionFile(item),
-      run(vm, item) {
-        vm.openAiVision(item);
-      }
-    },
+    { slot: "ai-vision" },
     { slot: "ocr" },
-    {
-      id: "virus-scan",
-      label: "virus.scan_now",
-      group: "main",
-      ...ICON.virus,
-      when: (vm, item) => vm.canVirusScanFile(item),
-      run(vm, item) {
-        vm.openVirusScan(item);
-      }
-    },
-    {
-      id: "backup",
-      label: "backup.title",
-      group: "main",
-      ...ICON.backup,
-      when: (vm, item) => vm.canBackupFolder(item),
-      run(vm, item) {
-        vm.openBackup(item);
-      }
-    },
+    { slot: "virus-scan" },
+    { slot: "backup" },
     {
       id: "legal-hold",
       label: "legal_hold.context_menu",
@@ -2036,10 +2005,10 @@
     panelRow("edit", "editor.title", ICON.edit, "canEditFile", "openEditor"),
     panelRow("office", "office.title", ICON.office, "canOpenOffice", "openOffice"),
     panelRow("esign", "esign.title", ICON.esign, "canEsign", "openEsign"),
-    panelRow("ai-vision", "aivision.title", ICON.aivision, "canAiVisionFile", "openAiVision"),
+    { slot: "ai-vision" },
     { slot: "ocr" },
-    panelRow("virus-scan", "virus.scan_now", ICON.virus, "canVirusScanFile", "openVirusScan"),
-    panelRow("backup", "backup.title", ICON.backup, "canBackupFolder", "openBackup"),
+    { slot: "virus-scan" },
+    { slot: "backup" },
     panelRow("legal-hold", "legal_hold.title", ICON.hold, "canLegalHoldFile", "openLegalHold"),
     panelRow(
       "optimize",
@@ -2308,43 +2277,79 @@
   // src/core/modules.js
   var openDialogs = () => [...document.querySelectorAll('[aria-modal="true"]')].filter((el) => el.getClientRects().length > 0);
   function registerBuiltinModules() {
+    const images = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
+    window.FluxFilesUI.register({
+      id: "ai-vision",
+      module: "ai",
+      claim: "allow_ai_vision",
+      chunk: "mod-ai-vision",
+      actions: [{ id: "ai-vision", label: "aivision.title", icon: "aivision", perm: "write", extensions: images }]
+    });
     window.FluxFilesUI.register({
       id: "ocr",
       module: "ocr",
       claim: "allow_ocr",
       chunk: "mod-ocr",
+      actions: [{ id: "ocr", label: "ocr.title", icon: "ocr", perm: "write", extensions: [...images, "tif", "tiff"] }]
+    });
+    window.FluxFilesUI.register({
+      id: "virus",
+      module: "virus",
+      claim: "allow_virus_scan",
+      chunk: "mod-virus",
+      actions: [{ id: "virus-scan", label: "virus.scan_now", icon: "virus", perm: "read" }]
+    });
+    window.FluxFilesUI.register({
+      id: "backup",
+      module: "backup",
+      claim: "allow_backup",
+      chunk: "mod-backup",
       actions: [{
-        id: "ocr",
-        label: "ocr.title",
-        icon: "ocr",
-        perm: "write",
-        extensions: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"]
+        id: "backup",
+        label: "backup.title",
+        icon: "backup",
+        perm: ["read", "write"],
+        target: "dir",
+        needsOtherDisk: true
       }]
     });
   }
   function moduleUi(env, loader, modules) {
     return {
-      // Is a registered action offered on this file? Of proGate's three states only 'on' offers
+      // Is a registered action offered on this item? Of proGate's three states only 'on' offers
       // it: 'hidden' and 'locked' never load the chunk, and a locked module adds no teaser of its
       // own (one Pro affordance per app, see proGate).
       moduleCan(action, item) {
-        return this.proGate(action.claim, action.module) === "on" && this._hasPerm(action.perm) && !!item && item.type !== "dir" && (!action.extensions || action.extensions.includes(this._fileExt(item)));
+        return this.proGate(action.claim, action.module) === "on" && action.perms.every((p) => this._hasPerm(p)) && !!item && item.type === "dir" === (action.target === "dir") && (!action.extensions || action.extensions.includes(this._fileExt(item))) && (!action.needsOtherDisk || this._otherDisks(this.currentDisk).length > 0);
       },
-      // The file and the disk are read at click time, not after the chunk loaded, and the panel
-      // is bound to them. A later click or a disk switch in the meantime cancels this one, and so
-      // does a dialog opened meanwhile or a token that no longer offers the action.
-      async openModule(id, item) {
-        const action = modules.get(id);
-        if (!action || !this.moduleCan(action, item)) return;
+      // The token's OWN disks (the server re-checks) other than `disk`. Falls back to the
+      // configured list when the token is opaque.
+      _otherDisks(disk) {
+        const own = this._tokenPayload().disks;
+        const list2 = Array.isArray(own) && own.length ? own : this.config && this.config.disks || [];
+        return list2.filter((d) => d !== disk);
+      },
+      // Open the panel of a chunk. The disk is read at click time, not after the chunk loaded, and
+      // handed to chunk.open(), which binds the panel to it. A later click or a disk switch in the
+      // meantime cancels this one, and so does a dialog opened meanwhile or `allowed` no longer
+      // holding (the token changed).
+      async _openPanel(name, allowed, item, actionId) {
+        if (!allowed()) return;
         const disk = this.currentDisk;
         const seq = ++env._moduleSeq;
         const before = new Set(openDialogs());
-        if (!await this.ensureFeature(action.chunk)) return;
-        const chunk = await loader.load(action.chunk);
+        if (!await this.ensureFeature(name)) return;
+        const chunk = await loader.load(name);
         if (seq !== env._moduleSeq || typeof chunk.open !== "function") return;
-        if (!this.moduleCan(action, item) || openDialogs().some((el) => !before.has(el))) return;
+        const other = (el) => !before.has(el) && !el.closest(`[data-ff-host="${name}"]`);
+        if (!allowed() || openDialogs().some(other)) return;
         env._moduleChunks.add(chunk);
-        chunk.open.call(this, item, disk, id);
+        chunk.open.call(this, item, disk, actionId);
+      },
+      // A registered action's panel.
+      async openModule(id, item) {
+        const action = modules.get(id);
+        if (action) await this._openPanel(action.chunk, () => this.moduleCan(action, item), item, id);
       },
       // Leaving the disk: cancel a pending open and close the panels that were opened.
       _closeModules() {
@@ -2441,7 +2446,7 @@
   var NAME = /^[a-z][a-z0-9-]*$/;
   var PERMS = ["read", "write", "delete"];
   var DEF_KEYS = ["id", "module", "claim", "chunk", "actions"];
-  var ACTION_KEYS = ["id", "label", "icon", "perm", "extensions"];
+  var ACTION_KEYS = ["id", "label", "icon", "perm", "extensions", "target", "needsOtherDisk"];
   var is = (re, v) => typeof v === "string" && re.test(v);
   var only = (o, keys) => !!o && typeof o === "object" && Object.keys(o).every((k) => keys.includes(k));
   function createModules(chunkVers, reserved) {
@@ -2455,16 +2460,19 @@
       const copies = [];
       for (const a of Array.from(list2)) {
         if (!only(a, ACTION_KEYS)) return null;
-        const { id: actionId, label, icon = "", perm, extensions } = a;
+        const { id: actionId, label, icon = "", perm, extensions, target = "file", needsOtherDisk = false } = a;
+        const perms = Array.isArray(perm) ? Array.from(perm) : [perm];
         const exts = Array.isArray(extensions) ? Array.from(extensions) : extensions;
-        if (!is(NAME, actionId) || reserved.has(actionId) || taken.has(actionId) || typeof label !== "string" || label === "" || typeof icon !== "string" || !PERMS.includes(perm) || exts !== void 0 && !(Array.isArray(exts) && exts.length > 0 && exts.every((e) => is(/^[a-z0-9]+$/, e)))) return null;
+        if (!is(NAME, actionId) || reserved.has(actionId) || taken.has(actionId) || typeof label !== "string" || label === "" || typeof icon !== "string" || perms.length === 0 || !perms.every((p) => PERMS.includes(p)) || target !== "file" && target !== "dir" || typeof needsOtherDisk !== "boolean" || target === "dir" && exts !== void 0 || exts !== void 0 && !(Array.isArray(exts) && exts.length > 0 && exts.every((e) => is(/^[a-z0-9]+$/, e)))) return null;
         taken.add(actionId);
         copies.push(Object.freeze({
           id: actionId,
           label,
           icon,
-          perm,
+          perms: Object.freeze(perms),
           extensions: exts && Object.freeze(exts),
+          target,
+          needsOtherDisk,
           module,
           claim,
           chunk
@@ -2498,6 +2506,16 @@
   function upload() {
     return {
       // Upload
+      // Effective per-file upload cap shown in the drop zone: the boot/URL maxUploadMb,
+      // else the token's max_upload claim (what the server enforces), else the 10 MB default.
+      get uploadMaxLabel() {
+        const c = this.config && this.config.maxUploadMb;
+        const t = parseInt(this._tokenPayload().max_upload, 10);
+        return (c > 0 ? c : t > 0 ? t : 10) + "MB";
+      },
+      get uploadsAreScanned() {
+        return this.tokenAllows("allow_virus_scan", false);
+      },
       // Run one upload request, waiting out the server's per-minute write limit.
       // Only that request is repeated, so a multipart upload keeps its parts.
       // A rejected request is not counted by the limiter, so waiting is enough.
@@ -3845,325 +3863,17 @@
         }
         if (ok) this._openVersionHistory(item, disk);
       },
-      // ── AI Vision (paid `ai` module: bg-remove / upscale / smart-crop) ────
-      // Paid `ai` module; gated the same way as every other paid module.
-      showAiVision: false,
-      aiVisionTarget: null,
-      // the file the panel was opened for
-      aiVisionBusyOp: "",
-      // '' | 'bg_remove' | 'upscale' | 'smart_crop'
-      aiVisionError: "",
-      aiVisionErrorCode: "",
-      aiVisionResultPath: "",
-      // path of the last successfully produced file
-      // Raster-only, matches ImageOptimizer::isImage() server-side exactly
-      // (no svg — /api/fm/ai-vision would 415 not_image on it).
-      canAiVisionFile(file) {
-        return this.aiVisionGate === "on" && this._hasPerm("write") && !!file && file.type !== "dir" && ["jpg", "jpeg", "png", "gif", "webp", "bmp"].includes(this._fileExt(file));
-      },
-      openAiVision(item) {
-        if (!this.canAiVisionFile(item)) return;
-        this.aiVisionTarget = item;
-        this.showAiVision = true;
-        this.aiVisionError = "";
-        this.aiVisionErrorCode = "";
-        this.aiVisionResultPath = "";
-      },
-      closeAiVision() {
-        this.showAiVision = false;
-      },
-      async runAiVision(op) {
-        if (!this.aiVisionTarget || this.aiVisionBusyOp) return;
-        this.aiVisionBusyOp = op;
-        this.aiVisionError = "";
-        this.aiVisionErrorCode = "";
-        this.aiVisionResultPath = "";
-        const target = this.aiVisionTarget;
-        try {
-          const data = await this.api("POST", "/api/fm/ai-vision", {
-            disk: this.currentDisk,
-            path: target.key,
-            op
-          });
-          const result = data.path || "";
-          if (this.aiVisionTarget === target) this.aiVisionResultPath = result;
-          this.showToast(this.t("aivision.done"), "success");
-          this.postMessage("FM_EVENT", { event: "aivision:done", key: target.key, op, result });
-          this.loadFiles();
-        } catch (e) {
-          const message = e.message || this.t("error.generic");
-          if (this.aiVisionTarget !== target) {
-            this.showToast(message, "error", 4e3);
-            return;
-          }
-          this.aiVisionError = message;
-          this.aiVisionErrorCode = e.code || "";
-        } finally {
-          this.aiVisionBusyOp = "";
-        }
-      },
-      get aiVisionErrorIsInstall() {
-        return this._isInstallError(this.aiVisionErrorCode);
-      },
-      // ── Virus scan (paid `virus` module) ──────────────────────────────────
-      // Uploads are scanned server-side automatically when the token carries
-      // allow_virus_scan (fail-closed — see FileManager::assertNoVirus()); this
-      // adds an on-demand "scan now" for files already stored (uploaded before
-      // scanning was on, or via a direct-to-bucket path no scan covers).
-      showVirusScan: false,
-      virusTarget: null,
-      virusBusy: false,
-      virusResult: null,
-      // { clean, threat, scanned_at }
-      virusError: "",
-      virusErrorCode: "",
-      _virusSeq: 0,
-      // only the scan of the newest opening may paint
-      // Effective per-file upload cap shown in the drop zone: the boot/URL maxUploadMb,
-      // else the token's max_upload claim (what the server enforces), else the 10 MB default.
-      get uploadMaxLabel() {
-        const c = this.config && this.config.maxUploadMb;
-        const t = parseInt(this._tokenPayload().max_upload, 10);
-        return (c > 0 ? c : t > 0 ? t : 10) + "MB";
-      },
-      get uploadsAreScanned() {
-        return this.tokenAllows("allow_virus_scan", false);
-      },
-      canVirusScanFile(file) {
-        return this.virusGate === "on" && this._hasPerm("read") && !!file && file.type !== "dir";
-      },
-      openVirusScan(item) {
-        if (!this.canVirusScanFile(item)) return;
-        this.virusTarget = item;
-        this.virusResult = null;
-        this.virusError = "";
-        this.virusErrorCode = "";
-        this.showVirusScan = true;
-        this._virusSeq++;
-        this.virusBusy = false;
-        this.runVirusScan();
-      },
-      closeVirusScan() {
-        this.showVirusScan = false;
-      },
-      async runVirusScan() {
-        if (!this.virusTarget || this.virusBusy) return;
-        this.virusBusy = true;
-        this.virusResult = null;
-        this.virusError = "";
-        this.virusErrorCode = "";
-        const seq = this._virusSeq;
-        const target = this.virusTarget;
-        try {
-          const result = await this.api("POST", "/api/fm/virus/scan", {
-            disk: this.currentDisk,
-            path: target.key
-          });
-          if (seq === this._virusSeq) this.virusResult = result;
-          if ((seq !== this._virusSeq || !this.showVirusScan) && result && !result.clean) {
-            this.showToast(target.name + ": " + this.t("virus.infected", { threat: result.threat || "" }), "error", 1e4);
-          }
-          this.postMessage("FM_EVENT", {
-            event: "virus:scanned",
-            key: target.key,
-            clean: !!(result && result.clean)
-          });
-        } catch (e) {
-          const message = e.message || this.t("error.generic");
-          if (seq !== this._virusSeq || !this.showVirusScan) this.showToast(message, "error", 4e3);
-          if (seq !== this._virusSeq) return;
-          this.virusError = message;
-          this.virusErrorCode = e.code || "";
-        } finally {
-          if (seq === this._virusSeq) this.virusBusy = false;
-        }
-      },
-      get virusErrorIsInstall() {
-        return this._isInstallError(this.virusErrorCode);
-      },
-      // ── Backup (paid `backup` module: sync a folder to another disk) ──────
-      showBackup: false,
-      backupTarget: null,
-      // the folder item ({ key: '' } = disk root)
-      backupTo: "",
-      backupOverwrite: false,
-      backupBusy: false,
-      backupResult: null,
-      // { copied, skipped, errors, bytes, truncated, … }
-      backupError: "",
-      backupErrorCode: "",
-      // Destination choices = the token's OWN disks (the server re-checks), minus
-      // the current one. Falls back to the configured list when the token is opaque.
-      get backupDisks() {
-        const own = this._tokenPayload().disks;
-        const list2 = Array.isArray(own) && own.length ? own : this.config && this.config.disks || [];
-        return list2.filter((d) => d !== this.currentDisk);
-      },
-      canBackupFolder(item) {
-        return this.backupGate === "on" && this._hasPerm("read") && this._hasPerm("write") && !!item && item.type === "dir" && this.backupDisks.length > 0;
-      },
-      openBackup(item) {
-        if (!this.canBackupFolder(item)) return;
-        this.backupTarget = item;
-        this.backupTo = this.backupDisks[0] || "";
-        this.backupOverwrite = false;
-        this.backupResult = null;
-        this.backupError = "";
-        this.backupErrorCode = "";
-        this.showBackup = true;
-      },
-      closeBackup() {
-        this.showBackup = false;
-      },
-      async runBackup() {
-        if (!this.backupTarget || !this.backupTo || this.backupBusy) return;
-        this.backupBusy = true;
-        this.backupResult = null;
-        this.backupError = "";
-        this.backupErrorCode = "";
-        const target = this.backupTarget;
-        const to = this.backupTo;
-        try {
-          const result = await this.api("POST", "/api/fm/backup", {
-            from_disk: this.currentDisk,
-            to_disk: to,
-            path: target.key || "",
-            overwrite: this.backupOverwrite
-          });
-          if (this.backupTarget === target) this.backupResult = result;
-          if (this.backupTarget !== target || !this.showBackup) {
-            this.showToast(this.t("backup.title") + ": " + (target.key || "/") + " \u2192 " + to + ". " + this.t("backup.result", {
-              copied: result.copied,
-              skipped: result.skipped,
-              errors: result.errors,
-              size: this.formatSize(result.bytes || 0)
-            }), result.errors > 0 ? "error" : "success", 8e3);
-          }
-          this.postMessage("FM_EVENT", { event: "backup:done", key: target.key, to, result });
-        } catch (e) {
-          const message = e.message || this.t("error.generic");
-          if (this.backupTarget !== target || !this.showBackup) this.showToast(message, "error", 4e3);
-          if (this.backupTarget !== target) return;
-          this.backupError = message;
-          this.backupErrorCode = e.code || "";
-        } finally {
-          this.backupBusy = false;
-        }
-      },
-      get backupErrorIsInstall() {
-        return this._isInstallError(this.backupErrorCode);
-      },
-      // ── Legal hold (paid `legal-hold` module: place/release) ───────────────
-      // Enforcement (blocking delete/trash/rename/move on a held path) is
-      // free/core and already runs server-side without any of this UI; see
-      // FileManager::assertNoActiveHold(). This is only the admin-facing
-      // place/release surface, gated by canLegalHoldFile() (`audit` perm).
-      showLegalHold: false,
-      legalHoldTarget: null,
-      // the file/folder the panel was opened for
-      legalHoldMode: "view",
-      // 'view' | 'place' | 'release'
-      legalHoldReason: "",
-      legalHoldBusy: false,
-      legalHoldError: "",
-      legalHoldErrorCode: "",
+      // ── Legal hold / retention (paid `legal-hold` module) ─────────────────
+      // Panels: assets/src/features/legal-hold and retention. Not registered modules: an
+      // `audit` holder can see a hold whatever the gate says, and retention is not a
+      // per-file action (its button is in the Activity panel).
       openLegalHold(item) {
-        if (!this.canLegalHoldFile(item)) return;
-        this.legalHoldTarget = item;
-        this.legalHoldMode = "view";
-        this.legalHoldReason = "";
-        this.legalHoldError = "";
-        this.legalHoldErrorCode = "";
-        this.showLegalHold = true;
+        return this._openPanel("legal-hold", () => this.canLegalHoldFile(item), item);
       },
-      closeLegalHold() {
-        this.showLegalHold = false;
-      },
-      startPlaceLegalHold() {
-        this.legalHoldMode = "place";
-        this.legalHoldReason = "";
-        this.legalHoldError = "";
-        this.legalHoldErrorCode = "";
-      },
-      startReleaseLegalHold() {
-        this.legalHoldMode = "release";
-        this.legalHoldReason = "";
-        this.legalHoldError = "";
-        this.legalHoldErrorCode = "";
-      },
-      cancelLegalHoldForm() {
-        this.legalHoldMode = "view";
-        this.legalHoldError = "";
-        this.legalHoldErrorCode = "";
-      },
-      async placeLegalHold() {
-        if (!this.legalHoldTarget || this.legalHoldBusy || !this.legalHoldReason.trim()) return;
-        this.legalHoldBusy = true;
-        this.legalHoldError = "";
-        this.legalHoldErrorCode = "";
-        const target = this.legalHoldTarget;
-        try {
-          const data = await this.api("POST", "/api/fm/hold", {
-            disk: this.currentDisk,
-            path: target.key,
-            reason: this.legalHoldReason.trim()
-          });
-          Object.assign(target, {
-            on_hold: true,
-            hold_id: data.hold_id,
-            hold_reason: data.reason,
-            hold_placed_by: data.placed_by,
-            hold_placed_at: data.placed_at
-          });
-          if (this.legalHoldTarget === target) this.legalHoldMode = "view";
-          this.showToast(this.t("legal_hold.placed"), "success");
-          this.postMessage("FM_EVENT", { event: "legal_hold:placed", key: target.key, hold_id: data.hold_id });
-          this.loadFiles();
-        } catch (e) {
-          const message = e.message || this.t("error.generic");
-          if (this.legalHoldTarget !== target || !this.showLegalHold) this.showToast(message, "error", 4e3);
-          if (this.legalHoldTarget !== target) return;
-          this.legalHoldError = message;
-          this.legalHoldErrorCode = e.code || "";
-        } finally {
-          this.legalHoldBusy = false;
-        }
-      },
-      async releaseLegalHold() {
-        if (!this.legalHoldTarget || !this.legalHoldTarget.hold_id || this.legalHoldBusy || !this.legalHoldReason.trim()) return;
-        this.legalHoldBusy = true;
-        this.legalHoldError = "";
-        this.legalHoldErrorCode = "";
-        const target = this.legalHoldTarget;
-        try {
-          await this.api("POST", "/api/fm/hold/release", {
-            disk: this.currentDisk,
-            hold_id: target.hold_id,
-            reason: this.legalHoldReason.trim()
-          });
-          Object.assign(target, {
-            on_hold: false,
-            hold_id: null,
-            hold_reason: null,
-            hold_placed_by: null,
-            hold_placed_at: null
-          });
-          if (this.legalHoldTarget === target) this.legalHoldMode = "view";
-          this.showToast(this.t("legal_hold.released"), "success");
-          this.postMessage("FM_EVENT", { event: "legal_hold:released", key: target.key });
-          this.loadFiles();
-        } catch (e) {
-          const message = e.message || this.t("error.generic");
-          if (this.legalHoldTarget !== target || !this.showLegalHold) this.showToast(message, "error", 4e3);
-          if (this.legalHoldTarget !== target) return;
-          this.legalHoldError = message;
-          this.legalHoldErrorCode = e.code || "";
-        } finally {
-          this.legalHoldBusy = false;
-        }
-      },
-      get legalHoldErrorIsInstall() {
-        return this._isInstallError(this.legalHoldErrorCode);
+      // Not opened once the Activity panel it was asked from has been closed.
+      openRetention() {
+        const fromActivity = this.showActivity;
+        return this._openPanel("retention", () => this.canRetention && (!fromActivity || this.showActivity));
       }
     };
   }
@@ -4527,73 +4237,14 @@
       // Commercial edition / license status (server-wide; free core → edition:free)
       licenseInfo: null,
       // Integrity tools (fixity check, log verification: audit-export module) live in the audit chunk.
-      // ── Retention rules (legal-hold module) ────────────────────────────────
-      showRetention: false,
-      retentionBusy: false,
-      retentionMode: "",
-      // 'preview' | 'apply'
-      retentionResult: null,
-      retentionError: "",
-      retentionErrorCode: "",
-      _retentionSeq: 0,
-      // a preview answering after a reopen is dropped (Apply acts on the CURRENT disk)
+      // Retention rules (legal-hold module): what the Activity panel's button reads. The
+      // panel and the sweep call are the lazy chunk features/retention.
       get retentionRules() {
         const r = this._tokenPayload().retention_rules;
         return Array.isArray(r) ? r : [];
       },
       get canRetention() {
         return this.legalHoldGate === "on" && this._hasPerm("delete") && this.retentionRules.length > 0;
-      },
-      openRetention() {
-        this._retentionSeq++;
-        this.retentionResult = null;
-        this.retentionError = "";
-        this.retentionErrorCode = "";
-        this.showRetention = true;
-      },
-      closeRetention() {
-        this.showRetention = false;
-      },
-      // Items the sweep would act on: held files are listed but never touched.
-      get retentionActionable() {
-        const items = this.retentionResult && this.retentionResult.items;
-        return items ? items.filter((it) => it.result !== "held").length : 0;
-      },
-      // Apply only after a preview, and confirm — it trashes/deletes in bulk.
-      async runRetention(dryRun) {
-        if (this.retentionBusy) return;
-        if (!dryRun && !window.confirm(this.t("retention.confirm", { count: this.retentionActionable }))) return;
-        this.retentionBusy = true;
-        this.retentionMode = dryRun ? "preview" : "apply";
-        this.retentionError = "";
-        this.retentionErrorCode = "";
-        const seq = this._retentionSeq;
-        try {
-          const result = await this.api("POST", "/api/fm/retention/run", { disk: this.currentDisk, dry_run: dryRun });
-          if (seq === this._retentionSeq) this.retentionResult = result;
-          if (!dryRun && (seq !== this._retentionSeq || !this.showRetention)) {
-            this.showToast(
-              this.t("retention.applied_summary", { count: result.acted, held: result.held, errors: result.errors }),
-              result.errors > 0 ? "error" : "success",
-              8e3
-            );
-          }
-          if (!dryRun) {
-            this.loadFiles();
-            this.postMessage("FM_EVENT", { event: "retention:applied", acted: result.acted });
-          }
-        } catch (e) {
-          const message = e.message || this.t("error.generic");
-          if (seq !== this._retentionSeq || !this.showRetention) this.showToast(message, "error", 4e3);
-          if (seq !== this._retentionSeq) return;
-          this.retentionError = message;
-          this.retentionErrorCode = e.code || "";
-        } finally {
-          this.retentionBusy = false;
-        }
-      },
-      get retentionErrorIsInstall() {
-        return this._isInstallError(this.retentionErrorCode);
       },
       // The disk and the licence-panel gate are read at click time: the chunk may take a moment to
       // load, and neither may change what the dashboard shows by then.
@@ -4728,19 +4379,6 @@
       },
       get versionGate() {
         return this.proGate("allow_versioning", "versioning");
-      },
-      // AI Vision (paid module: ai) — no toolbar entry of its own, surfaced
-      // per-file (detail panel / context menu / action sheet) like Versioning.
-      get aiVisionGate() {
-        return this.proGate("allow_ai_vision", "ai");
-      },
-      // Virus / Backup (paid modules) — per-file / per-folder surfacing,
-      // same three-state gate as AI Vision.
-      get virusGate() {
-        return this.proGate("allow_virus_scan", "virus");
-      },
-      get backupGate() {
-        return this.proGate("allow_backup", "backup");
       },
       // Audit export (paid module: audit-export) — surfaced only inside the
       // Activity Log panel, which is itself gated by canAudit (the `audit` perm).
@@ -5896,7 +5534,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "mod-ocr": "37359f2d17", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "legal-hold": "718a7704ed", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

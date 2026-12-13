@@ -13,6 +13,8 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ### Changed
 - The OCR panel is the first such module: it moved out of the first-load bundle into `assets/ui/mod-ocr.min.js`. It looks and behaves as before; a second file opened while a text extraction is still running can now be run at once, and switching disks while the panel is loading cancels the opening.
+- The AI Vision, virus scan, backup, legal hold and retention panels moved out of the first-load bundle too (`assets/ui/mod-ai-vision`, `mod-virus`, `mod-backup`, `legal-hold`, `retention`): about 3.6 KB less gzip on first load. AI Vision, virus scan and backup are registered UI modules; legal hold and retention load the same way without `register()`. Each panel is bound to the disk it was opened on, and switching disks or users while one is loading cancels the opening. The retention panel now closes on a disk or user switch, like the others.
+- UI modules (experimental): an action may also declare `target: 'dir'` (folders), a list of permissions in `perm`, and `needsOtherDisk`.
 
 ### Fixed
 - **S3/R2 metadata: non-ASCII titles, alt text, captions and tags came back as `=?UTF-8?B?...?=`** (JSON metadata backend). Saving the whole form, or restoring from trash, then stored that text in the object and the search index. Headers are now written as plain ASCII (`fm64:` + base64 when needed) and read back exactly, including text that itself looks like an encoded word. Objects written by earlier versions are decoded on read, and polluted index entries are shown as the real text and rewritten by the file's next save. An old non-ASCII owner id is recognised again by `owner_only`, also where an earlier version saved it to the index in encoded form.

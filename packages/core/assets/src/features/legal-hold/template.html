@@ -1,0 +1,76 @@
+<div class="ff-modal-overlay" x-show="showLegalHold" x-transition @click.self="closeLegalHold()" style="z-index:60;" x-cloak>
+    <div class="ff-aivision-modal" role="dialog" aria-modal="true" :aria-label="t('legal_hold.title')" @keydown.escape.window="showLegalHold && closeLegalHold()">
+        <div class="ff-activity-head">
+            <h3 x-text="t('legal_hold.title')"></h3>
+            <button class="ff-activity-close" @click="closeLegalHold()" :aria-label="t('common.close')">&times;</button>
+        </div>
+        <p class="ff-activity-note" x-text="t('legal_hold.note')"></p>
+        <div class="ff-activity-body">
+            <p class="ff-new-folder-error" x-show="legalHoldError" x-text="legalHoldError"></p>
+            <p x-show="legalHoldError && legalHoldErrorIsInstall">
+                <a class="ff-links-docs" href="https://fluxfiles.thai-pc.com/docs/" target="_blank" rel="noopener noreferrer" x-text="t('links.pro_learn')"></a>
+            </p>
+
+            <!-- State 1: no active hold on this item -->
+            <template x-if="legalHoldMode === 'view' && !legalHoldTarget?.on_hold">
+                <div>
+                    <button class="ff-btn ff-btn-primary" x-show="legalHoldGate === 'on'" @click="startPlaceLegalHold()" x-text="t('legal_hold.place')"></button>
+                    <button class="ff-btn ff-pro-locked-audit" x-show="legalHoldGate === 'locked'" @click="openLocked()" :title="t('links.pro_title')" x-text="t('legal_hold.pro_teaser')"></button>
+                </div>
+            </template>
+
+            <!-- State 2: held by X since Y (visible regardless of legalHoldGate —
+                 an admin can always see an existing hold's detail; only the
+                 release action below needs the gate). -->
+            <template x-if="legalHoldMode === 'view' && legalHoldTarget?.on_hold">
+                <div>
+                    <p class="ff-activity-state" x-text="t('legal_hold.since', { date: formatDate(legalHoldTarget.hold_placed_at) })"></p>
+                    <p x-text="t('legal_hold.placed_by', { name: legalHoldTarget.hold_placed_by || '' })"></p>
+                    <p x-show="legalHoldTarget.hold_reason" x-text="legalHoldTarget.hold_reason"></p>
+                    <button class="ff-btn ff-btn-ghost" x-show="legalHoldGate === 'on'" @click="startReleaseLegalHold()" x-text="t('legal_hold.release')"></button>
+                </div>
+            </template>
+
+            <!-- State: placing a new hold -->
+            <template x-if="legalHoldMode === 'place'">
+                <div>
+                    <div class="ff-meta-field">
+                        <label x-text="t('legal_hold.reason_label')"></label>
+                        <textarea x-model="legalHoldReason" :placeholder="t('legal_hold.reason_placeholder')" rows="3" :disabled="legalHoldBusy"></textarea>
+                    </div>
+                    <div class="ff-new-folder-actions">
+                        <button class="ff-btn ff-btn-ghost" @click="cancelLegalHoldForm()" :disabled="legalHoldBusy" x-text="t('common.cancel')"></button>
+                        <button class="ff-btn ff-btn-primary" @click="placeLegalHold()" :disabled="legalHoldBusy || !legalHoldReason.trim()">
+                            <span x-show="!legalHoldBusy" x-text="t('legal_hold.place')"></span>
+                            <span x-show="legalHoldBusy" style="display:inline-flex;align-items:center;gap:6px;">
+                                <span class="ff-new-folder-spinner"></span>
+                                <span x-text="t('legal_hold.busy')"></span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </template>
+
+            <!-- State: releasing the active hold -->
+            <template x-if="legalHoldMode === 'release'">
+                <div>
+                    <p x-text="t('legal_hold.confirm_release')"></p>
+                    <div class="ff-meta-field">
+                        <label x-text="t('legal_hold.reason_label')"></label>
+                        <textarea x-model="legalHoldReason" :placeholder="t('legal_hold.reason_placeholder')" rows="3" :disabled="legalHoldBusy"></textarea>
+                    </div>
+                    <div class="ff-new-folder-actions">
+                        <button class="ff-btn ff-btn-ghost" @click="cancelLegalHoldForm()" :disabled="legalHoldBusy" x-text="t('common.cancel')"></button>
+                        <button class="ff-btn ff-btn-primary" @click="releaseLegalHold()" :disabled="legalHoldBusy || !legalHoldReason.trim()">
+                            <span x-show="!legalHoldBusy" x-text="t('legal_hold.release')"></span>
+                            <span x-show="legalHoldBusy" style="display:inline-flex;align-items:center;gap:6px;">
+                                <span class="ff-new-folder-spinner"></span>
+                                <span x-text="t('legal_hold.busy')"></span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+</div>

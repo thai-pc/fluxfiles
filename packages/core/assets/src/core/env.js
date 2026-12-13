@@ -16,7 +16,7 @@ export function createEnv() {
         // Keys currently set in the reactive `selectedMap`, so _setSelected() can apply just the
         // difference (a key that did not change must not wake the card that renders it).
         _selKeys: new Set(),
-        // Registered UI modules (core/modules.js): only the newest openModule() may show its panel,
+        // Lazy panels (core/modules.js, _openPanel): only the newest opening may show its panel,
         // and the chunks that have one open are closed when the disk is left.
         _moduleSeq: 0,
         _moduleChunks: new Set(),
