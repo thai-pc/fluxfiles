@@ -67,7 +67,7 @@ const ITEMS: Record<string, Record<string, unknown>> = {
   'odd-proto': { key: '__proto__', name: '__proto__', type: 'file', url: 'http://x/p', on_hold: false },
 };
 
-const STUBBED = ['openRename', 'openVersionHistory', 'openAiVision', 'openOcr', 'openVirusScan',
+const STUBBED = ['openRename', 'openVersionHistory', 'openAiVision', 'openModule', 'openVirusScan',
   'openBackup', 'openLegalHold', 'copyUrl', 'downloadFile', 'openBulkMove', 'confirmDelete'];
 
 async function enumerate(page: Page, items: typeof ITEMS, stubbed: string[]) {
@@ -76,7 +76,7 @@ async function enumerate(page: Page, items: typeof ITEMS, stubbed: string[]) {
     const vm = w.Alpine.$data(document.querySelector('.ff-app'));
     const tick = () => new Promise<void>((r) => w.Alpine.nextTick(r));
     const log: string[] = [];
-    for (const m of stubbed) vm[m] = (it: any) => { log.push(`${m}(${it && it.key})`); };
+    for (const m of stubbed) vm[m] = (it: any, on?: any) => { log.push(`${m}(${typeof it === 'string' ? `${it},${on && on.key}` : it && it.key})`); };
     const visible = () => [...document.querySelectorAll('.ff-context-menu button')].filter(
       (b) => (b as HTMLElement).style.display !== 'none') as HTMLButtonElement[];
     const open = async (item: any) => {

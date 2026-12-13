@@ -21,6 +21,10 @@
       // Keys currently set in the reactive `selectedMap`, so _setSelected() can apply just the
       // difference (a key that did not change must not wake the card that renders it).
       _selKeys: /* @__PURE__ */ new Set(),
+      // Registered UI modules (core/modules.js): only the newest openModule() may show its panel,
+      // and the chunks that have one open are closed when the disk is left.
+      _moduleSeq: 0,
+      _moduleChunks: /* @__PURE__ */ new Set(),
       LOCALE: window.__FM_LOCALE__ || { locale: "en", dir: "ltr", messages: {} }
     };
   }
@@ -1342,7 +1346,7 @@
         this.showCrossDisk = false;
         this.closeRename();
         this.closeAiVision();
-        this.closeOcr();
+        this._closeModules();
         this.closeVirusScan();
         this.closeBackup();
         this.closeLegalHold();
@@ -1937,16 +1941,7 @@
         vm.openAiVision(item);
       }
     },
-    {
-      id: "ocr",
-      label: "ocr.title",
-      group: "main",
-      ...ICON.ocr,
-      when: (vm, item) => vm.canOcrFile(item),
-      run(vm, item) {
-        vm.openOcr(item);
-      }
-    },
+    { slot: "ocr" },
     {
       id: "virus-scan",
       label: "virus.scan_now",
@@ -2042,7 +2037,7 @@
     panelRow("office", "office.title", ICON.office, "canOpenOffice", "openOffice"),
     panelRow("esign", "esign.title", ICON.esign, "canEsign", "openEsign"),
     panelRow("ai-vision", "aivision.title", ICON.aivision, "canAiVisionFile", "openAiVision"),
-    panelRow("ocr", "ocr.title", ICON.ocr, "canOcrFile", "openOcr"),
+    { slot: "ocr" },
     panelRow("virus-scan", "virus.scan_now", ICON.virus, "canVirusScanFile", "openVirusScan"),
     panelRow("backup", "backup.title", ICON.backup, "canBackupFolder", "openBackup"),
     panelRow("legal-hold", "legal_hold.title", ICON.hold, "canLegalHoldFile", "openLegalHold"),
@@ -2242,7 +2237,37 @@
     more: { size: 14, table: MORE_ACTIONS },
     panel: { size: 11, table: PANEL_ACTIONS, perItem: true }
   });
-  function actions() {
+  var CORE_ACTION_IDS = new Set(Object.values(SURFACES).flatMap((s) => s.table.map((a) => a.id).filter(Boolean)));
+  function withModules(table, registered, tip) {
+    const entry = (m) => ({
+      id: m.id,
+      label: m.label,
+      group: "main",
+      tip,
+      ...Object.prototype.hasOwnProperty.call(ICON, m.icon) ? ICON[m.icon] : ICON.info,
+      when: (vm, item) => vm.moduleCan(m, item),
+      run(vm, item) {
+        vm.openModule(m.id, item);
+      }
+    });
+    const out = [];
+    const placed = /* @__PURE__ */ new Set();
+    for (const a of table) {
+      if (!a.slot) {
+        out.push(a);
+        continue;
+      }
+      const m = registered.find((r) => r.id === a.slot);
+      if (m) {
+        out.push(entry(m));
+        placed.add(m.id);
+      }
+    }
+    const end = out.findIndex((a) => a.group === "danger");
+    out.splice(end < 0 ? out.length : end, 0, ...registered.filter((m) => !placed.has(m.id)).map(entry));
+    return out;
+  }
+  function actions(modules) {
     return {
       // The entries to render for one surface, item and group, in table order, as plain view
       // objects the template binds. Called from a render, so it only reads state. `item` is
@@ -2251,7 +2276,8 @@
         const s = SURFACES[surface];
         const out = [];
         if (!s) return out;
-        for (const a of s.table) {
+        const table = s.perItem ? withModules(s.table, modules.list(), surface === "panel") : s.table;
+        for (const a of table) {
           if (a.group !== group || !a.when(this, item)) continue;
           const label = typeof a.label === "function" ? a.label(this, item) : this.t(a.label);
           out.push({
@@ -2276,6 +2302,176 @@
         }
         return out;
       }
+    };
+  }
+
+  // src/core/modules.js
+  function registerBuiltinModules() {
+    window.FluxFilesUI.register({
+      id: "ocr",
+      module: "ocr",
+      claim: "allow_ocr",
+      chunk: "mod-ocr",
+      actions: [{
+        id: "ocr",
+        label: "ocr.title",
+        icon: "ocr",
+        perm: "write",
+        extensions: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"]
+      }]
+    });
+  }
+  function moduleUi(env, loader, modules) {
+    return {
+      // Is a registered action offered on this file? Of proGate's three states only 'on' offers
+      // it: 'hidden' and 'locked' never load the chunk, and a locked module adds no teaser of its
+      // own (one Pro affordance per app, see proGate).
+      moduleCan(action, item) {
+        return this.proGate(action.claim, action.module) === "on" && this._hasPerm(action.perm) && !!item && item.type !== "dir" && (!action.extensions || action.extensions.includes(this._fileExt(item)));
+      },
+      // The file and the disk are read at click time, not after the chunk loaded, and the panel
+      // is bound to them. A later click or a disk switch in the meantime cancels this one.
+      async openModule(id, item) {
+        const action = modules.get(id);
+        if (!action || !this.moduleCan(action, item)) return;
+        const disk = this.currentDisk;
+        const seq = ++env._moduleSeq;
+        if (!await this.ensureFeature(action.chunk)) return;
+        const chunk = await loader.load(action.chunk);
+        if (seq !== env._moduleSeq || typeof chunk.open !== "function") return;
+        env._moduleChunks.add(chunk);
+        chunk.open.call(this, item, disk, id);
+      },
+      // Leaving the disk: cancel a pending open and close the panels that were opened.
+      _closeModules() {
+        env._moduleSeq++;
+        for (const chunk of env._moduleChunks) if (chunk.close) chunk.close.call(this);
+      }
+    };
+  }
+
+  // src/lib/loader.js
+  function chunkUrl(name, scriptSrc, ver) {
+    const u = new URL(scriptSrc || "../assets/fm.min.js", document.baseURI);
+    const route = u.searchParams.get("rest_route");
+    const here = route !== null ? route : u.pathname;
+    const file = "ui/" + name + (/\/fm\.js$/.test(here) ? ".js" : ".min.js");
+    const dir = here.replace(/[^/]*$/, "");
+    u.hash = "";
+    if (route !== null) {
+      u.searchParams.set("rest_route", dir + file);
+      u.searchParams.delete("v");
+      u.searchParams.set("ver", ver);
+    } else {
+      u.search = "";
+      u.pathname = dir + file;
+      u.searchParams.set("v", ver);
+    }
+    return u.href;
+  }
+  var known = (ver, name) => typeof ver[name] === "string";
+  function createLoader({ scriptSrc, assetsBase, ver, vendorVer }) {
+    const defs = /* @__PURE__ */ Object.create(null);
+    const pending = /* @__PURE__ */ Object.create(null);
+    const applied = /* @__PURE__ */ new WeakMap();
+    const ui = window.FluxFilesUI || (window.FluxFilesUI = {});
+    Object.defineProperty(ui, "__define", {
+      value(name, def) {
+        if (known(ver, name) && !defs[name] && def && typeof def === "object") defs[name] = def;
+      }
+    });
+    Object.defineProperty(ui, "assetsBase", { get: () => assetsBase });
+    Object.defineProperty(ui, "vendorVer", { get: () => vendorVer });
+    function load(name) {
+      if (!known(ver, name)) return Promise.reject(new Error("unknown UI chunk " + name));
+      if (defs[name]) return Promise.resolve(defs[name]);
+      if (pending[name]) return pending[name];
+      const p = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = chunkUrl(name, scriptSrc, ver[name]);
+        s.async = true;
+        s.onload = () => {
+          s.remove();
+          if (defs[name]) resolve(defs[name]);
+          else reject(new Error("UI chunk " + name + " defined nothing"));
+        };
+        s.onerror = () => {
+          s.remove();
+          reject(new Error("UI chunk " + name + " failed to load"));
+        };
+        document.head.appendChild(s);
+      }).finally(() => {
+        delete pending[name];
+      });
+      pending[name] = p;
+      return p;
+    }
+    function apply(vm, name, def) {
+      let root = vm.$root;
+      for (let up = root.parentElement && root.parentElement.closest("[x-data]"); up; up = root.parentElement && root.parentElement.closest("[x-data]")) root = up;
+      let done = applied.get(root);
+      if (!done) applied.set(root, done = /* @__PURE__ */ new Set());
+      if (done.has(name)) return;
+      const A = window.Alpine;
+      const data = A.closestDataStack(root)[0];
+      const raw = A.raw(data);
+      for (const k of Object.keys(def.state || {})) {
+        if (!(k in raw)) data[k] = def.state[k];
+      }
+      Object.defineProperties(raw, Object.getOwnPropertyDescriptors(def.methods || {}));
+      Object.defineProperties(raw, Object.getOwnPropertyDescriptors(def.getters || {}));
+      if (def.template) {
+        const host = root.querySelector('[data-ff-host="' + name + '"]');
+        if (!host) throw new Error("no host for UI chunk " + name);
+        A.mutateDom(() => {
+          host.innerHTML = def.template;
+        });
+        A.initTree(host);
+      }
+      done.add(name);
+    }
+    return { load, apply };
+  }
+
+  // src/lib/modules.js
+  var NAME = /^[a-z][a-z0-9-]*$/;
+  var PERMS = ["read", "write", "delete"];
+  var is = (re, v) => typeof v === "string" && re.test(v);
+  function createModules(chunkVers, reserved) {
+    const modules = /* @__PURE__ */ new Set();
+    const actions2 = [];
+    function register(def) {
+      const taken = new Set(actions2.map((a) => a.id));
+      const ok = def && is(NAME, def.id) && !modules.has(def.id) && is(NAME, def.module) && is(/^allow_[a-z0-9_]+$/, def.claim) && typeof def.chunk === "string" && known(chunkVers, def.chunk) && Array.isArray(def.actions) && def.actions.length > 0 && def.actions.every((a) => {
+        const ext = a && a.extensions;
+        const fine = a && is(NAME, a.id) && !reserved.has(a.id) && !taken.has(a.id) && typeof a.label === "string" && a.label !== "" && PERMS.includes(a.perm) && (ext === void 0 || Array.isArray(ext) && ext.length > 0 && ext.every((e) => is(/^[a-z0-9]+$/, e)));
+        if (fine) taken.add(a.id);
+        return fine;
+      });
+      if (!ok) {
+        console.warn("[FluxFiles] register(): refused", def);
+        return false;
+      }
+      modules.add(def.id);
+      for (const a of def.actions) {
+        actions2.push(Object.freeze({
+          id: a.id,
+          label: a.label,
+          icon: String(a.icon || ""),
+          perm: a.perm,
+          extensions: a.extensions && Object.freeze(a.extensions.slice()),
+          module: def.module,
+          claim: def.claim,
+          chunk: def.chunk
+        }));
+      }
+      return true;
+    }
+    const ui = window.FluxFilesUI || (window.FluxFilesUI = {});
+    Object.defineProperty(ui, "register", { value: register, enumerable: true });
+    return {
+      list: () => actions2,
+      get: (id) => actions2.find((a) => a.id === id)
     };
   }
 
@@ -3690,104 +3886,6 @@
       get aiVisionErrorIsInstall() {
         return this._isInstallError(this.aiVisionErrorCode);
       },
-      // ── OCR (paid `ocr` module: extract text from an image) ────────────────
-      // Same three-state proGate + per-file surfacing as AI Vision. The server
-      // runs tesseract on raster images only, so the UI offers it for those.
-      showOcr: false,
-      ocrTarget: null,
-      ocrLang: "eng",
-      ocrBusy: false,
-      ocrSaving: false,
-      ocrText: null,
-      // null = not run yet; '' = ran, found no text
-      ocrError: "",
-      ocrErrorCode: "",
-      // Tesseract language packs most installs ship (`eng` always). The server
-      // sanitizes the value, so an uninstalled pack fails cleanly, not unsafely.
-      ocrLanguages: ["eng", "vie", "fra", "deu", "spa", "por", "ita", "nld", "tur", "rus", "ara", "hin", "tha", "jpn", "kor", "chi_sim"],
-      canOcrFile(file) {
-        return this.ocrGate === "on" && this._hasPerm("write") && !!file && file.type !== "dir" && ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"].includes(this._fileExt(file));
-      },
-      openOcr(item) {
-        if (!this.canOcrFile(item)) return;
-        this.ocrTarget = item;
-        this.ocrText = null;
-        this.ocrError = "";
-        this.ocrErrorCode = "";
-        this.showOcr = true;
-      },
-      closeOcr() {
-        this.showOcr = false;
-      },
-      async runOcr() {
-        if (!this.ocrTarget || this.ocrBusy) return;
-        this.ocrBusy = true;
-        this.ocrError = "";
-        this.ocrErrorCode = "";
-        const target = this.ocrTarget;
-        try {
-          const data = await this.api("POST", "/api/fm/ocr", {
-            disk: this.currentDisk,
-            path: target.key,
-            lang: this.ocrLang
-          });
-          const text = data && typeof data.text === "string" ? data.text.trim() : "";
-          if (this.ocrTarget === target) this.ocrText = text;
-          this.postMessage("FM_EVENT", { event: "ocr:done", key: target.key, chars: text.length });
-        } catch (e) {
-          const message = e.message || this.t("error.generic");
-          if (this.ocrTarget !== target) {
-            this.showToast(message, "error", 4e3);
-            return;
-          }
-          this.ocrError = message;
-          this.ocrErrorCode = e.code || "";
-        } finally {
-          this.ocrBusy = false;
-        }
-      },
-      async copyOcrText() {
-        try {
-          await navigator.clipboard.writeText(this.ocrText || "");
-          this.showToast(this.t("ocr.copied"), "success");
-        } catch (_) {
-          this.showToast(this.t("error.generic"), "error");
-        }
-      },
-      // Keep the extracted text WITH the file so search finds the image by its
-      // words. Sends the other metadata fields unchanged — PUT /metadata
-      // replaces all four, so omitting one would wipe it.
-      async saveOcrAsCaption() {
-        if (!this.ocrTarget || !this.ocrText || this.ocrSaving) return;
-        this.ocrSaving = true;
-        const target = this.ocrTarget;
-        const m = target.meta || {};
-        const caption = this.ocrText.slice(0, 4e3);
-        try {
-          await this.api("PUT", "/api/fm/metadata", {
-            disk: this.currentDisk,
-            key: target.key,
-            title: m.title ?? null,
-            alt_text: m.alt_text ?? null,
-            tags: m.tags ?? null,
-            caption
-          });
-          target.meta = { ...m, caption };
-          this.metaRev++;
-          if (this.detailFile && this.detailFile.key === target.key) {
-            this.detailFile.meta = { ...m, caption };
-            this.metaForm = { ...this.metaForm, caption };
-          }
-          this.showToast(this.t("ocr.saved"), "success");
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        } finally {
-          this.ocrSaving = false;
-        }
-      },
-      get ocrErrorIsInstall() {
-        return this._isInstallError(this.ocrErrorCode);
-      },
       // ── Virus scan (paid `virus` module) ──────────────────────────────────
       // Uploads are scanned server-side automatically when the token carries
       // allow_virus_scan (fail-closed — see FileManager::assertNoVirus()); this
@@ -4617,11 +4715,8 @@
       get aiVisionGate() {
         return this.proGate("allow_ai_vision", "ai");
       },
-      // OCR / Virus / Backup (paid modules) — per-file / per-folder surfacing,
+      // Virus / Backup (paid modules) — per-file / per-folder surfacing,
       // same three-state gate as AI Vision.
-      get ocrGate() {
-        return this.proGate("allow_ocr", "ocr");
-      },
       get virusGate() {
         return this.proGate("allow_virus_scan", "virus");
       },
@@ -5769,89 +5864,6 @@
     };
   }
 
-  // src/lib/loader.js
-  function chunkUrl(name, scriptSrc, ver) {
-    const u = new URL(scriptSrc || "../assets/fm.min.js", document.baseURI);
-    const route = u.searchParams.get("rest_route");
-    const here = route !== null ? route : u.pathname;
-    const file = "ui/" + name + (/\/fm\.js$/.test(here) ? ".js" : ".min.js");
-    const dir = here.replace(/[^/]*$/, "");
-    u.hash = "";
-    if (route !== null) {
-      u.searchParams.set("rest_route", dir + file);
-      u.searchParams.delete("v");
-      u.searchParams.set("ver", ver);
-    } else {
-      u.search = "";
-      u.pathname = dir + file;
-      u.searchParams.set("v", ver);
-    }
-    return u.href;
-  }
-  var known = (ver, name) => typeof ver[name] === "string";
-  function createLoader({ scriptSrc, assetsBase, ver, vendorVer }) {
-    const defs = /* @__PURE__ */ Object.create(null);
-    const pending = /* @__PURE__ */ Object.create(null);
-    const applied = /* @__PURE__ */ new WeakMap();
-    const ui = window.FluxFilesUI || (window.FluxFilesUI = {});
-    Object.defineProperty(ui, "__define", {
-      value(name, def) {
-        if (known(ver, name) && !defs[name] && def && typeof def === "object") defs[name] = def;
-      }
-    });
-    Object.defineProperty(ui, "assetsBase", { get: () => assetsBase });
-    Object.defineProperty(ui, "vendorVer", { get: () => vendorVer });
-    function load(name) {
-      if (!known(ver, name)) return Promise.reject(new Error("unknown UI chunk " + name));
-      if (defs[name]) return Promise.resolve(defs[name]);
-      if (pending[name]) return pending[name];
-      const p = new Promise((resolve, reject) => {
-        const s = document.createElement("script");
-        s.src = chunkUrl(name, scriptSrc, ver[name]);
-        s.async = true;
-        s.onload = () => {
-          s.remove();
-          if (defs[name]) resolve(defs[name]);
-          else reject(new Error("UI chunk " + name + " defined nothing"));
-        };
-        s.onerror = () => {
-          s.remove();
-          reject(new Error("UI chunk " + name + " failed to load"));
-        };
-        document.head.appendChild(s);
-      }).finally(() => {
-        delete pending[name];
-      });
-      pending[name] = p;
-      return p;
-    }
-    function apply(vm, name, def) {
-      let root = vm.$root;
-      for (let up = root.parentElement && root.parentElement.closest("[x-data]"); up; up = root.parentElement && root.parentElement.closest("[x-data]")) root = up;
-      let done = applied.get(root);
-      if (!done) applied.set(root, done = /* @__PURE__ */ new Set());
-      if (done.has(name)) return;
-      const A = window.Alpine;
-      const data = A.closestDataStack(root)[0];
-      const raw = A.raw(data);
-      for (const k of Object.keys(def.state || {})) {
-        if (!(k in raw)) data[k] = def.state[k];
-      }
-      Object.defineProperties(raw, Object.getOwnPropertyDescriptors(def.methods || {}));
-      Object.defineProperties(raw, Object.getOwnPropertyDescriptors(def.getters || {}));
-      if (def.template) {
-        const host = root.querySelector('[data-ff-host="' + name + '"]');
-        if (!host) throw new Error("no host for UI chunk " + name);
-        A.mutateDom(() => {
-          host.innerHTML = def.template;
-        });
-        A.initTree(host);
-      }
-      done.add(name);
-    }
-    return { load, apply };
-  }
-
   // src/main.js
   var FM_SCRIPT_SRC = document.currentScript && document.currentScript.src || "";
   var FM_ASSETS_BASE = (function() {
@@ -5865,12 +5877,14 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "mod-ocr": "5840f14c7f", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
+  var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
+  registerBuiltinModules();
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {
     const env = createEnv();
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER));
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(FM_MODULES), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER), moduleUi(env, FM_LOADER, FM_MODULES));
   }
   window.fluxFilesApp = fluxFilesApp;
 })();

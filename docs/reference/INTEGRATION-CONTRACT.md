@@ -18,6 +18,7 @@ error code, optional field, hook, command or tool.
 | Surface | What is covered | Reference |
 |---|---|---|
 | JWT claims | Every claim's name, type, default and meaning. A claim that is off keeps its feature off. | [CONFIG.md §2](CONFIG.md#2-jwt-claims) |
+| UI modules | `window.FluxFilesUI.register(def)` inside the manager page: the definition fields, what it refuses and its return value. See [UI modules](#ui-modules). | [UI modules](#ui-modules) |
 | Server env vars | Every `FLUXFILES_*` variable, its default and meaning. | [CONFIG.md §4](CONFIG.md#4-server-env-vars-server-wide) |
 | REST API | Each route's method and path, its parameters, the response envelope `{data, error, error_code, error_params}`, and the HTTP status of each documented error. | [API.md](../guides/API.md) |
 | Error codes | The `error_code` strings and their `error_params` names. Every code core throws has a translated `error.<code>` message in all 16 locales (CI-guarded). Clients may branch on a code; the English `error` text may change. | [`lang/en.json`](../../packages/core/lang/en.json) (`error` section) |
@@ -46,6 +47,48 @@ These may change in any release. Do not build on them.
 - Exact English error and log messages (branch on `error_code`), timings, rate-limit
   bucket keys, and the order of entries a list returns unless the route documents a sort.
 - Anything marked *experimental* or *internal* where it is documented.
+
+## UI modules
+
+`window.FluxFilesUI.register(def)` declares per-file actions whose panel is loaded
+the first time it is used. It lives in the manager page itself (the iframe), not in
+the host page: it is not the `FluxFiles` SDK and no `postMessage` reaches it.
+FluxFiles registers its own module UIs through it (OCR so far).
+
+```js
+FluxFilesUI.register({
+  id: 'ocr',            // unique
+  module: 'ocr',        // server module id
+  claim: 'allow_ocr',   // the token claim that turns it on
+  chunk: 'mod-ocr',     // a UI chunk this FluxFiles build ships
+  actions: [{
+    id: 'ocr',          // unique; built-in action ids ('delete', 'rename', ...) are taken
+    label: 'ocr.title', // translation key, shown as plain text
+    icon: 'ocr',        // optional
+    perm: 'write',      // 'read' | 'write' | 'delete'
+    extensions: ['png', 'jpg'],   // optional, lowercase; omitted = any file
+  }],
+});
+```
+
+- An action is offered on **files** (context menu, phone action sheet, detail panel)
+  when the gate is on, the token holds `perm` and the extension matches. The gate is
+  on when the token carries `claim` and the server can serve `module`. Otherwise
+  nothing is shown for it and the chunk is never requested. The server enforces its
+  own checks in every case; this only decides what the UI offers.
+- Ids and `module` are lowercase letters, digits and `-`; `claim` is an `allow_*`
+  claim. A definition that breaks any rule is refused as a whole: `register()` returns
+  `false` and logs a console warning. It returns `true` otherwise and never throws.
+- `chunk` is a **name**, checked against the list of chunks built into this version.
+  `register()` reads no URL, markup or function, so it cannot load anything from
+  elsewhere or add HTML to the page, and it needs no change to your CSP.
+
+**Not supported yet:** UI shipped by a third party or by a module package. A later
+minor release may add fields to the definition.
+
+**Not part of the contract:** the shipped chunk names, the icon names (an unknown
+one gets a generic icon), where an action sits among the built-in ones, how a chunk
+is written (`FluxFilesUI.__define`) and every other `FluxFilesUI` member.
 
 ## Changing the contract
 

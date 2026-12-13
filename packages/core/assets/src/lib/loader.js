@@ -37,7 +37,7 @@ export function chunkUrl(name, scriptSrc, ver) {
 // One loader per fm.js instance. `ver` is FM_CHUNK_VER: it is also the allow-list, so
 // only a chunk the build stamped can be requested or defined (a hash is a string, which
 // keeps inherited names such as "constructor" out).
-const known = (ver, name) => typeof ver[name] === 'string';
+export const known = (ver, name) => typeof ver[name] === 'string';
 
 export function createLoader({ scriptSrc, assetsBase, ver, vendorVer }) {
     const defs = Object.create(null);     // name -> definition handed to __define

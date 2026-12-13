@@ -1821,45 +1821,8 @@
         </div>
     </div>
 
-    <!-- ═══ OCR panel (paid `ocr` module: extract text from an image) ═══ -->
-    <div class="ff-modal-overlay" x-show="showOcr" x-transition @click.self="closeOcr()" style="z-index:60;" x-cloak>
-        <div class="ff-aivision-modal" role="dialog" aria-modal="true" :aria-label="t('ocr.title')" @keydown.escape.window="showOcr && closeOcr()">
-            <div class="ff-activity-head">
-                <h3 x-text="t('ocr.title')"></h3>
-                <button class="ff-activity-close" @click="closeOcr()" :aria-label="t('common.close')">&times;</button>
-            </div>
-            <p class="ff-activity-note" x-text="t('ocr.note')"></p>
-            <div class="ff-activity-body">
-                <p class="ff-activity-state" x-text="ocrTarget?.name"></p>
-                <div class="ff-aivision-ops">
-                    <label class="ff-ocr-lang">
-                        <span x-text="t('ocr.language')"></span>
-                        <select x-model="ocrLang" :disabled="ocrBusy">
-                            <template x-for="l in ocrLanguages" :key="l"><option :value="l" x-text="l"></option></template>
-                        </select>
-                    </label>
-                    <button class="ff-btn ff-btn-ghost" :disabled="ocrBusy" @click="runOcr()">
-                        <svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M1.5 3.5V2a.5.5 0 01.5-.5h1.5M8.5 1.5H10a.5.5 0 01.5.5v1.5M10.5 8.5V10a.5.5 0 01-.5.5H8.5M3.5 10.5H2a.5.5 0 01-.5-.5V8.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><path d="M3.5 4.5h5M3.5 6h5M3.5 7.5h3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                        <span x-text="ocrBusy ? t('ocr.busy') : t('ocr.run')"></span>
-                    </button>
-                </div>
-                <p class="ff-new-folder-error" x-show="ocrError" x-text="ocrError"></p>
-                <p x-show="ocrError && ocrErrorIsInstall">
-                    <a class="ff-links-docs" href="https://fluxfiles.thai-pc.com/docs/" target="_blank" rel="noopener noreferrer" x-text="t('links.pro_learn')"></a>
-                </p>
-                <template x-if="ocrText !== null">
-                    <div class="ff-ocr-result">
-                        <p class="ff-activity-state" x-show="ocrText === ''" x-text="t('ocr.empty')"></p>
-                        <textarea x-show="ocrText !== ''" readonly :rows="Math.min(18, Math.max(6, (ocrText || '').split('\n').length))" x-text="ocrText" :aria-label="t('ocr.result')"></textarea>
-                        <div class="ff-aivision-ops" x-show="ocrText !== ''">
-                            <button class="ff-btn ff-btn-ghost" @click="copyOcrText()" x-text="t('ocr.copy')"></button>
-                            <button class="ff-btn ff-btn-ghost" :disabled="ocrSaving || !_hasPerm('write')" @click="saveOcrAsCaption()" x-text="t('ocr.save_caption')"></button>
-                        </div>
-                    </div>
-                </template>
-            </div>
-        </div>
-    </div>
+    <!-- OCR panel (paid `ocr` module): chunk assets/src/features/mod-ocr, registered in core/modules.js. -->
+    <div data-ff-host="mod-ocr"></div>
 
     <!-- ═══ Virus scan panel (paid `virus` module: on-demand scan of a stored file) ═══ -->
     <div class="ff-modal-overlay" x-show="showVirusScan" x-transition @click.self="closeVirusScan()" style="z-index:60;" x-cloak>

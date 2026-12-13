@@ -532,7 +532,7 @@ test('AI tags answering after a disk switch touch neither the form nor the new l
 
 // Open on A, start the request, reopen on B; A's answer (or failure) arrives afterwards.
 const DIALOGS = [
-  { name: 'OCR', url: /\/api\/fm\/ocr/, open: 'vm.openOcr(F)', run: 'vm.runOcr()', close: 'vm.closeOcr()',
+  { name: 'OCR', url: /\/api\/fm\/ocr/, open: "await vm.openModule('ocr', F)", run: 'vm.runOcr()', close: 'vm.closeOcr()',
     res: ok({ text: 'TEXT OF A' }), state: '[vm.ocrText, vm.ocrError]', clean: [null, ''], busy: 'vm.ocrBusy', rerun: false },
   { name: 'virus scan', url: /\/api\/fm\/virus\/scan/, open: 'vm.openVirusScan(F)', run: '', close: 'vm.closeVirusScan()',
     res: ok({ clean: true }), state: '[vm.virusResult, vm.virusError]', clean: [null, ''], busy: 'vm.virusBusy', rerun: true },
@@ -562,9 +562,9 @@ for (const d of DIALOGS) {
 test('OCR: "Save as caption" answering late captions the file it was run on only', async ({ page }) => {
   await setup(page);
   const api = await hold(page, /\/api\/fm\/metadata/);
-  await vmEval(page, "window.__a = { key: 'a.png', name: 'a.png', type: 'file' }; window.__b = { key: 'b.png', name: 'b.png', type: 'file' }; vm.openOcr(window.__a); vm.ocrText = 'TEXT OF A'; vm.saveOcrAsCaption();");
+  await vmEval(page, "window.__a = { key: 'a.png', name: 'a.png', type: 'file' }; window.__b = { key: 'b.png', name: 'b.png', type: 'file' }; await vm.openModule('ocr', window.__a); vm.ocrText = 'TEXT OF A'; vm.saveOcrAsCaption();");
   const a = await api.at(0);
-  await vmEval(page, 'vm.closeOcr(); vm.openOcr(window.__b);');
+  await vmEval(page, "vm.closeOcr(); await vm.openModule('ocr', window.__b);");
   await a.release(ok({}));
   await expect.poll(() => page.evaluate(() => [(window as any).__a.meta?.caption, (window as any).__b.meta?.caption])).toEqual(['TEXT OF A', undefined]);
 });
@@ -711,6 +711,7 @@ test('switching disk empties the listing before the new one arrives', async ({ p
 test('switching disk closes the dialogs that act on a file of the old one', async ({ page }) => {
   await setup(page);
   const flags = '[vm.showAiVision, vm.showOcr, vm.showVirusScan, vm.showBackup, vm.showLegalHold, vm.showBulkMove, vm.showCrossDisk, vm.linkModal, vm.desktopContextMenu, vm.mobileActionSheet]';
+  await vmEval(page, "await vm.openModule('ocr', { key: 'a.png', name: 'a.png', type: 'file' });");  // its chunk brings showOcr
   await vmEval(page, "vm.showAiVision = vm.showOcr = vm.showVirusScan = vm.showBackup = vm.showLegalHold = vm.showBulkMove = vm.showCrossDisk = true; vm.linkModal = 'share'; vm.linkStage = 'form'; vm.desktopContextMenu = { item: vm.files[0], x: 1, y: 1 }; vm.mobileActionSheet = vm.files[0];");
   await vmEval(page, "vm.switchDisk('other');");
   expect(await get(page, flags)).toEqual([false, false, false, false, false, false, false, null, null, null]);

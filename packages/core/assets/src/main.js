@@ -17,7 +17,9 @@ import { urls } from './core/urls.js';
 import { picker } from './core/picker.js';
 import { selection } from './core/selection.js';
 import { menu } from './core/menu.js';
-import { actions } from './actions/registry.js';
+import { actions, CORE_ACTION_IDS } from './actions/registry.js';
+import { moduleUi, registerBuiltinModules } from './core/modules.js';
+import { createModules } from './lib/modules.js';
 import { upload } from './core/upload.js';
 import { fileops } from './core/fileops.js';
 import { imageedit } from './core/imageedit.js';
@@ -66,8 +68,11 @@ const FM_VENDOR_VER = { codemirror: 'c85a77bda6' }; // vendor-ver
 // Content hashes of the lazy UI chunks (assets/ui/<name>.min.js), the ?v= of their URL and
 // the allow-list of chunk names. Rewritten by scripts/build-ui.sh (stamp-ver.mjs);
 // tests/unit/test-vendor-ver.php fails when they no longer match the files.
-const FM_CHUNK_VER = { 'about': '1229efea91', 'audit': '383fbf87d0', 'chmod': 'f0429a752b', 'doctor': '7af607f52b', 'editor': '8840bbd89f', 'embeds': '378ab87ad4', 'trash': '1feb690645', 'usage': '9696cc19b7', 'versions': '7064e47433' }; // chunk-ver
+const FM_CHUNK_VER = { 'about': '1229efea91', 'audit': '383fbf87d0', 'chmod': 'f0429a752b', 'doctor': '7af607f52b', 'editor': '8840bbd89f', 'embeds': '378ab87ad4', 'mod-ocr': '5840f14c7f', 'trash': '1feb690645', 'usage': '9696cc19b7', 'versions': '7064e47433' }; // chunk-ver
 const FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
+// window.FluxFilesUI.register(), then FluxFiles' own module UIs through it.
+const FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
+registerBuiltinModules();
 
 // Decoded JWT payload, memoised per token string. Read by tokenAllows() and every
 // *Gate getter during renders (26 call sites); kept outside the Alpine component so
@@ -79,7 +84,7 @@ function fluxFilesApp() {
 
     // Parts keep the order the members had in the old single object literal. compose()
     // copies descriptors, so getters stay getters (see lib/compose.js).
-    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER));
+    return compose({}, state(env), i18n(env), boot(env), api(env), list(env), tree(), dnd(), nav(), urls(), picker(), selection(env), menu(), actions(FM_MODULES), upload(), fileops(), imageedit(), hostCommands(), tokenPayload(_tokenPayloadCache), tokenGetters(), diagnostics(), trashImport(), moduleDialogs(), listview(env, FM_COLLATOR), usageAdmin(), sharing(), tools(), editorState(), lightbox(), pdfViewer(), zipOptimize(), editor(), quota(), features(FM_LOADER), moduleUi(env, FM_LOADER, FM_MODULES));
 }
 
 // The bundle is an IIFE, so expose the component factory that index.html

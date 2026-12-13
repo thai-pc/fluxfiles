@@ -43,9 +43,8 @@ export function sharing() {
         // AI Vision (paid module: ai) — no toolbar entry of its own, surfaced
         // per-file (detail panel / context menu / action sheet) like Versioning.
         get aiVisionGate() { return this.proGate('allow_ai_vision', 'ai'); },
-        // OCR / Virus / Backup (paid modules) — per-file / per-folder surfacing,
+        // Virus / Backup (paid modules) — per-file / per-folder surfacing,
         // same three-state gate as AI Vision.
-        get ocrGate() { return this.proGate('allow_ocr', 'ocr'); },
         get virusGate() { return this.proGate('allow_virus_scan', 'virus'); },
         get backupGate() { return this.proGate('allow_backup', 'backup'); },
         // Audit export (paid module: audit-export) — surfaced only inside the

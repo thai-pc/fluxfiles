@@ -46,7 +46,7 @@ export function nav() {
             this.showCrossDisk = false;
             this.closeRename();
             this.closeAiVision();
-            this.closeOcr();
+            this._closeModules();
             this.closeVirusScan();
             this.closeBackup();
             this.closeLegalHold();
