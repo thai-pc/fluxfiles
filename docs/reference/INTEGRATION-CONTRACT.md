@@ -56,7 +56,7 @@ module UIs use `register()` too.
 `window.FluxFilesUI.register(def)` declares per-file actions whose panel is loaded
 the first time it is used. It lives in the manager page itself (the iframe), not in
 the host page: it is not the `FluxFiles` SDK and no `postMessage` reaches it.
-FluxFiles registers its own module UIs through it (OCR so far).
+FluxFiles registers its own module UIs through it (AI Vision, OCR, virus scan, backup).
 
 ```js
 FluxFilesUI.register({
@@ -68,14 +68,17 @@ FluxFilesUI.register({
     id: 'ocr',          // unique; built-in action ids ('delete', 'rename', ...) are taken
     label: 'ocr.title', // translation key, shown as plain text
     icon: 'ocr',        // optional
-    perm: 'write',      // 'read' | 'write' | 'delete'
+    perm: 'write',      // 'read' | 'write' | 'delete', or a list: all are required
     extensions: ['png', 'jpg'],   // optional, lowercase; omitted = any file
+    target: 'file',     // optional: 'file' (default) or 'dir'; no `extensions` with 'dir'
+    needsOtherDisk: false,        // optional: only when the token has a second disk
   }],
 });
 ```
 
-- An action is offered on **files** (context menu, phone action sheet, detail panel)
-  when the gate is on, the token holds `perm` and the extension matches. The gate is
+- An action is offered on **files**, or on folders with `target: 'dir'` (context menu,
+  phone action sheet, detail panel), when the gate is on, the token holds `perm`, the
+  extension matches and, with `needsOtherDisk`, there is another disk. The gate is
   on when the token carries `claim` and the server can serve `module`. Otherwise
   nothing is shown for it and the chunk is never requested. The server enforces its
   own checks in every case; this only decides what the UI offers.

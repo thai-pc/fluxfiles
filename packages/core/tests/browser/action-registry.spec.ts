@@ -67,8 +67,7 @@ const ITEMS: Record<string, Record<string, unknown>> = {
   'odd-proto': { key: '__proto__', name: '__proto__', type: 'file', url: 'http://x/p', on_hold: false },
 };
 
-const STUBBED = ['openRename', 'openVersionHistory', 'openAiVision', 'openModule', 'openVirusScan',
-  'openBackup', 'openLegalHold', 'copyUrl', 'downloadFile', 'openBulkMove', 'confirmDelete'];
+const STUBBED = ['openRename', 'openVersionHistory', 'openModule', 'openLegalHold', 'copyUrl', 'downloadFile', 'openBulkMove', 'confirmDelete'];
 
 async function enumerate(page: Page, items: typeof ITEMS, stubbed: string[]) {
   return page.evaluate(async ({ items, stubbed }) => {

@@ -11,7 +11,7 @@ import { known } from './loader.js';
 const NAME = /^[a-z][a-z0-9-]*$/;
 const PERMS = ['read', 'write', 'delete'];
 const DEF_KEYS = ['id', 'module', 'claim', 'chunk', 'actions'];
-const ACTION_KEYS = ['id', 'label', 'icon', 'perm', 'extensions'];
+const ACTION_KEYS = ['id', 'label', 'icon', 'perm', 'extensions', 'target', 'needsOtherDisk'];
 const is = (re, v) => typeof v === 'string' && re.test(v);
 // An unknown field is refused, not ignored: a `types: ['dir']` this version does not know would
 // otherwise offer the action on files.
@@ -35,14 +35,19 @@ export function createModules(chunkVers, reserved) {
         const copies = [];
         for (const a of Array.from(list)) {
             if (!only(a, ACTION_KEYS)) return null;
-            const { id: actionId, label, icon = '', perm, extensions } = a;
+            const { id: actionId, label, icon = '', perm, extensions, target = 'file', needsOtherDisk = false } = a;
+            const perms = Array.isArray(perm) ? Array.from(perm) : [perm];
             const exts = Array.isArray(extensions) ? Array.from(extensions) : extensions;
             if (!is(NAME, actionId) || reserved.has(actionId) || taken.has(actionId)
-                || typeof label !== 'string' || label === '' || typeof icon !== 'string' || !PERMS.includes(perm)
+                || typeof label !== 'string' || label === '' || typeof icon !== 'string'
+                || perms.length === 0 || !perms.every((p) => PERMS.includes(p))
+                || (target !== 'file' && target !== 'dir') || typeof needsOtherDisk !== 'boolean'
+                || (target === 'dir' && exts !== undefined)
                 || (exts !== undefined && !(Array.isArray(exts) && exts.length > 0 && exts.every((e) => is(/^[a-z0-9]+$/, e))))) return null;
             taken.add(actionId);
             copies.push(Object.freeze({
-                id: actionId, label, icon, perm, extensions: exts && Object.freeze(exts), module, claim, chunk,
+                id: actionId, label, icon, perms: Object.freeze(perms), extensions: exts && Object.freeze(exts),
+                target, needsOtherDisk, module, claim, chunk,
             }));
         }
         return { id, actions: copies };

@@ -45,11 +45,7 @@ export function nav() {
             this.showBulkMove = false;
             this.showCrossDisk = false;
             this.closeRename();
-            this.closeAiVision();
             this._closeModules();
-            this.closeVirusScan();
-            this.closeBackup();
-            this.closeLegalHold();
             if (this.showChmod) this.closeChmod();
             // Search results are keys of the old disk too.
             this.searchQuery = '';

@@ -1,5 +1,6 @@
 // Registered UI modules (FluxFilesUI.register, lib/modules.js): FluxFiles' own definitions, the
-// gate their menu entries read and the opener that loads the chunk on first use.
+// gate their menu entries read, and the opener that loads a panel's chunk on first use (also used
+// by the panels that are not registered: legal hold and retention, core/moddialogs.js).
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 // The dialogs on screen (all of them carry aria-modal, built-in and chunk ones alike).
@@ -7,43 +8,65 @@ const openDialogs = () => [...document.querySelectorAll('[aria-modal="true"]')].
 
 // The module UIs FluxFiles ships, registered through the public API at boot.
 export function registerBuiltinModules() {
-    // Paid `ocr` module: extract text from an image. tesseract reads raster images only.
-    window.FluxFilesUI.register({
-        id: 'ocr',
-        module: 'ocr',
-        claim: 'allow_ocr',
-        chunk: 'mod-ocr',
-        actions: [{ id: 'ocr', label: 'ocr.title', icon: 'ocr', perm: 'write',
-            extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tif', 'tiff'] }],
-    });
+    const images = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
+    // Raster only, as ImageOptimizer::isImage() server-side (/api/fm/ai-vision answers 415 for svg).
+    window.FluxFilesUI.register({ id: 'ai-vision', module: 'ai', claim: 'allow_ai_vision', chunk: 'mod-ai-vision',
+        actions: [{ id: 'ai-vision', label: 'aivision.title', icon: 'aivision', perm: 'write', extensions: images }] });
+    // tesseract reads raster images only.
+    window.FluxFilesUI.register({ id: 'ocr', module: 'ocr', claim: 'allow_ocr', chunk: 'mod-ocr',
+        actions: [{ id: 'ocr', label: 'ocr.title', icon: 'ocr', perm: 'write', extensions: [...images, 'tif', 'tiff'] }] });
+    window.FluxFilesUI.register({ id: 'virus', module: 'virus', claim: 'allow_virus_scan', chunk: 'mod-virus',
+        actions: [{ id: 'virus-scan', label: 'virus.scan_now', icon: 'virus', perm: 'read' }] });
+    // A folder is synced to another disk: reads here, writes there.
+    window.FluxFilesUI.register({ id: 'backup', module: 'backup', claim: 'allow_backup', chunk: 'mod-backup',
+        actions: [{ id: 'backup', label: 'backup.title', icon: 'backup', perm: ['read', 'write'],
+            target: 'dir', needsOtherDisk: true }] });
 }
 
 export function moduleUi(env, loader, modules) {
     return {
-        // Is a registered action offered on this file? Of proGate's three states only 'on' offers
+        // Is a registered action offered on this item? Of proGate's three states only 'on' offers
         // it: 'hidden' and 'locked' never load the chunk, and a locked module adds no teaser of its
         // own (one Pro affordance per app, see proGate).
         moduleCan(action, item) {
-            return this.proGate(action.claim, action.module) === 'on' && this._hasPerm(action.perm)
-                && !!item && item.type !== 'dir'
-                && (!action.extensions || action.extensions.includes(this._fileExt(item)));
+            return this.proGate(action.claim, action.module) === 'on' && action.perms.every((p) => this._hasPerm(p))
+                && !!item && (item.type === 'dir') === (action.target === 'dir')
+                && (!action.extensions || action.extensions.includes(this._fileExt(item)))
+                && (!action.needsOtherDisk || this._otherDisks(this.currentDisk).length > 0);
         },
 
-        // The file and the disk are read at click time, not after the chunk loaded, and the panel
-        // is bound to them. A later click or a disk switch in the meantime cancels this one, and so
-        // does a dialog opened meanwhile or a token that no longer offers the action.
-        async openModule(id, item) {
-            const action = modules.get(id);
-            if (!action || !this.moduleCan(action, item)) return;
+        // The token's OWN disks (the server re-checks) other than `disk`. Falls back to the
+        // configured list when the token is opaque.
+        _otherDisks(disk) {
+            const own = this._tokenPayload().disks;
+            const list = Array.isArray(own) && own.length ? own : ((this.config && this.config.disks) || []);
+            return list.filter((d) => d !== disk);
+        },
+
+        // Open the panel of a chunk. The disk is read at click time, not after the chunk loaded, and
+        // handed to chunk.open(), which binds the panel to it. A later click or a disk switch in the
+        // meantime cancels this one, and so does a dialog opened meanwhile or `allowed` no longer
+        // holding (the token changed).
+        async _openPanel(name, allowed, item, actionId) {
+            if (!allowed()) return;
             const disk = this.currentDisk;
             const seq = ++env._moduleSeq;
             const before = new Set(openDialogs());
-            if (!await this.ensureFeature(action.chunk)) return;
-            const chunk = await loader.load(action.chunk);      // already loaded: its definition
+            if (!await this.ensureFeature(name)) return;
+            const chunk = await loader.load(name);              // already loaded: its definition
             if (seq !== env._moduleSeq || typeof chunk.open !== 'function') return;
-            if (!this.moduleCan(action, item) || openDialogs().some((el) => !before.has(el))) return;
+            // The panel's own dialog is not "another" one: closed and asked for again within a frame,
+            // it can be painted only now.
+            const other = (el) => !before.has(el) && !el.closest(`[data-ff-host="${name}"]`);
+            if (!allowed() || openDialogs().some(other)) return;
             env._moduleChunks.add(chunk);
-            chunk.open.call(this, item, disk, id);
+            chunk.open.call(this, item, disk, actionId);
+        },
+
+        // A registered action's panel.
+        async openModule(id, item) {
+            const action = modules.get(id);
+            if (action) await this._openPanel(action.chunk, () => this.moduleCan(action, item), item, id);
         },
 
         // Leaving the disk: cancel a pending open and close the panels that were opened.
