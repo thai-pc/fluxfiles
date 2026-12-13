@@ -626,6 +626,14 @@ final class Uploads
     private function presignMetadata(string $disk, string $scoped, bool $exists): array
     {
         $m = $this->metaSync->s3WriteConfigFor($disk, $scoped, $exists)['Metadata'] ?? [];
+        if (isset($m['fm-cut'])) {
+            // The client uploads with these cut headers and nothing saves afterwards:
+            // the index has to hold the whole text before the URL is handed out.
+            $this->ctx->meta->indexFile($disk, $scoped, array_intersect_key(
+                $this->metaSync->headersToCarry($disk, $scoped),
+                array_flip(\FluxFiles\MetadataFields::TEXT)
+            ), true);
+        }
         return array_filter(
             array_map('strval', $m),
             static fn ($v) => $v !== '' && preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/', $v) === 1
@@ -759,7 +767,7 @@ final class Uploads
         }
         // Only the user-facing fields: size/mime/dimensions/dates describe the NEW
         // bytes (recorded by the write), and the source's would clobber them.
-        $src = $this->ctx->meta->get($disk, $srcScopedPath);
+        $src = $this->metaSync->headersToCarry($disk, $srcScopedPath);
         if ($src) {
             $this->ctx->meta->save($disk, $dstScopedPath, array_diff_key(
                 $src,

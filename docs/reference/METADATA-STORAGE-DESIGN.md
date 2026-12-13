@@ -46,7 +46,15 @@ BYOB disk configured with the `s3` driver) get true object-metadata storage.
 
 **Objects over 5 GiB:** a single `CopyObject` is capped at 5 GiB, so a header-backed field (title/alt/caption/tags, owner) of a bigger object cannot be rewritten. The save is refused with `422 metadata_object_too_large` rather than leaving the headers stale (the metadata panel and `owner_only` read only the headers). Saves that change no header (size, modified time, mime) still succeed. Multipart uploads set the owner header at `CreateMultipartUpload`, so a huge upload is owned from the start; in-place rewrites (editor save, module/watermark writes) hand the object's existing headers back on the `PutObject`.
 
-**Long values:** each text field is kept in its header up to 1024 bytes, cut between characters; the search index keeps the whole value. **Known limitation:** AWS and LocalStack return a non-ASCII header as an RFC 2047 encoded word, and `GET /api/fm/metadata` answers with that word; it is written back unchanged on a rewrite, and a save that does not send the field leaves the typed text in the search index. A trash restore rebuilds the index from the headers, so afterwards search holds the encoded word (as on `core-v1.13.0`). It is not decoded, because the stores encode the bytes as if they were Latin-1.
+**Header encoding:** a value of printable ASCII is stored as it is. Anything else (non-ASCII text, line breaks, leading or trailing spaces, anything holding `=?`, or text starting with `fm64:`) is stored as `fm64:` + base64 of its UTF-8. The owner uses the older `b64:` form. This is needed because AWS, R2 and LocalStack decode an RFC 2047 encoded word on write and answer any non-ASCII header as one. Other tools reading `x-amz-meta-fm-*` must decode the prefix.
+
+**Long values:** all user metadata stays within the 2 KB AWS allows. Short fields are kept whole; long ones are cut between characters (at most 1024 bytes each, less when several are long) and listed in `x-amz-meta-fm-cut`. The search index keeps the whole value and reads return it from there. It is the only full copy: index writes are a whole-file read-modify-write, so a lost update or a lost index leaves the header's part, and a stale entry that starts the same way is returned as the value. A read whose index cannot be loaded shows the header's part, and saving that back does not overwrite the whole value. `owner_only` checks read only the header.
+
+**Objects written by older versions** still hold the store's encoded word. It is decoded on read (including the double encoding AWS and LocalStack produce). An index entry that holds such a word as text is shown and searched as the real text when the object's header confirms it, and is rewritten by the next save of that file. Search matching and results never write the index.
+
+**Downgrading:** an older core shows `fm64:...` as the text of a non-ASCII field, and only the header's part of a long one. Saving there overwrites the full value in the index: the text past the cut is permanently lost. An unchanged `fm64:` value saved back is read correctly after upgrading again.
+
+**Moving to the database backend:** the migration copies `index.json` as it is, encoded words included; nothing repairs them there.
 
 **Reading metadata:** `HeadObject` or `GetObject` — the response contains the Metadata.
 

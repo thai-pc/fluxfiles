@@ -22,7 +22,9 @@ class StorageMetadataHandler implements
     Metadata\IndexOwnerLookup,
     Metadata\IndexSizeReport,
     Metadata\OwnerInObjectHeaders,
-    Metadata\StrictRead
+    Metadata\StrictRead,
+    Metadata\StrictOwner,
+    Metadata\IndexSnapshot
 {
     private const INDEX_KEY = '_fluxfiles/index.json';
     private const DIRS_KEY  = '_fluxfiles/dirs.json';
@@ -30,8 +32,10 @@ class StorageMetadataHandler implements
     private const HOLDS_KEY = '_fluxfiles/holds.json';
     private const AUDIT_KEY = '_fluxfiles/audit.jsonl';
     private const AUDIT_ARCHIVE_DIR = '_fluxfiles/audit/archive/';
-    /** Longest text field kept in an S3 object header, in bytes. */
-    private const HEADER_BYTES = 1024;
+    /** Longest ASCII owner kept in an S3 object header, in bytes. */
+    private const OWNER_BYTES = 1024;
+    /** Every field an older version could save back as its raw header. */
+    private const ECHO_FIELDS = ['title', 'alt_text', 'caption', 'tags', 'uploaded_by'];
     private const MAX_AUDIT_BYTES = 5 * 1024 * 1024; // 5MB rotation threshold
     private const AUDIT_KEEP_LINES = 5000; // Keep last N entries after rotation
 
@@ -52,8 +56,10 @@ class StorageMetadataHandler implements
 
     /** @var array<string, resource> Active file locks keyed by disk name */
     private array $indexLocks = [];
-    /** @var array<string,array> headers written with an object, until its save() — see s3WriteMetadata() */
+    /** @var array<string,array{0:array,1:array}> [headers, full data] written with an object, until its save() */
     private array $s3Known = [];
+    /** @var array<string,?array> disks reading inside withIndexSnapshot(); null until the index is needed */
+    private array $indexSnapshot = [];
     private array $auditLocks = [];
 
     /**
@@ -100,19 +106,55 @@ class StorageMetadataHandler implements
 
     public function getStrict(string $disk, string $key): ?array
     {
-        // "" is the disk or tenant root: not an object, and HeadObject rejects it.
-        if ($key === '' || !$this->isS3Compatible($disk) || $this->s3ClientOrNull($disk) === null) {
+        if (!$this->readsHeadersStrictly($disk, $key)) {
             return $this->get($disk, $key);
         }
+        $head = $this->headS3Strict($disk, $key);
+        return $head === null ? null : MetadataFields::coerce($this->metaFromS3Headers(
+            $head['Metadata'] ?? [],
+            fn (): array => $this->indexEntry($disk, $key)
+        ));
+    }
+
+    public function getOwnerStrict(string $disk, string $key): ?string
+    {
+        if (!$this->readsHeadersStrictly($disk, $key)) {
+            return $this->getStrict($disk, $key)['uploaded_by'] ?? null;
+        }
+        $head = $this->headS3Strict($disk, $key);
+        return $head === null ? null : self::ownerFromHeaders($head['Metadata'] ?? []);
+    }
+
+    public function withIndexSnapshot(string $disk, callable $reads)
+    {
+        if (array_key_exists($disk, $this->indexSnapshot)) {
+            return $reads();
+        }
+        $this->indexSnapshot[$disk] = null;
         try {
-            $head = $this->headS3ForSave($disk, $key);
+            return $reads();
+        } finally {
+            unset($this->indexSnapshot[$disk]);
+        }
+    }
+
+    private function readsHeadersStrictly(string $disk, string $key): bool
+    {
+        // "" is the disk or tenant root: not an object, and HeadObject rejects it.
+        return $key !== '' && $this->isS3Compatible($disk) && $this->s3ClientOrNull($disk) !== null;
+    }
+
+    /** headS3ForSave(), also reading a 403 for a key a listing shows is absent as absent. */
+    private function headS3Strict(string $disk, string $key): ?\Aws\Result
+    {
+        try {
+            return $this->headS3ForSave($disk, $key);
         } catch (\Aws\Exception\AwsException $e) {
             if ($e->getStatusCode() !== 403 || !$this->isAbsentByListing($disk, $key)) {
                 throw $e;
             }
             return null;
         }
-        return $head === null ? null : MetadataFields::coerce($this->metaFromS3Headers($head['Metadata'] ?? []));
     }
 
     /**
@@ -156,7 +198,8 @@ class StorageMetadataHandler implements
                 // Headers just written WITH the object (s3WriteMetadata) are known —
                 // no HEAD needed. Otherwise one HEAD serves both the merge and the
                 // content-header carry-over that a REPLACE self-copy needs.
-                $known = $this->s3Known[$disk . "\0" . $key] ?? null;
+                $written = $this->s3Known[$disk . "\0" . $key] ?? null;
+                $known = $written[0] ?? null;
                 unset($this->s3Known[$disk . "\0" . $key]);
                 $head = null;
                 try {
@@ -174,14 +217,37 @@ class StorageMetadataHandler implements
                     $this->updateIndex($disk, $key, array_filter($data, static fn ($v) => $v !== null));
                     return;
                 }
-                $existing = $known ?? ($head !== null ? $this->metaFromS3Headers($head['Metadata'] ?? []) : []);
+                $headers = $known ?? ($head !== null ? $head['Metadata'] ?? [] : null);
+                // A cut header is completed by the text just written with the object,
+                // then the index; then the data, where a trash restore has removed
+                // the entry.
+                $existing = $headers === null ? [] : $this->metaFromS3Headers(
+                    $headers,
+                    fn (): array => array_filter($written[1] ?? [], 'is_string')
+                        + $this->indexEntry($disk, $key) + array_filter($data, 'is_string')
+                );
+                // What a header says on its own: a caller that could not read the
+                // index, or an older core, hands a cut value back as if it were all.
+                $headerOnly = $headers === null ? [] : S3MetadataCodec::decode($headers, static fn (): array => []);
+                foreach (self::ECHO_FIELDS as $field) {
+                    $value = $data[$field] ?? null;
+                    $full = $existing[$field] ?? null;
+                    if (S3MetadataCodec::isEchoOf($value, $full)
+                        || ($full !== null && $value !== null && $value === ($headerOnly[$field] ?? null))) {
+                        $data[$field] = $full;
+                    }
+                }
                 $merged = self::mergeFields($existing, $data);
                 // The headers ARE the metadata, and changing them costs a server-side
                 // copy of the whole object — only pay it when one actually changed.
-                if ($known === null && $head === null || $this->s3Headers($existing) !== $this->s3Headers($merged)) {
+                // Compare the text too: an edit past the cut encodes to the same
+                // headers, while an object written before still holds the old value whole.
+                if ($known === null && $head === null || self::textDiffers($existing, $merged)
+                    || $this->s3Headers($existing) !== $this->s3Headers($merged)
+                    || S3MetadataCodec::mustRewrite($headers ?? [], $existing)) {
                     $this->saveToS3($disk, $key, $merged, $head);
                 }
-                $indexData = $this->keepUncutIndexFields($disk, $key, $data, $existing, $merged);
+                $indexData = $merged;
             } else {
                 $existing = $this->get($disk, $key) ?? [];
                 $merged = self::mergeFields($existing, $data);
@@ -194,6 +260,16 @@ class StorageMetadataHandler implements
         }
     }
 
+    private static function textDiffers(array $a, array $b): bool
+    {
+        foreach (self::ECHO_FIELDS as $field) {
+            if ((string) ($a[$field] ?? '') !== (string) ($b[$field] ?? '')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * $data over $existing, where null means "not provided: keep what is stored"
      * (what DbMetadataHandler's `??` does) and '' clears. A plain array_merge let a
@@ -202,50 +278,6 @@ class StorageMetadataHandler implements
     private static function mergeFields(array $existing, array $data): array
     {
         return array_merge($existing, array_filter($data, static fn ($v) => $v !== null));
-    }
-
-    /**
-     * S3 headers hold at most HEADER_BYTES of a field, the index holds all of it.
-     * For a text field this save() did not send, drop the header's cut copy from
-     * the index update so the full value stays searchable. Only when the header is
-     * exactly the cut form of the indexed value: otherwise the header wins.
-     *
-     * Likewise an RFC 2047 encoded word, which is how AWS and LocalStack return a
-     * non-ASCII header: it must not replace the indexed text. It is deliberately
-     * not decoded: stores double-encode (the bytes are read as Latin-1), so one
-     * decode yields mojibake that the next rewrite stores and compounds.
-     */
-    private function keepUncutIndexFields(string $disk, string $key, array $data, array $existing, array $merged): array
-    {
-        $entry = $this->loadIndex($disk)[$key] ?? [];
-        foreach (MetadataFields::TEXT as $field) {
-            $full = $entry[$field] ?? null;
-            $header = $existing[$field] ?? null;
-            if (!isset($data[$field]) && is_string($full) && is_string($header) && $full !== $header
-                && (self::cutHeader($full) === $header || stripos($header, '=?UTF-8?') === 0)) {
-                unset($merged[$field]);
-            }
-        }
-        return $merged;
-    }
-
-    /** Never ends inside a multibyte character: a half one broke the JSON response. */
-    private static function cutHeader(string $value): string
-    {
-        return mb_strcut($value, 0, self::HEADER_BYTES, 'UTF-8');
-    }
-
-    /**
-     * A header value as valid UTF-8. Objects written before cutHeader() can end in
-     * half a character, which is dropped; other invalid bytes are replaced.
-     */
-    private static function headerText(?string $value): ?string
-    {
-        if ($value === null || mb_check_encoding($value, 'UTF-8')) {
-            return $value;
-        }
-        $trimmed = (string) preg_replace('/[\xC2-\xF4][\x80-\xBF]{0,2}$/', '', $value);
-        return mb_check_encoding($trimmed, 'UTF-8') ? $trimmed : mb_scrub($value, 'UTF-8');
     }
 
     /**
@@ -320,6 +352,13 @@ class StorageMetadataHandler implements
             $dst = $index[$dstKey] ?? null;
             if (!$objectMoved && is_array($dst) && array_key_exists('uploaded_by', $dst)) {
                 $entry['uploaded_by'] = $dst['uploaded_by'];
+            }
+            // Text an older version saved as the raw header must not overwrite
+            // what the save() of this copy has just decoded.
+            foreach (self::ECHO_FIELDS as $field) {
+                if (is_array($dst) && S3MetadataCodec::isEchoOf($entry[$field] ?? null, $dst[$field] ?? null)) {
+                    $entry[$field] = $dst[$field];
+                }
             }
             $index[$dstKey] = $entry;
             $this->saveIndex($dstDisk, $index);
@@ -420,16 +459,22 @@ class StorageMetadataHandler implements
         $result = [];
         $missing = [];
         $index = $this->loadIndex($disk);
+        $s3 = $this->isS3Compatible($disk);
+        $suspects = [];
         foreach ($keys as $key) {
             $meta = $index[$key] ?? null;
             if (is_array($meta)) {
                 unset($meta['file_hash']);
                 $meta = MetadataFields::coerce($meta);
+                if ($s3 && self::hasEncodedText($meta)) {
+                    $suspects[$key] = $meta;
+                }
             } elseif ($meta === null) {
                 $missing[] = $key;
             }
             $result[$key] = $meta;
         }
+        $result = array_replace($result, $this->repairFromHeaders($disk, $suspects));
         // Fallback for files not in the index (an existing bucket, uploads from outside).
         if ($missing !== [] && $this->isS3Compatible($disk)) {
             return array_replace($result, $this->getManyFromS3($disk, $missing));
@@ -458,9 +503,10 @@ class StorageMetadataHandler implements
      * unindexed files on R2 took about 0.23 s per file). null where one fails.
      *
      * @param string[] $keys
-     * @return array<string,?array>
+     * @param array<array-key,array> $entries index entries, completing cut headers
+     * @return array<array-key,?array>
      */
-    private function getManyFromS3(string $disk, array $keys): array
+    private function getManyFromS3(string $disk, array $keys, array $entries = []): array
     {
         $out = array_fill_keys($keys, null);
         $client = $this->s3ClientOrNull($disk);
@@ -474,11 +520,49 @@ class StorageMetadataHandler implements
         );
         (new \Aws\CommandPool($client, $commands, [
             'concurrency' => self::S3_HEAD_CONCURRENCY,
-            'fulfilled'   => function ($head, $i) use (&$out, $keys): void {
-                $out[$keys[$i]] = $this->metaFromS3Headers($head['Metadata'] ?? []);
+            'fulfilled'   => function ($head, $i) use (&$out, $keys, $entries): void {
+                $out[$keys[$i]] = $this->metaFromS3Headers(
+                    $head['Metadata'] ?? [],
+                    static fn (): array => $entries[$keys[$i]] ?? []
+                );
             },
         ]))->promise()->wait();
         return $out;
+    }
+
+    private static function hasEncodedText(array $entry): bool
+    {
+        foreach (self::ECHO_FIELDS as $field) {
+            if (is_string($entry[$field] ?? null) && S3MetadataCodec::candidates($entry[$field]) !== []) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Index entries holding an encoded form an older version saved as text, set
+     * right from the object's headers. A field is only replaced when it decodes
+     * to what the headers hold; a failed HEAD leaves the entry as it is. Nothing
+     * is written: the next save() of the object stores the decoded text.
+     *
+     * @param array<array-key,array> $entries key => entry
+     * @return array<array-key,array>
+     */
+    private function repairFromHeaders(string $disk, array $entries): array
+    {
+        if ($entries === []) {
+            return $entries;
+        }
+        $keys = array_map('strval', array_keys($entries));
+        foreach ($this->getManyFromS3($disk, $keys, $entries) as $key => $meta) {
+            foreach (self::ECHO_FIELDS as $field) {
+                if ($meta !== null && S3MetadataCodec::isEchoOf($entries[$key][$field] ?? null, $meta[$field] ?? null)) {
+                    $entries[$key][$field] = $meta[$field];
+                }
+            }
+        }
+        return $entries;
     }
 
     /**
@@ -662,9 +746,15 @@ class StorageMetadataHandler implements
     public function indexOwners(string $disk, array $keys): array
     {
         $index = $this->loadIndex($disk);
+        $s3 = $this->isS3Compatible($disk);
         $out = [];
         foreach ($keys as $key) {
             $o = is_array($index[$key] ?? null) ? ($index[$key]['uploaded_by'] ?? null) : null;
+            // An encoded word an older version saved as the owner denies nobody
+            // here: the object's header decides.
+            if ($s3 && is_string($o) && S3MetadataCodec::candidates($o) !== []) {
+                $o = null;
+            }
             $out[$key] = is_string($o) && $o !== '' ? $o : null;
         }
         return $out;
@@ -677,7 +767,9 @@ class StorageMetadataHandler implements
         $q = mb_strtolower($query);
         $qAscii = preg_match('/[\x80-\xFF]/', $q) !== 1;
         $results = [];
+        $suspects = [];
         $diskConfig = $this->diskManager->config($disk);
+        $s3 = $this->isS3Compatible($disk);
 
         foreach ($index as $fileKey => $meta) {
             // loadIndex() can hand back an int key for a decimal-integer-looking
@@ -714,6 +806,13 @@ class StorageMetadataHandler implements
                 $meta['caption'] ?? '',
                 $meta['tags'] ?? '',
             ]));
+            // An entry polluted by an older version is found by its real text too.
+            $encoded = $s3 && self::hasEncodedText($meta);
+            if ($encoded) {
+                foreach (MetadataFields::TEXT as $field) {
+                    $searchable .= ' ' . implode(' ', S3MetadataCodec::candidates((string) ($meta[$field] ?? '')));
+                }
+            }
             // ASCII query: a plain stripos() hit is always a real hit; only a miss on
             // a haystack with non-ASCII bytes needs the full mb_strtolower() (it
             // folds e.g. the Kelvin sign to "k"), so ASCII-only rows skip it.
@@ -724,16 +823,29 @@ class StorageMetadataHandler implements
             if ($hit) {
                 $row = array_merge(['file_key' => $fileKey], $meta);
                 unset($row['file_hash']);
-                $row['title_hl'] = $this->highlight($row['title'] ?? '', $query);
-                $row['alt_hl'] = $this->highlight($row['alt_text'] ?? '', $query);
-                $row['caption_hl'] = $this->highlight($row['caption'] ?? '', $query);
-                $row['tags_hl'] = $this->highlight($row['tags'] ?? '', $query);
+                if ($encoded) {
+                    $suspects[$fileKey] = $meta;
+                }
                 $results[] = $row;
                 if (count($results) >= $limit) {
                     break;
                 }
             }
         }
+        // At most $limit HEADs: only the rows being returned are checked.
+        $repaired = $this->repairFromHeaders($disk, $suspects);
+        foreach ($results as &$row) {
+            foreach (self::ECHO_FIELDS as $field) {
+                if (isset($repaired[$row['file_key']][$field])) {
+                    $row[$field] = $repaired[$row['file_key']][$field];
+                }
+            }
+            $row['title_hl'] = $this->highlight($row['title'] ?? '', $query);
+            $row['alt_hl'] = $this->highlight($row['alt_text'] ?? '', $query);
+            $row['caption_hl'] = $this->highlight($row['caption'] ?? '', $query);
+            $row['tags_hl'] = $this->highlight($row['tags'] ?? '', $query);
+        }
+        unset($row);
         return $results;
     }
 
@@ -1003,7 +1115,8 @@ class StorageMetadataHandler implements
             // shown the duplicate; everyone else uploads a fresh copy.
             if ($ownerUserId !== null) {
                 $owner = $meta['uploaded_by'] ?? null;
-                if ($owner !== null && $owner !== $ownerUserId) {
+                if ($owner !== null && $owner !== $ownerUserId
+                    && !($this->isS3Compatible($disk) && S3MetadataCodec::isEchoOf($owner, $ownerUserId))) {
                     continue;
                 }
             }
@@ -1293,7 +1406,19 @@ class StorageMetadataHandler implements
     private function getFromS3(string $disk, string $key): ?array
     {
         $head = $this->headS3($disk, $key);
-        return $head === null ? null : $this->metaFromS3Headers($head['Metadata'] ?? []);
+        return $head === null ? null : $this->metaFromS3Headers(
+            $head['Metadata'] ?? [],
+            function () use ($disk, $key): array {
+                try {
+                    return $this->indexEntry($disk, $key);
+                } catch (\Throwable $e) {
+                    // The header's part is what there is; save() does not let it
+                    // overwrite the whole value.
+                    Log::warn("FluxFiles: index unreadable, '{$key}' is shown from its headers — " . $e->getMessage());
+                    return [];
+                }
+            }
+        );
     }
 
     /** HeadObject result, or null when the object can't be read. */
@@ -1326,32 +1451,38 @@ class StorageMetadataHandler implements
         }
     }
 
-    /** The five header-backed fields as the S3 `Metadata` map. @return array<string,string> */
+    private function indexEntry(string $disk, string $key): array
+    {
+        if (array_key_exists($disk, $this->indexSnapshot)) {
+            $entry = ($this->indexSnapshot[$disk] ??= $this->loadIndex($disk))[$key] ?? null;
+        } else {
+            $entry = $this->loadIndex($disk)[$key] ?? null;
+        }
+        return is_array($entry) ? $entry : [];
+    }
+
+    /** The header-backed fields as the S3 `Metadata` map. @return array<string,string> */
     private function s3Headers(array $data): array
     {
-        return [
-            'fm-title' => self::cutHeader((string) ($data['title'] ?? '')),
-            'fm-alt' => self::cutHeader((string) ($data['alt_text'] ?? '')),
-            'fm-caption' => self::cutHeader((string) ($data['caption'] ?? '')),
-            'fm-tags' => self::cutHeader((string) ($data['tags'] ?? '')),
-            'fm-uploaded-by' => self::encodeOwnerHeader((string) ($data['uploaded_by'] ?? '')),
-        ];
+        return S3MetadataCodec::encode($data, self::encodeOwnerHeader((string) ($data['uploaded_by'] ?? '')));
     }
 
     /**
      * S3 user metadata is an HTTP header: printable ASCII only. A user id outside that
      * range (`josé`, a CJK name) was dropped from presigned uploads and mangled by
      * some S3-compatible stores, leaving the file ownerless (owner_only then let any
-     * user delete it). Such a value — and anything already starting with the prefix —
-     * is stored as `b64:` + base64; metaFromS3Headers() decodes it.
+     * user delete it). Such a value — anything already starting with the prefix, and
+     * anything holding `=?`, which a store would decode into someone else's id — is
+     * stored as `b64:` + base64; metaFromS3Headers() decodes it.
      */
     public static function encodeOwnerHeader(string $owner): string
     {
         if ($owner === '') {
             return '';
         }
-        if (preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/', $owner) === 1 && !str_starts_with($owner, 'b64:')) {
-            return substr($owner, 0, self::HEADER_BYTES);
+        if (preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/D', $owner) === 1
+            && !str_starts_with($owner, 'b64:') && !str_contains($owner, '=?')) {
+            return substr($owner, 0, self::OWNER_BYTES);
         }
         return 'b64:' . base64_encode(mb_strcut($owner, 0, 760, 'UTF-8'));
     }
@@ -1382,7 +1513,7 @@ class StorageMetadataHandler implements
             return null;
         }
         $headers = $this->s3Headers($data);
-        $this->s3Known[$disk . "\0" . $key] = $this->metaFromS3Headers($headers);
+        $this->s3Known[$disk . "\0" . $key] = [$headers, $data];
         return $headers;
     }
 
@@ -1440,16 +1571,21 @@ class StorageMetadataHandler implements
         $client->copyObject($params);
     }
 
-    private function metaFromS3Headers(array $meta): array
+    /** @param callable():array $indexed the object's index entry, read only for a cut value */
+    private function metaFromS3Headers(array $meta, callable $indexed): array
     {
-        $uploadedBy = self::decodeOwnerHeader(isset($meta['fm-uploaded-by']) ? (string) $meta['fm-uploaded-by'] : null);
-        return [
-            'title' => self::headerText($meta['fm-title'] ?? null),
-            'alt_text' => self::headerText($meta['fm-alt'] ?? null),
-            'caption' => self::headerText($meta['fm-caption'] ?? null),
-            'tags' => self::headerText($meta['fm-tags'] ?? null),
-            'uploaded_by' => self::headerText($uploadedBy),
-        ];
+        return S3MetadataCodec::decode($meta, $indexed) + ['uploaded_by' => self::ownerFromHeaders($meta)];
+    }
+
+    private static function ownerFromHeaders(array $meta): ?string
+    {
+        $raw = isset($meta['fm-uploaded-by']) ? (string) $meta['fm-uploaded-by'] : null;
+        $owner = self::decodeOwnerHeader($raw);
+        if ($owner !== null && !str_starts_with((string) $raw, 'b64:')) {
+            // A non-ASCII id stored before the `b64:` form.
+            $owner = S3MetadataCodec::decodeLegacy(S3MetadataCodec::utf8($owner));
+        }
+        return $owner;
     }
 
     private function getFromLocal(string $disk, string $key): ?array

@@ -191,7 +191,14 @@ final class Trash
         try { $size = (int) $fs->fileSize($scoped); } catch (\Throwable $e) { /* best effort */ }
 
         // Snapshot metadata before it is removed from the active index.
-        $metaSnapshot = $this->ctx->meta->get($disk, $scoped) ?: [];
+        // Strict: the entry's index copy goes with the file, so a half-read
+        // snapshot would be all that a restore brings back.
+        try {
+            $metaSnapshot = $this->metaSync->headersToCarry($disk, $scoped);
+        } catch (\Throwable $e) {
+            \FluxFiles\Log::warn('FluxFiles: trash failed (trash_failed) — ' . $e->getMessage());
+            throw new ApiException('Trash failed', 500, 'trash_failed');
+        }
 
         try {
             $fs->move($scoped, $trashDir . '/' . $basename);
@@ -274,7 +281,8 @@ final class Trash
         $files  = [];
         $dirs   = [];
         $total  = 0;
-        try {
+        // One index read for all the snapshots that need it.
+        $snapshot = function () use ($fs, $disk, $scoped, $prefix, &$files, &$dirs, &$total): void {
             foreach ($fs->listContents($scoped, true) as $item) {
                 $rel = substr($item->path(), strlen($prefix));
                 if ($rel === '' || $rel === false) {
@@ -285,9 +293,16 @@ final class Trash
                     continue;
                 }
                 // Snapshot metadata for real files (variant files have none).
-                $meta = (strpos($rel, '_variants/') === false) ? ($this->ctx->meta->get($disk, $item->path()) ?: []) : [];
+                $meta = (strpos($rel, '_variants/') === false) ? $this->metaSync->headersToCarry($disk, $item->path()) : [];
                 $total += (int) ($item->fileSize() ?? 0); // listContents already carries it
                 $files[] = ['rel' => $rel, 'meta' => $meta];
+            }
+        };
+        try {
+            if ($this->ctx->meta instanceof \FluxFiles\Metadata\IndexSnapshot) {
+                $this->ctx->meta->withIndexSnapshot($disk, $snapshot);
+            } else {
+                $snapshot();
             }
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: trash failed (trash_failed) — ' . $e->getMessage());

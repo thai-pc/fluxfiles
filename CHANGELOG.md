@@ -8,6 +8,13 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Fixed
+- **S3/R2 metadata: non-ASCII titles, alt text, captions and tags came back as `=?UTF-8?B?...?=`** (JSON metadata backend). Saving the whole form, or restoring from trash, then stored that text in the object and the search index. Headers are now written as plain ASCII (`fm64:` + base64 when needed) and read back exactly, including text that itself looks like an encoded word. Objects written by earlier versions are decoded on read, and polluted index entries are shown as the real text and rewritten by the file's next save. An old non-ASCII owner id is recognised again by `owner_only`, also where an earlier version saved it to the index in encoded form.
+- **S3 metadata over 2 KB** (several long fields) made AWS refuse the save. The headers now share the 2 KB; the full text is kept in the search index and returned by reads.
+- A caption with a line break could not be saved on S3/R2.
+
+**Compatibility.** No migration. Anything else that reads `x-amz-meta-fm-*` directly must decode the `fm64:` prefix. **Do not edit metadata on an older core after upgrading.** It shows `fm64:...` for non-ASCII fields, and only the start of a long one; saving there writes that over the full value in the search index, so the text past the header's cut is **permanently lost**. A short non-ASCII value saved unchanged reads correctly again after upgrading. A move to the database metadata backend copies the JSON index as it is, so open and save polluted files before migrating. The search index is now the only full copy of long text: keep it with the bucket. A presigned upload over an existing file with cut text also signs `x-amz-meta-fm-cut`, so a bucket CORS rule that lists allowed headers one by one needs it.
+
 ## [1.0.85] — 2026-12-13
 
 > Released: `core-v1.14.0`, `laravel-v1.2.1`, `sdk-v1.0.6`, `wordpress-v1.3.14` (bundles core 1.14.0).
