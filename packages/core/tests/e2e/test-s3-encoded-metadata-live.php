@@ -235,6 +235,19 @@ try {
         eq($longVi, $get('old-long.txt')['title']);
     });
 
+    test('an edit past the cut of a long old value is kept', function () use ($put, $meta, $get, $bulk, $headers, $assertAscii, $RUN) {
+        $old = ['title' => 'T', 'alt_text' => str_repeat("\u{E2}", 362), 'caption' => str_repeat("\u{E2}", 395)];
+        $put('tail.txt', ['fm-title' => 'T', 'fm-alt' => $old['alt_text'], 'fm-caption' => $old['caption']]);
+        $meta->indexFile('s3a', "{$RUN}/tail.txt", $old, true);
+        $new = mb_substr($old['caption'], 0, -3) . 'new';
+        $meta->save('s3a', "{$RUN}/tail.txt", ['caption' => $new] + $old);
+        $assertAscii($headers('tail.txt'));
+        eq($new, $get('tail.txt')['caption'], 'get');
+        $meta->save('s3a', "{$RUN}/tail.txt", ['title' => 'T2']);
+        eq($new, $get('tail.txt')['caption'], 'get after a title-only save');
+        eq($new, $bulk('tail.txt')['caption'], 'index');
+    });
+
     test('an old non-ASCII owner still owns the file', function () use ($put, $get) {
         $put('owner.txt', ['fm-uploaded-by' => "jos\u{E9}"]);
         eq("jos\u{E9}", $get('owner.txt')['uploaded_by']);

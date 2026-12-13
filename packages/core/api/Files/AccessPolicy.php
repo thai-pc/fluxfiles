@@ -129,15 +129,9 @@ final class AccessPolicy
         }
         $this->assertExactLocalSpelling($disk, $scopedPath);
 
-        $meta = $this->ownerMeta($disk, $scopedPath);
-        if ($meta === null) {
-            // No metadata — likely a directory or legacy file; allow
-            return;
-        }
-
-        $owner = $meta['uploaded_by'] ?? null;
+        $owner = $this->recordedOwner($disk, $scopedPath);
         if ($owner === null) {
-            // Legacy file without ownership info; allow
+            // No metadata or no owner: a directory or legacy file; allow
             return;
         }
 
@@ -146,12 +140,16 @@ final class AccessPolicy
         }
     }
 
-    /** The record ownership is judged by: a failed read throws, it never reads as "no owner". */
-    private function ownerMeta(string $disk, string $key): ?array
+    /** The owner ownership is judged by: a failed read throws, it never reads as "no owner". */
+    private function recordedOwner(string $disk, string $key): ?string
     {
-        return $this->ctx->meta instanceof Metadata\StrictRead
+        if ($this->ctx->meta instanceof Metadata\StrictOwner) {
+            return $this->ctx->meta->getOwnerStrict($disk, $key);
+        }
+        $meta = $this->ctx->meta instanceof Metadata\StrictRead
             ? $this->ctx->meta->getStrict($disk, $key)
             : $this->ctx->meta->get($disk, $key);
+        return $meta['uploaded_by'] ?? null;
     }
 
     /**
@@ -233,7 +231,7 @@ final class AccessPolicy
                 }
                 foreach ($keys as $key) {
                     try {
-                        $owner = ($this->ownerMeta($disk, $key) ?? [])['uploaded_by'] ?? null;
+                        $owner = $this->recordedOwner($disk, $key);
                     } catch (\Throwable $e) {
                         // Not an enumeration failure: the catch below must not allow it.
                         throw new ApiException('Folder ownership could not be verified', 403, 'owner_only');

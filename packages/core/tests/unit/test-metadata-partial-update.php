@@ -66,10 +66,11 @@ $headStatus = null; // set to make HeadObject fail with that status
 $failHead = 0;      // make only the Nth HeadObject from now fail (400: the SDK does not retry it)
 $heads = 0;
 $listDenied = false;
+$indexReads = 0; // GETs of the disk-wide index
 $listResult = null; // set to answer a listing with exactly this
 $missingStatus = 404; // what HeadObject answers for a key that does not exist
 $s3->s3Client('s3')->getHandlerList()->setHandler(
-    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus, &$failHead, &$heads, &$listDenied, &$missingStatus, &$listResult) {
+    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus, &$failHead, &$heads, &$listDenied, &$missingStatus, &$listResult, &$indexReads) {
         $k = (string) ($cmd['Key'] ?? '');
         $missing = fn () => Create::rejectionFor(new S3Exception('missing', $cmd, ['response' => new Response(404), 'code' => 'NoSuchKey']));
         switch ($cmd->getName()) {
@@ -95,6 +96,7 @@ $s3->s3Client('s3')->getHandlerList()->setHandler(
                     ? Create::promiseFor(new Result(['ContentLength' => strlen($bucket[$k]['body']), 'Metadata' => $bucket[$k]['meta']]))
                     : ($missingStatus === 404 ? $missing() : Create::rejectionFor(new S3Exception('denied', $cmd, ['response' => new Response($missingStatus), 'code' => 'Forbidden'])));
             case 'GetObject':
+                $indexReads += $k === '_fluxfiles/index.json' ? 1 : 0;
                 return isset($bucket[$k])
                     ? Create::promiseFor(new Result(['Body' => \GuzzleHttp\Psr7\Utils::streamFor($bucket[$k]['body'])]))
                     : $missing();
@@ -375,6 +377,103 @@ test('s3: typed text that looks encoded is never taken for a polluted entry', fu
     assertEqual($word($vi), $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'list');
     $repo->save('s3', 'a.jpg', ['title' => $word($vi)]);
     assertEqual($word($vi), $repo->get('s3', 'a.jpg')['title'], 'second save');
+});
+
+// --- Edits past the cut, and reads that cannot reach the index ---
+// What core 1.14.0 wrote: raw headers, each field up to 1024 bytes, no `fm-cut`.
+$oldObject = static function (array $fields) use (&$bucket, $repo): void {
+    $meta = ['fm-uploaded-by' => 'alice'];
+    foreach (['title' => 'title', 'alt_text' => 'alt', 'caption' => 'caption', 'tags' => 'tags'] as $field => $name) {
+        $meta['fm-' . $name] = mb_strcut($fields[$field] ?? '', 0, 1024, 'UTF-8');
+    }
+    $bucket['a.jpg'] = ['body' => 'x', 'meta' => $meta];
+    $repo->indexFile('s3', 'a.jpg', $fields + ['title' => '', 'alt_text' => '', 'caption' => '', 'tags' => '', 'uploaded_by' => 'alice'], true);
+};
+$editor = static function (string $collision = 'rename') use ($s3, $repo): FileManager {
+    $claims = new Claims('alice', ['read', 'write'], ['s3'], 'user', 50, null, 0, false);
+    $claims->allowCodeEdit = true;
+    $claims->uploadCollision = $collision;
+    return new FileManager($s3, $claims, $repo);
+};
+$alt = str_repeat("\u{E2}", 362);
+$caption = str_repeat("\u{E2}", 395);
+test('s3: an edit past the cut reaches the headers of an object written before', function () use ($repo, &$bucket, $oldObject, $alt, $caption) {
+    $oldObject(['title' => 'T', 'alt_text' => $alt, 'caption' => $caption]);
+    $new = mb_substr($caption, 0, -3) . 'new';
+    $repo->save('s3', 'a.jpg', ['title' => 'T', 'alt_text' => $alt, 'caption' => $new, 'tags' => '']);
+    assertEqual($new, $repo->get('s3', 'a.jpg')['caption'], 'get');
+    $repo->save('s3', 'a.jpg', ['title' => 'T2']);
+    assertEqual($new, $repo->getBulk('s3', ['a.jpg'])['a.jpg']['caption'], 'index after a title-only save');
+    assertEqual($new, $repo->get('s3', 'a.jpg')['caption'], 'get after a title-only save');
+});
+
+test('s3: an in-place write keeps text over the budget that only the headers held', function () use ($repo, $editor, &$bucket, $alt, $caption) {
+    $meta = ['fm-title' => 'T', 'fm-alt' => $alt, 'fm-caption' => $caption, 'fm-tags' => '', 'fm-uploaded-by' => 'alice'];
+    $bucket = ['user/d/a.txt' => ['body' => 'old', 'meta' => $meta]];
+    $editor()->putContent('s3', 'd/a.txt', 'new');
+    assertEqual(true, isset($bucket['user/d/a.txt']['meta']['fm-cut']), 'flag');
+    assertEqual($caption, $repo->get('s3', 'user/d/a.txt')['caption'], 'get');
+    assertEqual($caption, $repo->getBulk('s3', ['user/d/a.txt'])['user/d/a.txt']['caption'], 'index');
+});
+
+test('s3: a presigned replace puts the whole text in the index first', function () use ($repo, $editor, &$bucket, $alt, $caption) {
+    $meta = ['fm-title' => 'T', 'fm-alt' => $alt, 'fm-caption' => $caption, 'fm-tags' => '', 'fm-uploaded-by' => 'alice'];
+    $bucket = ['user/d/a.txt' => ['body' => 'old', 'meta' => $meta]];
+    $headers = $editor('overwrite')->presign('s3', 'd/a.txt', 'PUT', 300, 3)['headers'];
+    assertEqual($caption, json_decode($bucket['_fluxfiles/index.json']['body'], true)['user/d/a.txt']['caption'], 'index before the upload');
+    foreach ($headers as $name => $value) {
+        if (str_starts_with($name, 'x-amz-meta-')) {
+            $sent[substr($name, 11)] = $value;
+        }
+    }
+    $bucket['user/d/a.txt'] = ['body' => 'new', 'meta' => $sent];
+    assertEqual(true, isset($sent['fm-cut']), 'flag');
+    assertEqual($caption, $repo->get('s3', 'user/d/a.txt')['caption'], 'get');
+});
+
+test('s3: an unreadable index shows the header part and cannot overwrite the whole value', function () use ($s3, $repo, &$bucket, $long) {
+    $bucket = [];
+    $bucket['a.jpg'] = ['body' => 'x', 'meta' => []];
+    $repo->save('s3', 'a.jpg', ['title' => $long, 'uploaded_by' => 'alice']);
+    $index = $bucket['_fluxfiles/index.json'];
+    $bucket['_fluxfiles/index.json'] = ['body' => '{broken', 'meta' => []];
+    $shown = (new StorageMetadataHandler($s3))->get('s3', 'a.jpg')['title'];
+    $bucket['_fluxfiles/index.json'] = $index;
+    assertEqual(str_repeat("\u{1EA2}", 341), $shown, 'shown');
+    // The form posts back what it was given.
+    $repo->save('s3', 'a.jpg', ['title' => $shown, 'caption' => 'c']);
+    assertEqual($long, $repo->get('s3', 'a.jpg')['title'], 'title');
+    assertEqual($long, $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'index');
+});
+
+test('s3: ownership never reads the index, and a folder snapshot reads it once', function () use ($repo, &$bucket, &$indexReads, $long) {
+    $bucket = [];
+    foreach (['user/d/a.txt', 'user/d/b.txt', 'user/d/c.txt'] as $key) {
+        $bucket[$key] = ['body' => 'x', 'meta' => []];
+        $repo->save('s3', $key, ['title' => $long, 'uploaded_by' => 'alice']);
+    }
+    $indexReads = 0;
+    assertEqual('alice', $repo->getOwnerStrict('s3', 'user/d/a.txt'), 'owner');
+    assertEqual(0, $indexReads, 'owner reads');
+    $indexReads = 0;
+    $repo->withIndexSnapshot('s3', function () use ($repo, $long) {
+        foreach (['user/d/a.txt', 'user/d/b.txt', 'user/d/c.txt'] as $key) {
+            assertEqual($long, $repo->getStrict('s3', $key)['title'], $key);
+        }
+    });
+    assertEqual(1, $indexReads, 'snapshot reads');
+});
+
+test('s3: an owner saved as an encoded word does not lock out the owner of the object', function () use ($repo, &$bucket, $word) {
+    $bucket = [];
+    $owner = "jos\u{E9}";
+    $bucket['a.jpg'] = ['body' => 'x', 'meta' => ['fm-uploaded-by' => $word($owner)]];
+    $repo->indexFile('s3', 'a.jpg', ['uploaded_by' => $word($owner)], true);
+    $repo->saveHash('s3', 'a.jpg', 'h');
+    assertEqual(null, $repo->indexOwners('s3', ['a.jpg'])['a.jpg'], 'the header decides');
+    assertEqual($owner, $repo->getOwnerStrict('s3', 'a.jpg'), 'header');
+    assertEqual('a.jpg', $repo->findByHash('s3', 'h', '', $owner)['file_key'] ?? null, 'duplicate of the owner');
+    assertEqual(null, $repo->findByHash('s3', 'h', '', 'mallory'), 'not of another user');
 });
 
 // HeadObject under a prefix-conditioned ListBucket: 403, not 404, for a missing key.

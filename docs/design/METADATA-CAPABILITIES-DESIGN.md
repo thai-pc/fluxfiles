@@ -57,6 +57,8 @@ These go in the new namespace `FluxFiles\Metadata\` (`api/Metadata/`). Each inte
 | `Metadata\IndexOwnerLookup` | `indexOwners(disk, keys): array<string,?string>` | A cheap bulk pre-check from the index, which is then confirmed per key with `get()`, because the index can disagree with the sidecar or S3 header. On DB, `getBulk()` is already authoritative. |
 | `Metadata\IndexSizeReport` | `indexBytes(disk): ?int` | The usage dashboard reports the size of the JSON index to suggest the DB backend. |
 | `Metadata\StrictRead` | `getStrict(disk, key): ?array` | Added later: ownership checks and S3 rewrites must tell a failed `HeadObject` from "no metadata". Without it `get()` is used; the DB backend's `get()` already throws. |
+| `Metadata\StrictOwner` | `getOwnerStrict(disk, key): ?string` | Added later: an `owner_only` check needs only the owner, which on S3 is in the headers; `getStrict()` may also read the index to complete a long field. |
+| `Metadata\IndexSnapshot` | `withIndexSnapshot(disk, fn)` | Added later: a folder trash snapshots many files and reads the index at most once. |
 
 The callers test for the ability:
 

@@ -46,6 +46,8 @@ const CAPABILITIES = [
     Metadata\IndexSizeReport::class,
     Metadata\OwnerInObjectHeaders::class,
     Metadata\StrictRead::class,
+    Metadata\StrictOwner::class,
+    Metadata\IndexSnapshot::class,
 ];
 
 echo "\n{$cyan}══ Metadata capabilities ══{$reset}\n\n";
