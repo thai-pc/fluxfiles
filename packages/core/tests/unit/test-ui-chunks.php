@@ -54,6 +54,11 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($assets . 
 foreach (array_keys($ref) as $n) {
     check("ensureFeature('{$n}') names a stamped chunk", in_array($n, $chunks, true));
 }
+preg_match_all("/\\bchunk: '([^']+)'/", (string) file_get_contents($assets . '/src/core/modules.js'), $reg);
+check('at least one UI module is registered', $reg[1] !== []);
+foreach ($reg[1] as $n) {
+    check("registered module chunk '{$n}' is stamped", in_array($n, $chunks, true));
+}
 $html = (string) file_get_contents($core . '/public/index.html');
 preg_match_all('/data-ff-host="([^"]+)"/', $html, $hosts);
 foreach ($chunks as $n) {

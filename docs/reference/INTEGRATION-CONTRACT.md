@@ -47,6 +47,55 @@ These may change in any release. Do not build on them.
   bucket keys, and the order of entries a list returns unless the route documents a sort.
 - Anything marked *experimental* or *internal* where it is documented.
 
+## UI modules
+
+**Experimental.** Not part of the stable contract: the definition fields, the
+rules below and the return value may change in any release until FluxFiles' other
+module UIs use `register()` too.
+
+`window.FluxFilesUI.register(def)` declares per-file actions whose panel is loaded
+the first time it is used. It lives in the manager page itself (the iframe), not in
+the host page: it is not the `FluxFiles` SDK and no `postMessage` reaches it.
+FluxFiles registers its own module UIs through it (OCR so far).
+
+```js
+FluxFilesUI.register({
+  id: 'ocr',            // unique
+  module: 'ocr',        // server module id
+  claim: 'allow_ocr',   // the token claim that turns it on
+  chunk: 'mod-ocr',     // a UI chunk this FluxFiles build ships
+  actions: [{
+    id: 'ocr',          // unique; built-in action ids ('delete', 'rename', ...) are taken
+    label: 'ocr.title', // translation key, shown as plain text
+    icon: 'ocr',        // optional
+    perm: 'write',      // 'read' | 'write' | 'delete'
+    extensions: ['png', 'jpg'],   // optional, lowercase; omitted = any file
+  }],
+});
+```
+
+- An action is offered on **files** (context menu, phone action sheet, detail panel)
+  when the gate is on, the token holds `perm` and the extension matches. The gate is
+  on when the token carries `claim` and the server can serve `module`. Otherwise
+  nothing is shown for it and the chunk is never requested. The server enforces its
+  own checks in every case; this only decides what the UI offers.
+- Ids and `module` are lowercase letters, digits and `-`; `claim` is an `allow_*`
+  claim. A definition that breaks any rule, or that has a field not listed above
+  (in the definition or in an action), is refused as a whole: `register()` returns
+  `false` and logs a console warning. It returns `true` otherwise and never throws.
+- Register while the manager page is loading, before the manager starts. A later
+  registration is accepted, but a menu or detail panel already on screen is not
+  repainted for it.
+- `chunk` is a **name**, checked against the list of chunks built into this version.
+  `register()` reads no URL, markup or function, so it cannot load anything from
+  elsewhere or add HTML to the page, and it needs no change to your CSP.
+
+**Not supported yet:** UI shipped by a third party or by a module package.
+
+The shipped chunk names, the icon names (an unknown one gets a generic icon), where
+an action sits among the built-in ones, how a chunk is written
+(`FluxFilesUI.__define`) and every other `FluxFilesUI` member are internal.
+
 ## Changing the contract
 
 1. **Deprecate in a minor release.** The `Deprecated` section of

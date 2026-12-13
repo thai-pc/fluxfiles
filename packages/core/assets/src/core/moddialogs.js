@@ -1,4 +1,5 @@
-// Paid-module dialogs: versions, AI vision, OCR, virus scan, backup, legal hold.
+// Paid-module dialogs: versions, AI vision, virus scan, backup, legal hold. OCR is a registered
+// UI module (core/modules.js + features/mod-ocr).
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 export function moduleDialogs() {
@@ -74,100 +75,6 @@ export function moduleDialogs() {
         },
 
         get aiVisionErrorIsInstall() { return this._isInstallError(this.aiVisionErrorCode); },
-
-        // ── OCR (paid `ocr` module: extract text from an image) ────────────────
-        // Same three-state proGate + per-file surfacing as AI Vision. The server
-        // runs tesseract on raster images only, so the UI offers it for those.
-        showOcr: false,
-        ocrTarget: null,
-        ocrLang: 'eng',
-        ocrBusy: false,
-        ocrSaving: false,
-        ocrText: null,              // null = not run yet; '' = ran, found no text
-        ocrError: '',
-        ocrErrorCode: '',
-        // Tesseract language packs most installs ship (`eng` always). The server
-        // sanitizes the value, so an uninstalled pack fails cleanly, not unsafely.
-        ocrLanguages: ['eng', 'vie', 'fra', 'deu', 'spa', 'por', 'ita', 'nld', 'tur', 'rus', 'ara', 'hin', 'tha', 'jpn', 'kor', 'chi_sim'],
-
-        canOcrFile(file) {
-            return this.ocrGate === 'on' && this._hasPerm('write') && !!file && file.type !== 'dir'
-                && ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tif', 'tiff'].includes(this._fileExt(file));
-        },
-
-        openOcr(item) {
-            if (!this.canOcrFile(item)) return;
-            this.ocrTarget = item;
-            this.ocrText = null;
-            this.ocrError = '';
-            this.ocrErrorCode = '';
-            this.showOcr = true;
-        },
-
-        closeOcr() { this.showOcr = false; },
-
-        async runOcr() {
-            if (!this.ocrTarget || this.ocrBusy) return;
-            this.ocrBusy = true;
-            this.ocrError = '';
-            this.ocrErrorCode = '';
-            const target = this.ocrTarget;   // the dialog may be reopened for another file meanwhile
-            try {
-                const data = await this.api('POST', '/api/fm/ocr', {
-                    disk: this.currentDisk, path: target.key, lang: this.ocrLang,
-                });
-                const text = (data && typeof data.text === 'string') ? data.text.trim() : '';
-                // "Save as caption" writes ocrText to ocrTarget: never put another file's text there.
-                if (this.ocrTarget === target) this.ocrText = text;
-                this.postMessage('FM_EVENT', { event: 'ocr:done', key: target.key, chars: text.length });
-            } catch (e) {
-                const message = e.message || this.t('error.generic');
-                if (this.ocrTarget !== target) { this.showToast(message, 'error', 4000); return; }
-                this.ocrError = message;
-                this.ocrErrorCode = e.code || '';
-            } finally {
-                this.ocrBusy = false;
-            }
-        },
-
-        async copyOcrText() {
-            try {
-                await navigator.clipboard.writeText(this.ocrText || '');
-                this.showToast(this.t('ocr.copied'), 'success');
-            } catch (_) {
-                this.showToast(this.t('error.generic'), 'error');
-            }
-        },
-
-        // Keep the extracted text WITH the file so search finds the image by its
-        // words. Sends the other metadata fields unchanged — PUT /metadata
-        // replaces all four, so omitting one would wipe it.
-        async saveOcrAsCaption() {
-            if (!this.ocrTarget || !this.ocrText || this.ocrSaving) return;
-            this.ocrSaving = true;
-            const target = this.ocrTarget;
-            const m = target.meta || {};
-            const caption = this.ocrText.slice(0, 4000);
-            try {
-                await this.api('PUT', '/api/fm/metadata', {
-                    disk: this.currentDisk, key: target.key,
-                    title: m.title ?? null, alt_text: m.alt_text ?? null, tags: m.tags ?? null, caption,
-                });
-                target.meta = { ...m, caption };
-                this.metaRev++;
-                if (this.detailFile && this.detailFile.key === target.key) {
-                    this.detailFile.meta = { ...m, caption };
-                    this.metaForm = { ...this.metaForm, caption };
-                }
-                this.showToast(this.t('ocr.saved'), 'success');
-            } catch (e) {
-                this.showToast(e.message || this.t('error.generic'), 'error', 4000);
-            } finally {
-                this.ocrSaving = false;
-            }
-        },
-
-        get ocrErrorIsInstall() { return this._isInstallError(this.ocrErrorCode); },
 
         // ── Virus scan (paid `virus` module) ──────────────────────────────────
         // Uploads are scanned server-side automatically when the token carries

@@ -20,6 +20,9 @@
 //   cls      optional extra class on the button; suffix (vm) => string optional trailing text
 //   run      (vm, item) => void   the handler; the template closes its own surface around it
 //
+// `{ slot: id }` reserves the place of a registered UI module action (FluxFilesUI.register,
+// core/modules.js) in a per-item table.
+//
 // A table's order IS the display order. Tables are module constants: no per-instance state.
 // To add an action: add an entry to the table(s) of the surface(s) that should show it (an
 // icon goes in ICON once), then `bash scripts/build-ui.sh`; the templates need no change.
@@ -81,9 +84,7 @@ const ITEM_ACTIONS = [
     { id: 'ai-vision', label: 'aivision.title', group: 'main', ...ICON.aivision,
       when: (vm, item) => vm.canAiVisionFile(item),
       run(vm, item) { vm.openAiVision(item); } },
-    { id: 'ocr', label: 'ocr.title', group: 'main', ...ICON.ocr,
-      when: (vm, item) => vm.canOcrFile(item),
-      run(vm, item) { vm.openOcr(item); } },
+    { slot: 'ocr' },
     { id: 'virus-scan', label: 'virus.scan_now', group: 'main', ...ICON.virus,
       when: (vm, item) => vm.canVirusScanFile(item),
       run(vm, item) { vm.openVirusScan(item); } },
@@ -126,7 +127,7 @@ const PANEL_ACTIONS = [
     panelRow('office', 'office.title', ICON.office, 'canOpenOffice', 'openOffice'),
     panelRow('esign', 'esign.title', ICON.esign, 'canEsign', 'openEsign'),
     panelRow('ai-vision', 'aivision.title', ICON.aivision, 'canAiVisionFile', 'openAiVision'),
-    panelRow('ocr', 'ocr.title', ICON.ocr, 'canOcrFile', 'openOcr'),
+    { slot: 'ocr' },
     panelRow('virus-scan', 'virus.scan_now', ICON.virus, 'canVirusScanFile', 'openVirusScan'),
     panelRow('backup', 'backup.title', ICON.backup, 'canBackupFolder', 'openBackup'),
     panelRow('legal-hold', 'legal_hold.title', ICON.hold, 'canLegalHoldFile', 'openLegalHold'),
@@ -216,7 +217,32 @@ const SURFACES = Object.assign(Object.create(null), {
     panel: { size: 11, table: PANEL_ACTIONS, perItem: true },
 });
 
-export function actions() {
+// Ids the tables above use: a registered module action may not take one (lib/modules.js).
+export const CORE_ACTION_IDS = new Set(Object.values(SURFACES).flatMap((s) => s.table.map((a) => a.id).filter(Boolean)));
+
+// A per-item table with the registered module actions filled in: each takes the `{ slot: id }` entry
+// that carries its id (which pins its place among the built-in ones), any other goes to the end of
+// the main group.
+function withModules(table, registered, tip) {
+    const entry = (m) => ({
+        id: m.id, label: m.label, group: 'main', tip,
+        ...(Object.prototype.hasOwnProperty.call(ICON, m.icon) ? ICON[m.icon] : ICON.info),
+        when: (vm, item) => vm.moduleCan(m, item),
+        run(vm, item) { vm.openModule(m.id, item); },
+    });
+    const out = [];
+    const placed = new Set();
+    for (const a of table) {
+        if (!a.slot) { out.push(a); continue; }
+        const m = registered.find((r) => r.id === a.slot);
+        if (m) { out.push(entry(m)); placed.add(m.id); }
+    }
+    const end = out.findIndex((a) => a.group === 'danger');
+    out.splice(end < 0 ? out.length : end, 0, ...registered.filter((m) => !placed.has(m.id)).map(entry));
+    return out;
+}
+
+export function actions(modules) {
     return {
         // The entries to render for one surface, item and group, in table order, as plain view
         // objects the template binds. Called from a render, so it only reads state. `item` is
@@ -225,7 +251,8 @@ export function actions() {
             const s = SURFACES[surface];
             const out = [];
             if (!s) return out;
-            for (const a of s.table) {
+            const table = s.perItem ? withModules(s.table, modules.list(), surface === 'panel') : s.table;
+            for (const a of table) {
                 if (a.group !== group || !a.when(this, item)) continue;
                 const label = typeof a.label === 'function' ? a.label(this, item) : this.t(a.label);
                 out.push({

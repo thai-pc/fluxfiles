@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Added
+- **UI modules (experimental): `window.FluxFilesUI.register()`** in the manager UI. The definition may still change and is not part of the stable contract. A module UI is now declared as data (id, module, claim, the name of a UI chunk FluxFiles ships, and per-file actions) and its panel is loaded on first use; the three-state module gate decides whether the actions are offered. It accepts no URL, markup or function, so it cannot load anything from outside the build. Third-party module UIs are not supported yet. See [Integration contract: UI modules](docs/reference/INTEGRATION-CONTRACT.md#ui-modules).
+
+### Changed
+- The OCR panel is the first such module: it moved out of the first-load bundle into `assets/ui/mod-ocr.min.js`. It looks and behaves as before; a second file opened while a text extraction is still running can now be run at once, and switching disks while the panel is loading cancels the opening.
+
 ### Fixed
 - **S3/R2 metadata: non-ASCII titles, alt text, captions and tags came back as `=?UTF-8?B?...?=`** (JSON metadata backend). Saving the whole form, or restoring from trash, then stored that text in the object and the search index. Headers are now written as plain ASCII (`fm64:` + base64 when needed) and read back exactly, including text that itself looks like an encoded word. Objects written by earlier versions are decoded on read, and polluted index entries are shown as the real text and rewritten by the file's next save. An old non-ASCII owner id is recognised again by `owner_only`, also where an earlier version saved it to the index in encoded form.
 - **S3 metadata over 2 KB** (several long fields) made AWS refuse the save. The headers now share the 2 KB; the full text is kept in the search index and returned by reads.

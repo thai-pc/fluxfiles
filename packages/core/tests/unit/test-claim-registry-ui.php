@@ -3,7 +3,7 @@
 /**
  * ClaimRegistry <-> fm.js (CLAIM-REGISTRY-DESIGN.md, PR 3): the claims the UI reads from the
  * token (`_tokenPayload().x`, `(_tokenPayload() || {}).x`, `tokenAllows("x")`,
- * `proGate("x", ...)`) are exactly the rows marked `ui`. The UI keeps its own copy of the
+ * `proGate("x", ...)`, a registered UI module's `claim: "x"`) are exactly the rows marked `ui`. The UI keeps its own copy of the
  * list; this keeps the two equal. Reads through a variable (`tokenAllows(claim)`) are
  * invisible to the scan, but the claims they pass are string literals at their callers.
  *
@@ -22,6 +22,7 @@ foreach ([
     '/_tokenPayload\(\)\)?(?: \|\| \{\}\))?\.([a-z_0-9]+)/',
     '/tokenAllows\("([a-z_0-9]+)"/',
     '/proGate\("([a-z_0-9]+)"/',
+    '/\bclaim: "([a-z_0-9]+)"/',          // FluxFilesUI.register(): read by proGate(action.claim)
 ] as $re) {
     preg_match_all($re, $js, $m);
     $read = array_merge($read, $m[1]);
