@@ -105,16 +105,19 @@ export function boot(env) {
                     this._lastConfigSig = sig;
 
                     const was = [this.currentDisk, this._sessionScope()].join('|');
+                    const session = this._sessionScope();
                     const listed = ((this.config && this.config.disks) || []).join();
                     // Only a config that differs says where to be. A re-send (theme, mode,
                     // multiple) must not undo a disk or folder the user switched to since.
                     if (changed) this.token = p.token || '';
-                    const pick = this._resolveDisks(p.disk || 'local', Array.isArray(p.disks) ? p.disks : null);
+                    this._askedDisks = Array.isArray(p.disks) ? p.disks : null;
+                    const pick = this._resolveDisks(p.disk || 'local', this._askedDisks);
                     if (changed) {
                         this.currentDisk = pick.disk;
                         this.endpoint = p.endpoint || '';
                         if (p.path !== undefined) this.currentPath = p.path || '';
                         // Disk, server, user and tenant: when one changes, what is selected is no longer theirs.
+                        if (this._sessionScope() !== session) this._leaveSession();
                         if ([this.currentDisk, this._sessionScope()].join('|') !== was) this._leaveDisk();
                     }
                     this.config = Object.assign({}, p, { disks: pick.disks });
@@ -143,12 +146,29 @@ export function boot(env) {
                 // Host proactively pushed a new token (e.g. background refresh,
                 // or in response to the expired screen's Retry).
                 if (msg.type === 'FM_TOKEN_UPDATED' && msg.payload?.token) {
+                    // Without a token before, nothing on screen belongs to anyone yet.
+                    const was = this.token ? this._sessionScope() : null;
                     this.token = msg.payload.token;
                     this.authRequired = false;
                     this.authState = 'ok';
                     this._refreshAttempts = 0;
-                    // A fresh token arrived while a load was broken → recover the view.
-                    if (this.loadError) {
+                    // Another user or tenant: what is on screen is no longer theirs. A refresh
+                    // for the same one changes nothing.
+                    const moved = was !== null && this._sessionScope() !== was;
+                    if (moved) {
+                        // The folder is the previous account's (FM_CONFIG brings its own path).
+                        this.currentPath = '';
+                        this._updateUrlPath();
+                        // And the new token may not grant the disk that is open.
+                        const pick = this._resolveDisks(this.currentDisk, this._askedDisks);
+                        this.currentDisk = pick.disk;
+                        if (this.config) this.config = Object.assign({}, this.config, { disks: pick.disks });
+                        this._leaveSession();
+                        this._leaveDisk();
+                        this.loadModulesUnavailable();
+                    }
+                    // Load the new view, or recover one that a failed load left broken.
+                    if (moved || this.loadError) {
                         this.loadError = null;
                         this.loadFiles();
                         this.loadQuota();
@@ -194,7 +214,8 @@ export function boot(env) {
                 this.endpoint = boot.endpoint || window.location.origin;
                 this.token = boot.token;
                 if (boot.path) this.currentPath = boot.path;
-                const bootPick = this._resolveDisks(boot.disk || '', boot.disks ? boot.disks.split(',') : (boot.disk ? [boot.disk] : null));
+                this._askedDisks = boot.disks ? boot.disks.split(',') : (boot.disk ? [boot.disk] : null);
+                const bootPick = this._resolveDisks(boot.disk || '', this._askedDisks);
                 this.currentDisk = bootPick.disk;
                 this.config = {
                     disks: bootPick.disks,
@@ -257,7 +278,8 @@ export function boot(env) {
                         window.history.replaceState({}, '', u.toString());
                     } catch (e) { /* non-fatal */ }
                 }
-                const urlPick = this._resolveDisks(params.get('disk') || '', params.get('disks') ? params.get('disks').split(',') : null);
+                this._askedDisks = params.get('disks') ? params.get('disks').split(',') : null;
+                const urlPick = this._resolveDisks(params.get('disk') || '', this._askedDisks);
                 this.currentDisk = urlPick.disk;
                 const urlPath = params.get('path');
                 if (urlPath !== null && urlPath !== '') this.currentPath = urlPath;

@@ -60,6 +60,16 @@ async function switchUser(page: Page) {
   await expect.poll(() => vm(page, 'return vm._tokenPayload().sub;')).toBe('someone-else');
 }
 
+/** The host pushes a fresh token outside a 401 (scheduled refresh, or another user signing in). */
+async function pushToken(page: Page, claims: Record<string, unknown>) {
+  const token = mintTokenWithClaims({ ...CLAIMS, ...claims });
+  await page.evaluate((t) => window.postMessage({ source: 'fluxfiles', v: 1, type: 'FM_TOKEN_UPDATED', payload: { token: t } }, '*'), token);
+  await expect.poll(() => vm(page, 'return vm.token;')).toBe(token);
+}
+
+/** Every value the page holds in a field: the link is a property, so page.content() never shows it. */
+const fieldValues = (page: Page) => page.locator('input, textarea').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value).join('\n'));
+
 /** The host posts its config; posting the same one again changes nothing. */
 async function hostConfig(page: Page) {
   await page.evaluate(() => {
@@ -113,6 +123,7 @@ test('cold: the notify recipients of the token are all checked, so no notify blo
 for (const [what, leave] of [
   ['a disk switch', (page: Page) => vm(page, "vm.switchDisk('s3');")],
   ['a user switch', switchUser],
+  ['a token update for another user', (page: Page) => pushToken(page, { sub: 'someone-else' })],
 ] as const) {
   test(`while the chunk loads, ${what} opens nothing`, async ({ page }) => {
     await setup(page);
@@ -145,13 +156,15 @@ test('a disk switch keeps a new link on screen; a user switch drops it without a
   await modal(page).locator('input[type="password"]').fill('hunter2');
   await modal(page).getByRole('button', { name: 'Create share link' }).click();
   await expect(linkField(page)).toHaveValue(new RegExp(SECRET));
+  expect(await vm(page, 'return vm.linkForm.password;')).toBe('');   // sent, so no longer kept
+  expect(await fieldValues(page)).toContain(SECRET);
   await vm(page, "vm.switchDisk('s3');");
   await expect(linkField(page)).toBeVisible();
 
   await switchUser(page);
   await expect(modal(page)).toBeHidden();
   expect(await vm(page, 'return [vm.linkModal, vm.linkResult, vm.linkTarget, vm.linkForm.password];')).toEqual([null, null, null, '']);
-  expect(await page.content()).not.toContain(SECRET);
+  expect(await fieldValues(page)).not.toContain(SECRET);
 });
 
 test('a host re-sending its config neither cancels a loading dialog nor resets an open one', async ({ page }) => {
@@ -219,4 +232,43 @@ test('legal hold names what the panel is about', async ({ page }) => {
   const dlg = page.getByRole('dialog', { name: 'Legal Hold' });
   await expect(dlg).toContainText('contract.pdf');
   await expect(dlg.getByTitle('deep/in/contract.pdf')).toBeVisible();
+});
+
+test('nothing typed in a closed dialog stays in its form', async ({ page }) => {
+  await setup(page, { ...CLAIMS, notify_recipient_domains: ['example.com'] });
+  await card(page, 'docs').click();
+  await row(page, 'Upload portal').click();
+  await modal(page).getByTestId('req-toggle').click();
+  await modal(page).getByTestId('req-email').fill('client@example.com');
+  await modal(page).getByTestId('req-message').fill('for your eyes only');
+  await modal(page).locator('input[type="password"]').fill('hunter2');
+  await page.keyboard.press('Escape');
+  await expect(modal(page)).toBeHidden();
+  expect(await vm(page, 'return [vm.linkForm.reqEmail, vm.linkForm.reqMessage, vm.linkForm.password, vm.linkForm.reqOpen];')).toEqual(['', '', '', false]);
+});
+
+test('another file selected while the chunk loads: no dialog for the first one', async ({ page }) => {
+  await setup(page);
+  await card(page, 'a.png').click();
+  const chunk = await holdChunk(page);
+  await row(page, 'Share link').click();
+  await expect.poll(chunk.seen).toBe(1);
+  await card(page, 'docs').click();
+  chunk.release();
+  await vm(page, "await vm.ensureFeature('link-create');");
+  await expect(modal(page)).toBeHidden();
+});
+
+test('a token refresh for the same user neither cancels nor resets the dialog', async ({ page }) => {
+  await setup(page);
+  await card(page, 'a.png').click();
+  const chunk = await holdChunk(page);
+  await row(page, 'Share link').click();
+  await expect.poll(chunk.seen).toBe(1);
+  await pushToken(page, { jti: 'second' });
+  chunk.release();
+  await expect(modal(page)).toBeVisible();
+  await modal(page).locator('input[type="password"]').fill('hunter2');
+  await pushToken(page, { jti: 'third' });
+  await expect(modal(page).locator('input[type="password"]')).toHaveValue('hunter2');
 });

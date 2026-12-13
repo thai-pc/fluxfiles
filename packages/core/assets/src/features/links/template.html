@@ -1,0 +1,130 @@
+<div class="ff-modal-overlay" x-show="showLinks" x-transition @click.self="closeLinks()" style="z-index:60;" x-cloak>
+    <div class="ff-links-panel" role="dialog" aria-modal="true" :aria-label="t('links.panel_title')"
+         @keydown.escape.window="showLinks && closeLinks()">
+        <div class="ff-activity-head">
+            <h3 x-text="t('links.panel_title')"></h3>
+            <button class="ff-activity-close" @click="closeLinks()" :aria-label="t('common.close')">&times;</button>
+        </div>
+        <!-- With only one feature enabled the tab bar is pointless — hide it. -->
+        <div class="ff-links-tabs" x-show="shareGate === 'on' && intakeGate === 'on'">
+            <button :class="linksTab === 'share' ? 'active' : ''" @click="setLinksTab('share')" x-text="t('share.manage')"></button>
+            <button :class="linksTab === 'intake' ? 'active' : ''" @click="setLinksTab('intake')" x-text="t('intake.manage')"></button>
+        </div>
+        <p class="ff-activity-note" x-text="t('links.note')"></p>
+        <div class="ff-links-toolbar" x-show="canNotifyTest">
+            <button class="ff-btn ff-btn-sm" :disabled="notifyTestBusy" @click="sendNotifyTest()"
+                    x-text="t('notify.ui.test_btn')" data-testid="notify-test"></button>
+        </div>
+        <div class="ff-activity-body">
+            <p class="ff-new-folder-error" x-show="linksError" x-text="linksError"></p>
+            <p x-show="linksError && linksErrorIsInstall">
+                <a class="ff-links-docs" href="https://fluxfiles.thai-pc.com/docs/" target="_blank" rel="noopener noreferrer" x-text="t('links.pro_learn')"></a>
+            </p>
+            <div x-show="linksLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
+
+            <!-- Shared links -->
+            <template x-if="linksTab === 'share'">
+                <div>
+                    <div x-show="!linksLoading && !linksError && shareList.length === 0" class="ff-activity-state" x-text="t('share.empty')"></div>
+                    <table class="ff-activity-table ff-links-table" x-show="!linksLoading && shareList.length > 0">
+                        <thead>
+                            <tr>
+                                <th x-text="t('links.label')"></th>
+                                <th x-text="t('links.col_target')"></th>
+                                <th x-text="t('links.col_expires')"></th>
+                                <th x-text="t('share.col_views')"></th>
+                                <th x-text="t('share.col_downloads')"></th>
+                                <th x-text="t('links.col_link')"></th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="r in shareList" :key="r.jti">
+                                <tr :class="isLinkExpired(r) ? 'ff-links-row-expired' : ''">
+                                    <td :data-label="t('links.label')">
+                                        <span x-text="r.label || (r.path || '').split('/').pop()"></span>
+                                        <span class="ff-links-lock" x-show="r.has_password" :title="t('links.col_password')">&#128274;</span>
+                                        <button type="button" class="ff-links-bell" x-show="r.has_notify"
+                                                :class="r.notify_muted ? 'is-muted' : ''" :aria-pressed="!!r.notify_muted"
+                                                :aria-label="r.notify_muted ? t('notify.ui.unmute') : t('notify.ui.mute')"
+                                                :title="notifyTip(r)"
+                                                @click="toggleNotifyMute(r)" data-testid="notify-bell">
+                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/><path class="ff-bell-strike" d="M3 3l18 18"/></svg>
+                                        </button>
+                                    </td>
+                                    <td :data-label="t('links.col_target')" class="ff-activity-file" :title="r.path" x-text="r.path || '—'"></td>
+                                    <td :data-label="t('links.col_expires')" :title="formatDate(r.expires)">
+                                        <span x-show="!isLinkExpired(r)" x-text="formatDate(r.expires)"></span>
+                                        <span class="ff-links-badge" x-show="isLinkExpired(r)" x-text="t('links.expired')"></span>
+                                    </td>
+                                    <td :data-label="t('share.col_views')" x-text="r.views ?? 0"></td>
+                                    <td :data-label="t('share.col_downloads')" x-text="(r.downloads ?? 0) + (r.max_downloads ? ' / ' + r.max_downloads : '')"></td>
+                                    <td :data-label="t('links.col_link')" class="ff-links-hidden" :title="t('links.link_hidden_hint')" x-text="t('links.link_hidden')"></td>
+                                    <td><button class="ff-btn ff-btn-sm" @click="revokeLink(r.jti)" x-text="t('links.revoke')"></button></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </template>
+
+            <!-- Upload portals -->
+            <template x-if="linksTab === 'intake'">
+                <div>
+                    <div x-show="!linksLoading && !linksError && intakeList.length === 0" class="ff-activity-state" x-text="t('intake.empty')"></div>
+                    <table class="ff-activity-table ff-links-table" x-show="!linksLoading && intakeList.length > 0">
+                        <thead>
+                            <tr>
+                                <th x-text="t('links.label')"></th>
+                                <th x-text="t('links.col_target')"></th>
+                                <th x-text="t('links.col_expires')"></th>
+                                <th x-text="t('intake.col_received')"></th>
+                                <th x-text="t('intake.request.col')"></th>
+                                <th x-text="t('intake.allowed_ext')"></th>
+                                <th x-text="t('links.col_link')"></th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="r in intakeList" :key="r.jti">
+                                <tr :class="isLinkExpired(r) ? 'ff-links-row-expired' : ''">
+                                    <td :data-label="t('links.label')">
+                                        <span x-text="r.label || (r.path || '').split('/').pop()"></span>
+                                        <span class="ff-links-lock" x-show="r.has_password" :title="t('links.col_password')">&#128274;</span>
+                                        <button type="button" class="ff-links-bell" x-show="r.has_notify"
+                                                :class="r.notify_muted ? 'is-muted' : ''" :aria-pressed="!!r.notify_muted"
+                                                :aria-label="r.notify_muted ? t('notify.ui.unmute') : t('notify.ui.mute')"
+                                                :title="notifyTip(r)"
+                                                @click="toggleNotifyMute(r)" data-testid="notify-bell">
+                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/><path class="ff-bell-strike" d="M3 3l18 18"/></svg>
+                                        </button>
+                                    </td>
+                                    <td :data-label="t('links.col_target')" class="ff-activity-file" :title="r.path" x-text="r.path || '—'"></td>
+                                    <td :data-label="t('links.col_expires')" :title="formatDate(r.expires)">
+                                        <span x-show="!isLinkExpired(r)" x-text="formatDate(r.expires)"></span>
+                                        <span class="ff-links-badge" x-show="isLinkExpired(r)" x-text="t('links.expired')"></span>
+                                    </td>
+                                    <td :data-label="t('intake.col_received')" x-text="(r.received ?? 0) + (r.max_files ? ' / ' + r.max_files : '')"></td>
+                                    <td :data-label="t('intake.request.col')" class="ff-links-req" data-testid="req-cell">
+                                        <template x-if="r.request">
+                                            <div>
+                                                <span x-text="requestProgress(r)"></span>
+                                                <span class="ff-links-due" x-show="r.request.due_at" x-text="t('intake.request.due_on', { date: formatDate(r.request.due_at) })"></span>
+                                                <span class="ff-links-badge ff-links-badge-warn" x-show="r.request.overdue && !r.request.complete_at" x-text="t('intake.request.overdue')"></span>
+                                                <span class="ff-links-badge ff-links-badge-ok" x-show="r.request.complete_at" x-text="t('intake.request.complete')"></span>
+                                            </div>
+                                        </template>
+                                        <span x-show="!r.request">&mdash;</span>
+                                    </td>
+                                    <td :data-label="t('intake.allowed_ext')" x-text="(r.allowed_ext && r.allowed_ext.length) ? r.allowed_ext.join(', ') : t('links.unlimited')"></td>
+                                    <td :data-label="t('links.col_link')" class="ff-links-hidden" :title="t('links.link_hidden_hint')" x-text="t('links.link_hidden')"></td>
+                                    <td><button class="ff-btn ff-btn-sm" @click="revokeLink(r.jti)" x-text="t('links.revoke')"></button></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </template>
+        </div>
+    </div>
+</div>

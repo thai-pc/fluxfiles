@@ -44,6 +44,13 @@ window.FluxFilesUI.__define('link-create', {
             const i = String(v).indexOf('@');
             return i < 1 ? '' : String(v).charAt(0) + '***' + String(v).slice(i);
         },
+        _blankLinkForm() {
+            return {
+                label: '', password: '', max_downloads: '', max_files: '', max_mb: '', allowed_ext: '',
+                ttl: 604800,   // 7d — offered by both choice lists, so the <select> always matches
+                ...this._notifyFormDefaults(),
+            };
+        },
         _notifyFormDefaults() {
             return {
                 notifyOn: this.notifyAddrs.length > 0,
@@ -130,7 +137,7 @@ window.FluxFilesUI.__define('link-create', {
             this.linkModal = null;
             this.linkResult = null;      // drop the one-shot token/url from memory
             this.linkTarget = null;
-            this.linkForm.password = '';
+            this.linkForm = this._blankLinkForm();   // nothing typed stays behind, the password least of all
             this.linkSentTo = '';
         },
 
@@ -175,6 +182,7 @@ window.FluxFilesUI.__define('link-create', {
                 // Closed meanwhile: the link exists (it is in the Links list), but its URL must
                 // not appear in a modal opened for something else.
                 if (seq === this._linkSeq) {
+                    this.linkForm.password = '';   // sent; the done screen reads the server's has_password
                     this.linkResult = res || {};
                     this.linkSentTo = (rq.request && rq.request.send_now && res && res.request && res.request.sent)
                         ? this._maskEmail(rq.request.requestee) : '';
@@ -231,11 +239,7 @@ window.FluxFilesUI.__define('link-create', {
         this.linkErrorCode = '';
         this.linkResult = null;
         this.linkCopied = false;
-        this.linkForm = {
-            label: '', password: '', max_downloads: '', max_files: '', max_mb: '', allowed_ext: '',
-            ttl: 604800,   // 7d — offered by both choice lists, so the <select> always matches
-            ...this._notifyFormDefaults(),
-        };
+        this.linkForm = this._blankLinkForm();
         this.linkFormError = '';
         this.linkSentTo = '';
         this.linkSendFailed = false;

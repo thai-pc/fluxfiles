@@ -4,10 +4,11 @@
 export function quota() {
     return {
         async loadQuota() {
+            const seq = ++this._quotaSeq;   // a slower answer for another disk or account is dropped
             try {
                 const data = await this.api('GET',
                     '/api/fm/quota?disk=' + encodeURIComponent(this.currentDisk));
-                if (data) {
+                if (data && seq === this._quotaSeq) {
                     this.quotaInfo = data;
                     // SFTP (and other remote disks with no cheap usage): the server
                     // reports supported:false instead of running a slow recursive

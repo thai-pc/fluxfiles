@@ -66,6 +66,10 @@
       // { dirKey: [{key,name}] } — cached child folders ('' = root)
       treeLoading: {},
       // { dirKey: true } — children being fetched
+      _askedDisks: null,
+      // the disks the host or URL asked for, before the token filtered them
+      _treeGen: 0,
+      // bumped on leaving the disk: an older answer must not refill the tree
       // Drag-to-move
       dragItem: null,
       // the file/folder being dragged (internal move)
@@ -414,13 +418,16 @@
             const changed = sig !== this._lastConfigSig;
             this._lastConfigSig = sig;
             const was = [this.currentDisk, this._sessionScope()].join("|");
+            const session = this._sessionScope();
             const listed = (this.config && this.config.disks || []).join();
             if (changed) this.token = p.token || "";
-            const pick = this._resolveDisks(p.disk || "local", Array.isArray(p.disks) ? p.disks : null);
+            this._askedDisks = Array.isArray(p.disks) ? p.disks : null;
+            const pick = this._resolveDisks(p.disk || "local", this._askedDisks);
             if (changed) {
               this.currentDisk = pick.disk;
               this.endpoint = p.endpoint || "";
               if (p.path !== void 0) this.currentPath = p.path || "";
+              if (this._sessionScope() !== session) this._leaveSession();
               if ([this.currentDisk, this._sessionScope()].join("|") !== was) this._leaveDisk();
             }
             this.config = Object.assign({}, p, { disks: pick.disks });
@@ -438,11 +445,23 @@
             this.loadModulesUnavailable();
           }
           if (msg.type === "FM_TOKEN_UPDATED" && msg.payload?.token) {
+            const was = this.token ? this._sessionScope() : null;
             this.token = msg.payload.token;
             this.authRequired = false;
             this.authState = "ok";
             this._refreshAttempts = 0;
-            if (this.loadError) {
+            const moved = was !== null && this._sessionScope() !== was;
+            if (moved) {
+              this.currentPath = "";
+              this._updateUrlPath();
+              const pick = this._resolveDisks(this.currentDisk, this._askedDisks);
+              this.currentDisk = pick.disk;
+              if (this.config) this.config = Object.assign({}, this.config, { disks: pick.disks });
+              this._leaveSession();
+              this._leaveDisk();
+              this.loadModulesUnavailable();
+            }
+            if (moved || this.loadError) {
               this.loadError = null;
               this.loadFiles();
               this.loadQuota();
@@ -467,7 +486,8 @@
           this.endpoint = boot2.endpoint || window.location.origin;
           this.token = boot2.token;
           if (boot2.path) this.currentPath = boot2.path;
-          const bootPick = this._resolveDisks(boot2.disk || "", boot2.disks ? boot2.disks.split(",") : boot2.disk ? [boot2.disk] : null);
+          this._askedDisks = boot2.disks ? boot2.disks.split(",") : boot2.disk ? [boot2.disk] : null;
+          const bootPick = this._resolveDisks(boot2.disk || "", this._askedDisks);
           this.currentDisk = bootPick.disk;
           this.config = {
             disks: bootPick.disks,
@@ -516,7 +536,8 @@
             } catch (e) {
             }
           }
-          const urlPick = this._resolveDisks(params.get("disk") || "", params.get("disks") ? params.get("disks").split(",") : null);
+          this._askedDisks = params.get("disks") ? params.get("disks").split(",") : null;
+          const urlPick = this._resolveDisks(params.get("disk") || "", this._askedDisks);
           this.currentDisk = urlPick.disk;
           const urlPath = params.get("path");
           if (urlPath !== null && urlPath !== "") this.currentPath = urlPath;
@@ -754,6 +775,7 @@
           return false;
         }
         this.authState = "refreshing";
+        const session = this._sessionScope();
         this._refreshPromise = new Promise((resolve) => {
           this.postMessage("FM_TOKEN_REFRESH", {
             reason: "expired",
@@ -776,7 +798,7 @@
               this.authRequired = false;
               this.authState = "ok";
               this.postMessage("FM_EVENT", { event: "auth:refreshed" });
-              resolve(true);
+              resolve(this._sessionScope() === session);
             }
             if (msg.type === "FM_TOKEN_FAILED") {
               cleanup();
@@ -1167,17 +1189,19 @@
       async loadDirChildren(key) {
         if (this.dirChildren[key] !== void 0 || this.treeLoading[key]) return;
         this.treeLoading[key] = true;
+        const gen = this._treeGen;
         try {
           const res = await this.api(
             "GET",
             "/api/fm/list?disk=" + encodeURIComponent(this.currentDisk) + "&path=" + encodeURIComponent(key) + "&limit=" + encodeURIComponent(this.listLimit) + "&dirs_only=1"
           );
+          if (gen !== this._treeGen) return;
           const items = Array.isArray(res) ? res : res?.items || [];
           this.dirChildren[key] = items.filter((i) => i.type === "dir").map((d) => ({ key: d.key, name: d.name }));
         } catch (e) {
-          this.dirChildren[key] = [];
+          if (gen === this._treeGen) this.dirChildren[key] = [];
         } finally {
-          delete this.treeLoading[key];
+          if (gen === this._treeGen) delete this.treeLoading[key];
         }
       },
       async toggleDir(key) {
@@ -1192,10 +1216,12 @@
       // shows where you are (the breadcrumb's vertical twin) while still
       // letting you open sibling branches.
       async syncTreeToPath() {
+        const gen = this._treeGen;
         await this.loadDirChildren("");
         const parts = this.currentPath.split("/").filter(Boolean);
         let cum = "";
         for (const p of parts) {
+          if (gen !== this._treeGen) return;
           cum = cum ? cum + "/" + p : p;
           this.expandedDirs[cum] = true;
           await this.loadDirChildren(cum);
@@ -1319,7 +1345,39 @@
       // Server, user and tenant the manager acts for right now.
       _sessionScope() {
         const claims = this._tokenPayload();
-        return [this.endpoint, claims.sub, claims.prefix].join("|");
+        return [this.endpoint, claims.sub, String(claims.prefix || "").replace(/^\/+|\/+$/g, "")].join("|");
+      },
+      // Another server, user or tenant. A disk switch keeps the panels that are bound to their
+      // disk; this closes them too and drops their rows and the storage figures.
+      _leaveSession() {
+        this.showTrash = false;
+        this.showActivity = false;
+        this.showComplianceScorecard = false;
+        this.showUsage = false;
+        this.showVersions = false;
+        this.closeNewFolder();
+        this.closeUrlImport();
+        this.closeTerminal();
+        this.closePdfTools();
+        this.closeOffice();
+        this.closeEsign();
+        const loaded = {
+          trashEntries: [],
+          activityEntries: [],
+          versionEntries: [],
+          auditDisk: "",
+          fixityResult: null,
+          chainResult: null,
+          fixityError: "",
+          chainError: "",
+          complianceData: null
+        };
+        for (const [k, empty] of Object.entries(loaded)) if (this[k]) this[k] = empty;
+        this._quotaSeq++;
+        this.quotaInfo = null;
+        this.quotaPercent = 0;
+        this.quotaLabel = "";
+        this.modulesUnavailable = [];
       },
       // Disk switching
       switchDisk(disk) {
@@ -1339,6 +1397,10 @@
         this.detailFile = null;
         this.files = [];
         this.folders = [];
+        this._treeGen++;
+        this.dirChildren = {};
+        this.expandedDirs = {};
+        this.treeLoading = {};
         this.desktopContextMenu = null;
         this.mobileActionSheet = null;
         this.showConfirm = false;
@@ -2519,6 +2581,7 @@
       // Only that request is repeated, so a multipart upload keeps its parts.
       // A rejected request is not counted by the limiter, so waiting is enough.
       async _retryRateLimited(request) {
+        const session = this._sessionScope();
         for (let attempt = 1; ; attempt++) {
           try {
             return await request();
@@ -2529,6 +2592,7 @@
               await new Promise((z) => setTimeout(z, 1e3));
             }
             this.uploadWait = 0;
+            if (this._sessionScope() !== session) throw new Error("Session expired");
           }
         }
       },
@@ -2559,6 +2623,7 @@
         const disk = this.currentDisk;
         const path = this.currentPath;
         const driver = this.diskDriver;
+        const session = this._sessionScope();
         this.uploading = true;
         this.uploadProgress = 0;
         this.uploadTotal = total;
@@ -2570,6 +2635,7 @@
         let scannedClean = 0;
         let aiFailCode = "";
         for (let i = 0; i < total; i++) {
+          if (this._sessionScope() !== session) break;
           const file = files[i];
           this.uploadCurrentIndex = i + 1;
           this.uploadCurrentName = file.name;
@@ -3853,6 +3919,7 @@
       async openVersionHistory(item) {
         if (!item || item.type === "dir" || this._versionsOpening) return;
         const disk = this.currentDisk;
+        const session = this._sessionScope();
         this._versionsOpening = true;
         let ok;
         try {
@@ -3860,7 +3927,7 @@
         } finally {
           this._versionsOpening = false;
         }
-        if (ok) this._openVersionHistory(item, disk);
+        if (ok && session === this._sessionScope()) this._openVersionHistory(item, disk);
       },
       // ── Legal hold / retention (paid `legal-hold` module) ─────────────────
       // Panels: assets/src/features/legal-hold and retention. Not registered modules: an
@@ -4228,6 +4295,7 @@
       quotaLabel: "",
       quotaSupported: true,
       // false on SFTP (no cheap recursive usage scan)
+      _quotaSeq: 0,
       // Usage dashboard (template, data, duplicate finder: the lazy chunk features/usage; this
       // flag and the stub below stay here so the toolbar and menu can open it)
       showUsage: false,
@@ -4468,7 +4536,12 @@
       // read at click time, not after the chunk loaded.
       openLinkModal(kind) {
         const item = this.detailFile;
-        return this._openPanel("link-create", () => this._canLink(kind, item), item, kind);
+        return this._openPanel(
+          "link-create",
+          () => this._canLink(kind, item) && !!this.detailFile && this.detailFile.key === item.key,
+          item,
+          kind
+        );
       },
       // Recipients the operator vouched for in the token (`notify_to`, array or comma string).
       get notifyAddrs() {
@@ -4482,134 +4555,10 @@
       _isInstallError(code) {
         return ["module_not_installed", "license_required", "license_expired", "module_not_in_plan"].includes(code);
       },
-      get linksErrorIsInstall() {
-        return this._isInstallError(this.linksErrorCode);
-      },
       // ── Links panel (list + revoke) ──────────────────────────────────────
-      showLinks: false,
-      linksTab: "share",
-      linksLoading: false,
-      linksError: "",
-      linksErrorCode: "",
-      // kept apart from the create modal's own error state
-      shareList: [],
-      intakeList: [],
-      async openLinks() {
-        this.showLinks = true;
-        this.linksTab = this.shareGate === "on" ? "share" : "intake";
-        await this.loadLinks();
-      },
-      closeLinks() {
-        this.showLinks = false;
-      },
-      async setLinksTab(tab) {
-        this.linksTab = tab;
-        await this.loadLinks();
-      },
-      async loadLinks() {
-        this.linksLoading = true;
-        this.linksError = "";
-        this.linksErrorCode = "";
-        const isShare = this.linksTab === "share";
-        if (isShare ? this.shareGate !== "on" : this.intakeGate !== "on") {
-          this.linksLoading = false;
-          return;
-        }
-        const path = (isShare ? "/api/fm/share/list?disk=" : "/api/fm/intake/list?disk=") + encodeURIComponent(this.currentDisk);
-        try {
-          const data = await this.api("GET", path);
-          const rows = Array.isArray(data) ? data : [];
-          if (isShare) {
-            this.shareList = rows;
-          } else {
-            this.intakeList = rows;
-          }
-        } catch (e) {
-          this.linksError = e.message || this.t("links.load_error");
-          this.linksErrorCode = e.code || "";
-          if (isShare) {
-            this.shareList = [];
-          } else {
-            this.intakeList = [];
-          }
-        } finally {
-          this.linksLoading = false;
-        }
-      },
-      async revokeLink(jti) {
-        const isShare = this.linksTab === "share";
-        if (!window.confirm(this.t(isShare ? "share.revoke_confirm" : "intake.revoke_confirm"))) return;
-        try {
-          await this.api(
-            "POST",
-            isShare ? "/api/fm/share/revoke" : "/api/fm/intake/revoke",
-            { disk: this.currentDisk, jti }
-          );
-          this.showToast(this.t("links.revoked"), "success");
-          await this.loadLinks();
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        }
-      },
-      // Bell badge: stop / resume e-mails about one record. The server writes the flag
-      // outside the sealed block; the row is updated from its answer.
-      // Bell tooltip: owner recipients, the client of a document request, or both.
-      notifyTip(row) {
-        if (row.notify_muted) return this.t("notify.ui.muted_tip");
-        const n = row.notify_recipients ?? 0;
-        if (!row.notify_client) return this.t("notify.ui.on_tip", { n });
-        return n > 0 ? this.t("notify.ui.both_tip", { n }) : this.t("notify.ui.client_tip");
-      },
-      async toggleNotifyMute(row) {
-        if (!row || row._muteBusy) return;
-        const want = !row.notify_muted;
-        if (want && row.notify_client && !window.confirm(this.t("notify.ui.mute_client_confirm"))) return;
-        row._muteBusy = true;
-        try {
-          const res = await this.api(
-            "POST",
-            "/api/fm/notify/mute",
-            { module: this.linksTab, disk: this.currentDisk, jti: row.jti, muted: want }
-          );
-          row.notify_muted = res && typeof res.muted === "boolean" ? res.muted : want;
-          this.showToast(this.t(row.notify_muted ? row.notify_client ? "notify.ui.muted_client" : "notify.ui.muted" : "notify.ui.unmuted"), "success");
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        } finally {
-          row._muteBusy = false;
-        }
-      },
-      get canNotifyTest() {
-        return this.notifyAddrs.length > 0;
-      },
-      notifyTestBusy: false,
-      async sendNotifyTest() {
-        if (this.notifyTestBusy) return;
-        this.notifyTestBusy = true;
-        try {
-          const res = await this.api("POST", "/api/fm/notify/test", {}) || {};
-          if (res.sent) {
-            this.showToast(this.t("notify.ui.test_sent", { transport: res.transport || "" }), "success", 4e3);
-          } else {
-            this.showToast(this.t("notify.ui.test_failed", { transport: res.transport || "", error: res.error || "" }), "error", 6e3);
-          }
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 5e3);
-        } finally {
-          this.notifyTestBusy = false;
-        }
-      },
-      // Intake request column: "2/3 documents" + due date + overdue / complete badges.
-      requestProgress(r) {
-        const q = r && r.request;
-        if (!q) return "";
-        const total = q.items_required > 0 ? q.items_required : q.items_total;
-        const done = q.items_required > 0 ? q.items_done_required : 0;
-        return this.t("intake.request.progress", { done, total });
-      },
-      // An entry past its expiry still lists (revoking it is harmless and clears it).
-      isLinkExpired(row) {
-        return !!(row && row.expires && row.expires * 1e3 < Date.now());
+      // The panel is the lazy chunk assets/src/features/links. The disk is read at click time.
+      openLinks() {
+        return this._openPanel("links", () => this.linksToolbarState === "on", null);
       }
     };
   }
@@ -4714,13 +4663,14 @@
       async _openEmbed(method, ...args) {
         if (this._embedOpening[method]) return;
         this._embedOpening[method] = true;
+        const session = this._sessionScope();
         let ok;
         try {
           ok = await this.ensureFeature("embeds", [method]);
         } finally {
           this._embedOpening[method] = false;
         }
-        if (ok) this[method](...args);
+        if (ok && session === this._sessionScope()) this[method](...args);
       },
       openPdfTools() {
         if (this.pdfToolsUrl) return this._openEmbed("_openPdfTools");
@@ -5248,12 +5198,13 @@
   function quota() {
     return {
       async loadQuota() {
+        const seq = ++this._quotaSeq;
         try {
           const data = await this.api(
             "GET",
             "/api/fm/quota?disk=" + encodeURIComponent(this.currentDisk)
           );
-          if (data) {
+          if (data && seq === this._quotaSeq) {
             this.quotaInfo = data;
             this.quotaSupported = data.supported !== false;
             if (!this.quotaSupported) {
@@ -5313,7 +5264,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "legal-hold": "807de94dcc", "link-create": "59d17981bc", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

@@ -13,10 +13,11 @@ export function moduleDialogs() {
         async openVersionHistory(item) {
             if (!item || item.type === 'dir' || this._versionsOpening) return;
             const disk = this.currentDisk;
+            const session = this._sessionScope();   // the item is this account's
             this._versionsOpening = true;
             let ok;
             try { ok = await this.ensureFeature('versions', ['_openVersionHistory', 'restoreVersion']); } finally { this._versionsOpening = false; }
-            if (ok) this._openVersionHistory(item, disk);
+            if (ok && session === this._sessionScope()) this._openVersionHistory(item, disk);
         },
 
         // ── Legal hold / retention (paid `legal-hold` module) ─────────────────

@@ -19,6 +19,7 @@ export function upload() {
         // Only that request is repeated, so a multipart upload keeps its parts.
         // A rejected request is not counted by the limiter, so waiting is enough.
         async _retryRateLimited(request) {
+            const session = this._sessionScope();
             for (let attempt = 1; ; attempt++) {
                 try {
                     return await request();
@@ -29,6 +30,8 @@ export function upload() {
                         await new Promise((z) => setTimeout(z, 1000));
                     }
                     this.uploadWait = 0;
+                    // Another user or tenant signed in during the wait: do not send it as them.
+                    if (this._sessionScope() !== session) throw new Error('Session expired');
                 }
             }
         },
@@ -74,6 +77,7 @@ export function upload() {
             const disk = this.currentDisk;
             const path = this.currentPath;
             const driver = this.diskDriver;
+            const session = this._sessionScope();
 
             this.uploading = true;
             this.uploadProgress = 0;
@@ -89,6 +93,8 @@ export function upload() {
             let scannedClean = 0;   // uploads the server virus-scanned and found clean
             let aiFailCode = '';    // first auto-tag failure code of this batch (one toast, not N)
             for (let i = 0; i < total; i++) {
+                // Another user or tenant signed in: the files still queued are not theirs.
+                if (this._sessionScope() !== session) break;
                 const file = files[i];
                 this.uploadCurrentIndex = i + 1;
                 this.uploadCurrentName = file.name;
