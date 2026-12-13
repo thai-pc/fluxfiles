@@ -300,7 +300,7 @@ export function list(env) {
             this._pendingSelectKey = null;
             if (found) {
                 this.selected = [found];
-                this.detailFile = found;
+                this._showDetail(found);
             }
         },
 

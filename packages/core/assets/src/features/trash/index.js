@@ -63,12 +63,17 @@ window.FluxFilesUI.__define('trash', {
             }
         },
 
+        // "Delete forever" and "Empty trash" cannot be undone: both ask first, naming what goes
+        // and from which disk, and send exactly that (read before the dialog).
         async purgeItem(id) {
             const k = 'purge:' + id;
-            if (this._trashBusy[k]) return;
+            const entry = this.trashEntries.find((e) => e.trash_id === id);
+            if (this._trashBusy[k] || !entry) return;
+            const disk = this.trashDisk;
+            if (!window.confirm(this.t('trash.delete_forever_confirm', { name: entry.name, disk }))) return;
             this._trashBusy[k] = true;
             try {
-                await this.api('POST', '/api/fm/trash/purge', { disk: this.trashDisk, trash_id: id });
+                await this.api('POST', '/api/fm/trash/purge', { disk, trash_id: id });
                 this.showToast(this.t('trash.purged'), 'success');
                 await this.loadTrash();
                 this.loadQuota();
@@ -80,10 +85,13 @@ window.FluxFilesUI.__define('trash', {
         },
 
         async emptyTrashAll() {
-            if (this._trashBusy.empty) return;
+            const count = this.trashEntries.length;
+            if (this._trashBusy.empty || !count) return;
+            const disk = this.trashDisk;
+            if (!window.confirm(this.tp('trash.empty_confirm_one', 'trash.empty_confirm_many', count, { disk }))) return;
             this._trashBusy.empty = true;
             try {
-                await this.api('POST', '/api/fm/trash/empty', { disk: this.trashDisk });
+                await this.api('POST', '/api/fm/trash/empty', { disk });
                 this.showToast(this.t('trash.emptied'), 'success');
                 await this.loadTrash();
                 this.loadQuota();

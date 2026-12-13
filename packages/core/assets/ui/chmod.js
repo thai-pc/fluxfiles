@@ -11,7 +11,7 @@
             <p class="ff-chmod-file" x-text="chmodFile?.name"></p>
             <p class="ff-new-folder-error" x-show="chmodError" x-text="chmodError"></p>
             <div x-show="chmodLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
-            <template x-if="!chmodLoading">
+            <template x-if="!chmodLoading && chmodReady">
                 <div class="ff-chmod">
                     <table class="ff-chmod-grid">
                         <thead>
@@ -62,6 +62,10 @@
       // 0-511 (octal 000-777)
       chmodLoading: false,
       chmodError: "",
+      chmodReady: false,
+      // the shown file's mode has been read: no form and no Apply before
+      _chmodSeq: 0,
+      // bumped on open and close: a late answer for another file is dropped
       chmodText: "644",
       // the editable octal field (typed value, may be mid-edit)
       // Common modes for one-click setting (file 6xx, dir/exec 7xx).
@@ -69,6 +73,8 @@
     },
     methods: {
       async _openChmod(file, disk) {
+        const seq = ++this._chmodSeq;
+        this.chmodReady = false;
         this.chmodFile = file;
         this.chmodDisk = disk;
         this.showChmod = true;
@@ -79,15 +85,20 @@
             "GET",
             "/api/fm/chmod?disk=" + encodeURIComponent(disk) + "&path=" + encodeURIComponent(file.key)
           );
+          if (seq !== this._chmodSeq) return;
           this.chmodBits = parseInt(data.mode, 8) || 0;
           this.chmodText = this.chmodOctal;
+          this.chmodReady = true;
         } catch (e) {
+          if (seq !== this._chmodSeq) return;
           this.chmodError = e.message || "Failed to read permissions";
         } finally {
-          this.chmodLoading = false;
+          if (seq === this._chmodSeq) this.chmodLoading = false;
         }
       },
       closeChmod() {
+        this._chmodSeq++;
+        this.chmodReady = false;
         this.showChmod = false;
         this.chmodFile = null;
       },
@@ -117,7 +128,8 @@
         return this.chmodOctal === oct;
       },
       async applyChmod() {
-        if (!this.chmodFile) return;
+        if (!this.chmodFile || !this.chmodReady || this.chmodLoading) return;
+        const seq = this._chmodSeq;
         this.chmodLoading = true;
         this.chmodError = "";
         try {
@@ -127,11 +139,13 @@
             mode: this.chmodOctal
           });
           this.showToast(this.t("chmod.applied") || "Permissions updated");
-          this.closeChmod();
+          if (seq === this._chmodSeq) this.closeChmod();
         } catch (e) {
-          this.chmodError = e.message || "Failed to set permissions";
+          const message = e.message || "Failed to set permissions";
+          if (seq === this._chmodSeq) this.chmodError = message;
+          else this.showToast(message, "error", 4e3);
         } finally {
-          this.chmodLoading = false;
+          if (seq === this._chmodSeq) this.chmodLoading = false;
         }
       }
     },

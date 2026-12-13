@@ -165,6 +165,7 @@ export function fileops() {
         },
 
         // Rename
+        _renameSeq: 0,     // bumped on close: a late answer must not touch another file's dialog
         openRename(item) {
             if (!item) return;
             this.renameTarget = item;
@@ -180,8 +181,11 @@ export function fileops() {
             }
             this.renameError = '';
             this.showRename = true;
+            // Read now: a context-menu button (x-if) is removed by its own click, and $refs
+            // is resolved through the calling element.
+            const refs = this.$refs;
             this.$nextTick(() => {
-                const input = this.$refs.renameInput;
+                const input = refs.renameInput;
                 if (input) {
                     input.focus();
                     input.select(); // base name only — extension is shown locked beside it
@@ -190,6 +194,7 @@ export function fileops() {
         },
 
         closeRename() {
+            this._renameSeq++;
             this.showRename = false;
             this.renameTarget = null;
             this.renameValue = '';
@@ -217,26 +222,30 @@ export function fileops() {
                 return;
             }
 
+            const seq = this._renameSeq;
+            const oldKey = this.renameTarget.key;
             this.renameSubmitting = true;
             try {
                 const result = await this.api('POST', '/api/fm/rename', {
                     disk: this.currentDisk,
-                    path: this.renameTarget.key,
+                    path: oldKey,
                     name: name
                 });
-                this.postMessage('FM_EVENT', { event: 'rename:done', key: result.key, oldKey: this.renameTarget.key, name: name });
+                this.postMessage('FM_EVENT', { event: 'rename:done', key: result.key, oldKey, name: name });
                 this.showToast(this.t('rename.success'), 'success');
-                if (this.detailFile && this.detailFile.key === this.renameTarget.key) {
+                if (this.detailFile && this.detailFile.key === oldKey) {
                     this.detailFile = null;
                 }
                 this.selected = [];
                 this.loadFiles();
-                this.closeRename();
+                if (seq === this._renameSeq) this.closeRename();
             } catch (err) {
                 console.error('FluxFiles: Rename failed', err);
-                this.renameError = err.message || this.t('error.generic');
+                const message = err.message || this.t('error.generic');
+                if (seq === this._renameSeq) this.renameError = message;
+                else this.showToast(message, 'error', 4000);
             } finally {
-                this.renameSubmitting = false;
+                if (seq === this._renameSeq) this.renameSubmitting = false;
             }
         },
 
@@ -288,36 +297,59 @@ export function fileops() {
             document.body.removeChild(a);
         },
 
-        // Metadata
+        // Metadata. The debounced save is bound to the file and disk that were typed into, not
+        // to whatever is selected when the timer fires. metaForm is still that file's then:
+        // every rebuild goes through _showDetail(), which flushes first.
+        _metaPending: null,
         watchMeta() {
+            const file = this.detailFile;
+            if (!file) return;
             clearTimeout(this.metaSaveTimer);
-            this.metaSaveTimer = setTimeout(() => this.saveMeta(), 800);
+            this._metaPending = { file, disk: this.currentDisk };
+            this.metaSaveTimer = setTimeout(() => this.flushMeta(), 800);
         },
 
-        async saveMeta() {
-            if (!this.detailFile) return;
+        // Send a waiting edit now (also before the form is rebuilt for a selection).
+        flushMeta() {
+            clearTimeout(this.metaSaveTimer);
+            const pending = this._metaPending;
+            this._metaPending = null;
+            if (pending) this.saveMeta(pending);
+        },
+
+        async saveMeta({ file, disk }) {
+            const fields = { ...this.metaForm };   // read before any await
+            // Local state first, so selecting the file again shows what was typed.
+            if (this.currentDisk === disk) {
+                file.meta = { ...file.meta, ...fields };
+                const idx = this.files.findIndex(f => f.key === file.key);
+                if (idx >= 0) this.files[idx].meta = { ...file.meta };
+                this.metaRev++;
+            }
             this.metaSaving = true;
 
             try {
-                await this.api('PUT', '/api/fm/metadata', {
-                    disk: this.currentDisk,
-                    key: this.detailFile.key,
-                    ...this.metaForm
-                });
-
-                // Update local state
-                this.detailFile.meta = { ...this.metaForm };
-                const idx = this.files.findIndex(f => f.key === this.detailFile.key);
-                if (idx >= 0) {
-                    this.files[idx].meta = { ...this.metaForm };
-                    this.metaRev++;
-                }
+                await this.api('PUT', '/api/fm/metadata', { disk, key: file.key, ...fields });
             } catch (err) {
                 console.error('FluxFiles: Save metadata failed', err);
                 this.showToast(err.message || this.t('error.generic'), 'error', 4000);
             } finally {
                 this.metaSaving = false;
             }
+        },
+
+        // Open a file in the detail panel: the metadata form and tags must be that file's.
+        _showDetail(file) {
+            this.flushMeta();
+            this.detailFile = file;
+            this.selectedVariant = 'original';
+            this.activeTab = 'info';
+            this.metaForm = {
+                title: file.meta?.title || '',
+                alt_text: file.meta?.alt_text || '',
+                caption: file.meta?.caption || ''
+            };
+            this.aiTags = file.meta?.tags ? file.meta.tags.split(', ').filter(Boolean) : [];
         },
 
         hasMetaBadge(file) {

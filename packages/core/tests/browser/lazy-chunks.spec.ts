@@ -922,6 +922,7 @@ test('trash: a disk switch while the chunk loads keeps the list, Restore, Delete
   });
   await openManager(page, mintToken());
   await page.waitForLoadState('networkidle');
+  page.on('dialog', (d) => d.accept());     // Delete forever and Empty trash ask first
   await page.route('**/ui/trash.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
   await vmEval(page, "vm.currentDisk = 'orig'; vm.openTrash(); setTimeout(() => { vm.currentDisk = 'other'; }, 100);");
   const modal = page.locator('.ff-trash-modal');

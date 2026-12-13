@@ -176,6 +176,7 @@
       async _openUsage(disk, licensePanel) {
         this.usageDisk = disk;
         this.showUsage = true;
+        this.usageInfo = null;
         this.dupes = null;
         this.dupesError = "";
         const tasks = [this.loadUsage()];

@@ -27,6 +27,7 @@ export function usageAdmin() {
         retentionResult: null,
         retentionError: '',
         retentionErrorCode: '',
+        _retentionSeq: 0,           // a preview answering after a reopen is dropped (Apply acts on the CURRENT disk)
 
         get retentionRules() {
             const r = this._tokenPayload().retention_rules;
@@ -36,6 +37,7 @@ export function usageAdmin() {
             return this.legalHoldGate === 'on' && this._hasPerm('delete') && this.retentionRules.length > 0;
         },
         openRetention() {
+            this._retentionSeq++;
             this.retentionResult = null;
             this.retentionError = '';
             this.retentionErrorCode = '';
@@ -56,14 +58,18 @@ export function usageAdmin() {
             this.retentionMode = dryRun ? 'preview' : 'apply';
             this.retentionError = '';
             this.retentionErrorCode = '';
+            const seq = this._retentionSeq;
             try {
-                this.retentionResult = await this.api('POST', '/api/fm/retention/run', { disk: this.currentDisk, dry_run: dryRun });
+                const result = await this.api('POST', '/api/fm/retention/run', { disk: this.currentDisk, dry_run: dryRun });
+                if (seq === this._retentionSeq) this.retentionResult = result;
                 if (!dryRun) {
                     this.loadFiles();
-                    this.postMessage('FM_EVENT', { event: 'retention:applied', acted: this.retentionResult.acted });
+                    this.postMessage('FM_EVENT', { event: 'retention:applied', acted: result.acted });
                 }
             } catch (e) {
-                this.retentionError = e.message || this.t('error.generic');
+                const message = e.message || this.t('error.generic');
+                if (seq !== this._retentionSeq) { this.showToast(message, 'error', 4000); return; }
+                this.retentionError = message;
                 this.retentionErrorCode = e.code || '';
             } finally {
                 this.retentionBusy = false;

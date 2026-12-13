@@ -71,7 +71,7 @@ const ITEM_DELETE = { id: 'delete', label: 'common.delete', group: 'danger', ...
 const ITEM_ACTIONS = [
     { id: 'info', label: 'metadata.tab_info', group: 'main', ...ICON.info,
       when: () => true,
-      run(vm, item) { vm.selected = [item]; vm.detailFile = item; vm.activeTab = 'info'; } },
+      run(vm, item) { vm.selected = [item]; vm._showDetail(item); } },
     { id: 'rename', label: 'common.rename', group: 'main', ...ICON.rename,
       when: (vm) => vm._hasPerm('write'),
       run(vm, item) { vm.openRename(item); } },

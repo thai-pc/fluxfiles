@@ -1,0 +1,619 @@
+import { test, expect, type Page } from '@playwright/test';
+import { mintTokenWithClaims, openManager, cardByName } from './helpers';
+
+/**
+ * A form or result bound to one file must never take another file's answer (late responses), nothing can be
+ * saved before the shown file's content has arrived, "Delete forever" / "Empty trash" ask first, and
+ * Rename focuses its input from every surface. The APIs are mocked.
+ */
+const json = (b: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(b) });
+const ok = (data: unknown) => json({ data, error: null });
+const fail = (message: string) => json({ data: null, error: message, error_code: 'boom' }, 500);
+const vmEval = (page: Page, js: string) => page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); ${js} })()`);
+const get = (page: Page, expr: string) => vmEval(page, `return ${expr};`);
+const item = (n: string, extra = '') => `{ key: '${n}', name: '${n}', type: 'file'${extra} }`;
+const toast = (page: Page, text: string) => page.locator('.ff-toast', { hasText: text });
+
+type Reply = ReturnType<typeof json>;
+type Held = { method: string; url: URL; body: any; release: (res: Reply) => Promise<void> };
+
+/** Every matching request is recorded and held until its release(), so the test decides the order. */
+async function hold(page: Page, pattern: string | RegExp) {
+  const reqs: Held[] = [];
+  await page.route(pattern, async (r) => {
+    const method = r.request().method();
+    let resolve!: (res: Reply) => void;
+    const gate = new Promise<Reply>((res) => { resolve = res; });
+    let done!: () => void;
+    const sent = new Promise<void>((res) => { done = res; });
+    reqs.push({
+      method, url: new URL(r.request().url()),
+      body: method === 'GET' ? null : r.request().postDataJSON(),
+      release: async (res) => { resolve(res); await sent; await page.waitForTimeout(150); },
+    });
+    await r.fulfill(await gate);
+    done();
+  });
+  const at = async (i: number) => { await expect.poll(() => reqs.length).toBeGreaterThan(i); return reqs[i]; };
+  return { reqs, at };
+}
+
+const FILES = [
+  { key: 'a.txt', name: 'a.txt', type: 'file', size: 5, modified: 1700000000, url: '/__files/a.txt', meta: { title: 'Title A', alt_text: '', caption: '', tags: 'ta' } },
+  { key: 'b.txt', name: 'b.txt', type: 'file', size: 7, modified: 1700000001, url: '/__files/b.txt', meta: { title: 'Title B', alt_text: '', caption: '', tags: 'tb' } },
+];
+const CLAIMS = {
+  allow_code_edit: true, allow_ocr: true, allow_virus_scan: true, allow_ai_vision: true, allow_backup: true,
+  allow_legal_hold: true, allow_share: true, perms: ['read', 'write', 'delete', 'audit'], disks: ['local', 'other'],
+  retention_rules: [{ path: 'x', days: 1, action: 'delete' }],
+};
+async function setup(page: Page, opts: { blockCodeMirror?: boolean } = {}) {
+  if (opts.blockCodeMirror) await page.route('**/vendor/codemirror/**', (r) => r.abort());
+  await page.route('**/api/fm/list*', (r) => r.fulfill(ok({
+    items: JSON.parse(JSON.stringify(FILES)), next_cursor: null, total: FILES.length, disk_driver: 'sftp',
+  })));
+  await openManager(page, mintTokenWithClaims(CLAIMS));
+  await expect(cardByName(page, 'a.txt')).toBeVisible();
+}
+
+// ── Code editor ─────────────────────────────────────────────────────────────
+
+const editor = (page: Page) => page.locator('.ff-editor-modal');
+const textarea = (page: Page) => page.locator('#ff-editor-ta');
+const saveBtn = (page: Page) => editor(page).locator('.ff-btn-primary');
+const content = (s: string) => ok({ content: s, size: s.length, modified: 1 });
+const openFile = (page: Page, n: string) => vmEval(page, `vm.openEditor(${item(n)});`);
+
+test('editor: a late answer for the closed file never lands in the next one (Save writes its own content)', async ({ page }) => {
+  await setup(page, { blockCodeMirror: true });
+  const api = await hold(page, /\/api\/fm\/content/);
+  await openFile(page, 'a.txt');
+  const a = await api.at(0);
+  await editor(page).locator('.ff-activity-close').click();
+  await openFile(page, 'b.txt');
+  await (await api.at(1)).release(content('CONTENT B'));
+  await a.release(content('CONTENT A'));
+  await expect(textarea(page)).toHaveValue('CONTENT B');
+  await textarea(page).fill('CONTENT B edited');
+  await saveBtn(page).click();
+  const put = await api.at(2);
+  expect([put.method, put.body]).toEqual(['PUT', { disk: 'local', path: 'b.txt', content: 'CONTENT B edited' }]);
+  await put.release(ok({ size: 1 }));
+});
+
+for (const c of [
+  { name: 'answer', res: content('CONTENT A') },
+  { name: 'failure', res: fail('A failed') },
+]) {
+  test(`editor: a late ${c.name} of the old file does not end the loading of the new one`, async ({ page }) => {
+    await setup(page, { blockCodeMirror: true });
+    const api = await hold(page, /\/api\/fm\/content/);
+    await openFile(page, 'a.txt');
+    const a = await api.at(0);
+    await vmEval(page, 'vm.closeEditor();');
+    await openFile(page, 'b.txt');
+    await api.at(1);
+    await a.release(c.res);
+    expect(await get(page, '[vm.editorLoading, vm.editorReady, vm.editorContent, vm.editorError]')).toEqual([true, false, '', '']);
+    await expect(saveBtn(page)).toBeDisabled();
+  });
+}
+
+test('editor: an answer arriving after the close paints nothing', async ({ page }) => {
+  await setup(page, { blockCodeMirror: true });
+  const api = await hold(page, /\/api\/fm\/content/);
+  await openFile(page, 'a.txt');
+  const a = await api.at(0);
+  await vmEval(page, 'vm.closeEditor();');
+  await a.release(content('CONTENT A'));
+  expect(await get(page, '[vm.editorReady, vm.editorContent]')).toEqual([false, '']);
+});
+
+test('editor: after a failed load nothing can be typed or saved', async ({ page }) => {
+  await setup(page, { blockCodeMirror: true });
+  const api = await hold(page, /\/api\/fm\/content/);
+  await openFile(page, 'a.txt');
+  await (await api.at(0)).release(fail('Cannot read'));
+  await expect(editor(page)).toContainText('Cannot read');
+  await expect(textarea(page)).not.toBeEditable();
+  // even if something got into the model, Save stays off and sends nothing
+  await vmEval(page, "vm.editorContent = 'typed';");
+  await expect(saveBtn(page)).toBeDisabled();
+  await vmEval(page, 'await vm.saveEditor();');
+  await page.keyboard.press('Control+s');
+  expect(api.reqs.length).toBe(1);
+});
+
+test('editor (CodeMirror): the second file is read-only and empty until its content arrives', async ({ page }) => {
+  await setup(page);
+  const api = await hold(page, /\/api\/fm\/content/);
+  const cm = editor(page).locator('.CodeMirror');
+  const readOnly = () => page.evaluate(() => (document.querySelector('.ff-editor-modal .CodeMirror') as any).CodeMirror.getOption('readOnly'));
+  const value = () => page.evaluate(() => (document.querySelector('.ff-editor-modal .CodeMirror') as any).CodeMirror.getValue());
+  await openFile(page, 'a.txt');
+  await (await api.at(0)).release(content('CONTENT A'));
+  await expect(cm).toBeVisible();
+  await vmEval(page, 'vm.closeEditor();');
+  await openFile(page, 'b.txt');
+  const b = await api.at(1);
+  expect([await readOnly(), await value()]).toEqual(['nocursor', '']);
+  await cm.click();
+  await page.keyboard.type('zzz');
+  expect(await value()).toBe('');
+  await b.release(content('CONTENT B'));
+  await expect.poll(value).toBe('CONTENT B');
+  expect(await readOnly()).toBe(false);
+});
+
+test('editor (CodeMirror): a second open from the panel reuses the one editor, with the new file in it', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/fm/content*', (r) => r.fulfill(content('CONTENT ' + new URL(r.request().url()).searchParams.get('path'))));
+  const values = () => page.evaluate(() => [...document.querySelectorAll('.ff-editor-modal .CodeMirror')].map((e: any) => e.CodeMirror.getValue()));
+  for (const n of ['a.txt', 'b.txt']) {
+    await cardByName(page, n).click();
+    await page.locator('.detail-actions button', { hasText: 'Edit' }).click();
+    await expect.poll(values).toEqual(['CONTENT ' + n]);
+    await expect(textarea(page)).toBeHidden();
+    await editor(page).locator('.ff-activity-close').click();
+    await expect(editor(page)).toBeHidden();
+    await expect.poll(values).toEqual(['']);        // closing clears it
+  }
+});
+
+test('editor: CodeMirror arriving for the closed file does not mount an editable box over the next one', async ({ page }) => {
+  let releaseCm!: () => void;
+  const gate = new Promise<void>((r) => { releaseCm = r; });
+  let asked = 0;
+  await page.route('**/vendor/codemirror/codemirror.min.js*', async (r) => { asked++; await gate; await r.continue(); });
+  await setup(page);
+  const api = await hold(page, /\/api\/fm\/content/);
+  await openFile(page, 'a.txt');
+  await (await api.at(0)).release(content('CONTENT A'));
+  await expect.poll(() => asked).toBe(1);
+  await vmEval(page, 'vm.closeEditor();');
+  await openFile(page, 'b.txt');
+  await api.at(1);
+  releaseCm();
+  await page.waitForFunction(() => !!(window as any).CodeMirror?.modes?.r, null, { timeout: 15_000 });
+  await page.waitForTimeout(300);
+  await expect(editor(page).locator('.CodeMirror')).toHaveCount(0);
+});
+
+test('editor: typing while a save is out stays unsaved', async ({ page }) => {
+  await setup(page, { blockCodeMirror: true });
+  const api = await hold(page, /\/api\/fm\/content/);
+  await openFile(page, 'a.txt');
+  await (await api.at(0)).release(content('one'));
+  await textarea(page).fill('two');
+  await saveBtn(page).click();
+  const put = await api.at(1);
+  await textarea(page).fill('three');
+  await put.release(ok({ size: 3 }));
+  expect(await get(page, '[vm.editorOriginal, vm.editorDirty, vm.editorSaving]')).toEqual(['two', true, false]);
+});
+
+for (const c of [
+  { name: 'success', res: ok({ size: 999 }) },
+  { name: 'failure', res: fail('Save of A failed') },
+]) {
+  test(`editor: a late save ${c.name} of the old file leaves the next one alone`, async ({ page }) => {
+    await setup(page, { blockCodeMirror: true });
+    await vmEval(page, "vm.selectFile(vm.files.find(f => f.key === 'b.txt'));");
+    const api = await hold(page, /\/api\/fm\/content/);
+    await openFile(page, 'a.txt');
+    await (await api.at(0)).release(content('A'));
+    await textarea(page).fill('A2');
+    await saveBtn(page).click();
+    const putA = await api.at(1);
+    page.on('dialog', (d) => d.accept());
+    await vmEval(page, 'vm.closeEditor();');
+    await openFile(page, 'b.txt');
+    await (await api.at(2)).release(content('B'));
+    await textarea(page).fill('B2');
+    await expect(saveBtn(page)).toBeEnabled();          // A's pending save does not block B's
+    await saveBtn(page).click();
+    await api.at(3);
+    await putA.release(c.res);
+    // B: still unsaved, still saving, no error of A's; the selected file kept its size
+    expect(await get(page, '[vm.editorOriginal, vm.editorSaving, vm.editorError, vm.detailFile.size]')).toEqual(['B', true, '', 7]);
+    if (c.name === 'failure') await expect(toast(page, 'Save of A failed')).toBeVisible();
+  });
+}
+
+// ── Permissions (chmod) ─────────────────────────────────────────────────────
+
+const chmod = (page: Page) => page.locator('.ff-chmod-modal');
+const openChmod = (page: Page, n: string) => vmEval(page, `vm.openChmod(${item(n)});`);
+const mode = (m: string) => ok({ mode: m });
+
+test('chmod: a late mode of the closed file never shows or applies on the next one', async ({ page }) => {
+  await setup(page);
+  const api = await hold(page, /\/api\/fm\/chmod/);
+  await openChmod(page, 'a.txt');
+  const a = await api.at(0);
+  await vmEval(page, 'vm.closeChmod();');
+  await openChmod(page, 'b.txt');
+  await (await api.at(1)).release(mode('0600'));
+  await a.release(mode('0777'));
+  await expect(chmod(page).locator('.ff-chmod-octal')).toHaveValue('600');
+  await chmod(page).locator('.ff-btn-primary').click();
+  const post = await api.at(2);
+  expect(post.body).toEqual({ disk: 'local', path: 'b.txt', mode: '600' });
+  await post.release(ok({}));
+});
+
+for (const c of [
+  { name: 'answer', res: mode('0777') },
+  { name: 'failure', res: fail('A failed') },
+]) {
+  test(`chmod: a late ${c.name} of the old file does not end the loading of the new one`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/chmod/);
+    await openChmod(page, 'a.txt');
+    const a = await api.at(0);
+    await vmEval(page, 'vm.closeChmod();');
+    await openChmod(page, 'b.txt');
+    await api.at(1);
+    await a.release(c.res);
+    expect(await get(page, '[vm.chmodLoading, vm.chmodReady, vm.chmodError]')).toEqual([true, false, '']);
+    await expect(chmod(page).locator('.ff-chmod')).toHaveCount(0);
+  });
+}
+
+test('chmod: an answer arriving after the close readies nothing, and Apply sends once', async ({ page }) => {
+  await setup(page);
+  const api = await hold(page, /\/api\/fm\/chmod/);
+  await openChmod(page, 'a.txt');
+  const a = await api.at(0);
+  await vmEval(page, 'vm.closeChmod();');
+  await a.release(mode('0777'));
+  expect(await get(page, '[vm.chmodReady, vm.showChmod]')).toEqual([false, false]);
+  await openChmod(page, 'b.txt');
+  await (await api.at(1)).release(mode('0600'));
+  await vmEval(page, 'vm.applyChmod(); vm.applyChmod();');
+  await api.at(2);
+  await page.waitForTimeout(150);
+  expect(api.reqs.length).toBe(3);
+});
+
+test('chmod: no form and no Apply while loading or after a failed load', async ({ page }) => {
+  await setup(page);
+  const api = await hold(page, /\/api\/fm\/chmod/);
+  await openChmod(page, 'a.txt');
+  await (await api.at(0)).release(mode('0777'));
+  await vmEval(page, 'vm.closeChmod();');
+  await openChmod(page, 'b.txt');
+  const b = await api.at(1);
+  await vmEval(page, 'vm.applyChmod();');
+  await b.release(fail('Cannot stat'));
+  await expect(chmod(page)).toContainText('Cannot stat');
+  await expect(chmod(page).locator('.ff-chmod')).toHaveCount(0);
+  await vmEval(page, 'await vm.applyChmod();');
+  expect(api.reqs.map((r) => r.method)).toEqual(['GET', 'GET']);
+});
+
+for (const c of [
+  { name: 'success', res: ok({}) },
+  { name: 'failure', res: fail('Apply to A failed') },
+]) {
+  test(`chmod: a late Apply ${c.name} of the old file leaves the next dialog alone`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/chmod/);
+    await openChmod(page, 'a.txt');
+    await (await api.at(0)).release(mode('0644'));
+    await vmEval(page, 'vm.applyChmod();');
+    const post = await api.at(1);
+    await vmEval(page, 'vm.closeChmod();');
+    await openChmod(page, 'b.txt');
+    await api.at(2);
+    await post.release(c.res);
+    expect(await get(page, '[vm.showChmod, vm.chmodLoading, vm.chmodError]')).toEqual([true, true, '']);
+    if (c.name === 'failure') await expect(toast(page, 'Apply to A failed')).toBeVisible();
+  });
+}
+
+// ── Delete forever / Empty trash ask first ──────────────────────────────────
+
+const entry = (id: string) => ({ trash_id: id, name: `${id}.txt`, original_key: `${id}.txt`, deleted_at: 1 });
+async function trash(page: Page, entries: unknown[]) {
+  const sent: { url: string; body: unknown }[] = [];
+  await page.route(/\/api\/fm\/trash\/(list|purge|empty)/, async (r) => {
+    const u = new URL(r.request().url());
+    if (r.request().method() === 'POST') sent.push({ url: u.pathname.split('/').pop()!, body: r.request().postDataJSON() });
+    await r.fulfill(ok(u.pathname.endsWith('/list') ? entries : {}));
+  });
+  await setup(page);
+  await vmEval(page, 'await vm.openTrash();');
+  return sent;
+}
+const trashModal = (page: Page) => page.locator('.ff-trash-modal');
+
+for (const c of [
+  { name: 'Delete forever', click: (p: Page) => trashModal(p).getByRole('button', { name: 'Delete forever' }).nth(1).click(),
+    message: 'Permanently delete "t2.txt" from the trash on disk "local"? This cannot be undone.',
+    request: { url: 'purge', body: { disk: 'local', trash_id: 't2' } } },
+  { name: 'Empty trash', click: (p: Page) => trashModal(p).getByRole('button', { name: 'Empty trash' }).click(),
+    message: 'Permanently delete all 2 items in the trash on disk "local"? This cannot be undone.',
+    request: { url: 'empty', body: { disk: 'local' } } },
+]) {
+  test(`trash: ${c.name} asks first; dismissing sends nothing, accepting sends what was named`, async ({ page }) => {
+    const sent = await trash(page, [entry('t1'), entry('t2')]);
+    const messages: string[] = [];
+    let answer = false;
+    page.on('dialog', (d) => { messages.push(d.message()); return answer ? d.accept() : d.dismiss(); });
+    await c.click(page);
+    await expect.poll(() => messages.length).toBe(1);
+    await page.waitForTimeout(150);
+    expect(sent).toEqual([]);
+    expect(await get(page, 'Object.keys(vm._trashBusy).length')).toBe(0);
+    answer = true;
+    await c.click(page);
+    await expect.poll(() => sent.length).toBe(1);
+    expect(messages).toEqual([c.message, c.message]);
+    expect(sent).toEqual([c.request]);
+  });
+
+  test(`trash: ${c.name} sends the disk that was named, whatever changes while the dialog is open`, async ({ page }) => {
+    const sent = await trash(page, [entry('t1'), entry('t2')]);
+    await vmEval(page, "window.confirm = () => { vm.trashDisk = 'other'; return true; };");
+    await c.click(page);
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent).toEqual([c.request]);
+  });
+}
+
+test('trash: emptying a single item names it in the singular', async ({ page }) => {
+  await trash(page, [entry('t1')]);
+  const messages: string[] = [];
+  page.on('dialog', (d) => { messages.push(d.message()); return d.dismiss(); });
+  await trashModal(page).getByRole('button', { name: 'Empty trash' }).click();
+  await expect.poll(() => messages).toEqual(['Permanently delete the 1 item in the trash on disk "local"? This cannot be undone.']);
+});
+
+// ── Rename focus ────────────────────────────────────────────────────────────
+
+const renameInput = (page: Page) => page.locator('[x-ref="renameInput"]');
+const expectRenameFocused = async (page: Page) => {
+  await expect(renameInput(page)).toBeFocused();
+  await page.keyboard.type('new');          // the base name is selected, so typing replaces it
+  await expect(renameInput(page)).toHaveValue('new');
+};
+
+test('right-click > Rename focuses the input with the name selected', async ({ page }) => {
+  await setup(page);
+  await cardByName(page, 'a.txt').click({ button: 'right' });
+  await page.locator('.ff-context-menu').getByRole('button', { name: 'Rename' }).click();
+  await expectRenameFocused(page);
+});
+
+test.describe('phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('action sheet > Rename focuses the input', async ({ page }) => {
+    await setup(page);
+    await cardByName(page, 'a.txt').click({ button: 'right' });
+    await page.locator('.ff-action-sheet').getByRole('button', { name: 'Rename' }).click();
+    await expectRenameFocused(page);
+  });
+});
+
+for (const c of [
+  { name: 'success', res: ok({ key: 'a2.txt' }) },
+  { name: 'failure', res: fail('Rename of A failed') },
+]) {
+  test(`rename: a late ${c.name} of the old file leaves the next dialog alone`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/rename/);
+    await vmEval(page, "window.__ev = []; vm.postMessage = (t, p) => window.__ev.push(p); vm.openRename(vm.files[0]); vm.renameValue = 'a2'; vm.submitRename();");
+    const a = await api.at(0);
+    await vmEval(page, "vm.closeRename(); vm.openRename(vm.files[1]); vm.renameValue = 'typing'; vm.submitRename();");
+    await api.at(1);
+    await a.release(c.res);
+    expect(await get(page, '[vm.showRename, vm.renameValue, vm.renameError, vm.renameSubmitting]')).toEqual([true, 'typing', '', true]);
+    if (c.name === 'success') {
+      expect(await page.evaluate(() => (window as any).__ev)).toEqual([{ event: 'rename:done', key: 'a2.txt', oldKey: 'a.txt', name: 'a2.txt' }]);
+    } else await expect(toast(page, 'Rename of A failed')).toBeVisible();
+  });
+}
+
+test('rename: a failure arriving after the dialog was closed is a toast, not the hidden dialog\'s error', async ({ page }) => {
+  await setup(page);
+  const api = await hold(page, /\/api\/fm\/rename/);
+  await vmEval(page, "vm.openRename(vm.files[0]); vm.renameValue = 'a2'; vm.submitRename();");
+  const a = await api.at(0);
+  await vmEval(page, 'vm.closeRename();');
+  await a.release(fail('Rename of A failed'));
+  await expect(toast(page, 'Rename of A failed')).toBeVisible();
+  expect(await get(page, 'vm.renameError')).toBe('');
+});
+
+// ── Detail panel metadata and AI tags ───────────────────────────────────────
+
+const titleInput = (page: Page) => page.locator('input[x-model="metaForm.title"]');
+async function metadata(page: Page) {
+  const puts: any[] = [];
+  await page.route('**/api/fm/metadata', (r) => { puts.push(r.request().postDataJSON()); return r.fulfill(ok({})); });
+  await setup(page);
+  await cardByName(page, 'a.txt').click();
+  return puts;
+}
+const typeTitle = (page: Page, v: string) => vmEval(page, `vm.metaForm.title = '${v}'; vm.watchMeta();`);
+const select = (page: Page, i: number) => vmEval(page, `vm.selectFile(vm.files[${i}]);`);
+
+test('metadata: an edit is saved to the file it was typed in, even when another is selected before the save', async ({ page }) => {
+  const puts = await metadata(page);
+  await typeTitle(page, 'edited A');
+  await cardByName(page, 'b.txt').click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ disk: 'local', key: 'a.txt', title: 'edited A', alt_text: '', caption: '' });
+  expect(await get(page, '[vm.metaForm.title, vm.files[0].meta.title, vm.files[0].meta.tags, vm.files[1].meta.title]'))
+    .toEqual(['Title B', 'edited A', 'ta', 'Title B']);
+  await select(page, 0);
+  expect(await get(page, 'vm.metaForm.title')).toBe('edited A');
+});
+
+test('metadata: going back to the file at once shows the edit, not the old text', async ({ page }) => {
+  const puts = await metadata(page);
+  await typeTitle(page, 'edited A');
+  await vmEval(page, 'vm.selectFile(vm.files[1]); vm.selectFile(vm.files[0]);');
+  expect(await get(page, 'vm.metaForm.title')).toBe('edited A');
+  await expect.poll(() => puts.length).toBe(1);
+});
+
+test('metadata: a save flushed after a disk switch goes to the original disk and leaves the new list alone', async ({ page }) => {
+  const puts = await metadata(page);
+  await typeTitle(page, 'edited A');
+  await vmEval(page, "vm.currentDisk = 'other';");
+  await expect.poll(() => puts.map((p) => [p.disk, p.key])).toEqual([['local', 'a.txt']]);
+  expect(await get(page, 'vm.files[0].meta.title')).toBe('Title A');
+});
+
+test('metadata: selecting a folder does not keep the previous file\'s form', async ({ page }) => {
+  await metadata(page);
+  await vmEval(page, "vm.toggleFolderSelect({ key: 'd', name: 'd', type: 'dir' });");
+  expect(await get(page, '[vm.detailFile.key, vm.metaForm, vm.aiTags]')).toEqual(['d', { title: '', alt_text: '', caption: '' }, []]);
+});
+
+test('metadata: a second edit of the same file within the delay sends one save', async ({ page }) => {
+  const puts = await metadata(page);
+  await typeTitle(page, 'one');
+  await page.waitForTimeout(500);
+  await typeTitle(page, 'two');
+  await page.waitForTimeout(500);
+  expect(puts).toEqual([]);                  // the delay restarts with the second edit
+  await page.waitForTimeout(700);
+  expect(puts.map((p) => p.title)).toEqual(['two']);
+});
+
+test('metadata: closing the detail panel before the save still saves the edit', async ({ page }) => {
+  const puts = await metadata(page);
+  await typeTitle(page, 'kept');
+  await vmEval(page, 'vm.detailFile = null;');
+  await expect.poll(() => puts.map((p) => [p.key, p.title])).toEqual([['a.txt', 'kept']]);
+});
+
+test('right-click > Info rebuilds the metadata form for that file', async ({ page }) => {
+  await metadata(page);
+  await cardByName(page, 'b.txt').click({ button: 'right' });
+  await page.locator('.ff-context-menu').getByRole('button', { name: 'Info' }).click();
+  expect(await get(page, '[vm.detailFile.key, vm.metaForm.title, vm.aiTags]')).toEqual(['b.txt', 'Title B', ['tb']]);
+});
+
+test('a global-search jump rebuilds the metadata form for the file it selects', async ({ page }) => {
+  await metadata(page);
+  await vmEval(page, "vm._pendingSelectKey = 'b.txt'; await vm._resolvePendingSelection();");
+  expect(await get(page, '[vm.detailFile.key, vm.metaForm.title]')).toEqual(['b.txt', 'Title B']);
+});
+
+test('AI tags of the previous file never reach the form of the one now open', async ({ page }) => {
+  const puts = await metadata(page);
+  const api = await hold(page, /\/api\/fm\/ai-tag/);
+  await vmEval(page, "window.__ev = []; vm.postMessage = (t, p) => window.__ev.push(p); vm.files[0].meta = { tags: '' }; vm.selectFile(vm.files[0]); vm.files[1].meta = null; vm.aiTag();");
+  const a = await api.at(0);
+  await select(page, 1);
+  await a.release(ok({ tags: ['cat'], title: 'A cat', alt_text: 'alt', caption: 'cap' }));
+  expect(await get(page, '[vm.metaForm, vm.aiTags, vm.detailFile.meta]')).toEqual([{ title: '', alt_text: '', caption: '' }, [], null]);
+  expect(await get(page, '[vm.files[0].meta.title, vm.files[0].meta.tags]')).toEqual(['A cat', 'cat']);
+  expect(await page.evaluate(() => (window as any).__ev.filter((e: any) => e && e.event === 'ai_tag:done'))).toEqual([{ event: 'ai_tag:done', key: 'a.txt', tags: ['cat'] }]);
+  expect(puts).toEqual([]);
+});
+
+test('AI tags answering after a disk switch touch neither the form nor the new list', async ({ page }) => {
+  await metadata(page);
+  const api = await hold(page, /\/api\/fm\/ai-tag/);
+  await vmEval(page, 'vm.aiTag();');
+  const a = await api.at(0);
+  await vmEval(page, "vm.currentDisk = 'other';");
+  await a.release(ok({ tags: ['cat'] }));
+  expect(await get(page, '[vm.aiTags, vm.files[0].meta.tags]')).toEqual([['ta'], 'ta']);
+});
+
+// ── Paid-module dialogs ─────────────────────────────────────────────────────
+
+// Open on A, start the request, reopen on B; A's answer (or failure) arrives afterwards.
+const DIALOGS = [
+  { name: 'OCR', url: /\/api\/fm\/ocr/, open: 'vm.openOcr(F)', run: 'vm.runOcr()', close: 'vm.closeOcr()',
+    res: ok({ text: 'TEXT OF A' }), state: '[vm.ocrText, vm.ocrError]', clean: [null, ''], busy: 'vm.ocrBusy', rerun: false },
+  { name: 'virus scan', url: /\/api\/fm\/virus\/scan/, open: 'vm.openVirusScan(F)', run: '', close: 'vm.closeVirusScan()',
+    res: ok({ clean: true }), state: '[vm.virusResult, vm.virusError]', clean: [null, ''], busy: 'vm.virusBusy', rerun: true },
+  { name: 'AI vision', url: /\/api\/fm\/ai-vision/, open: 'vm.openAiVision(F)', run: "vm.runAiVision('upscale')", close: 'vm.closeAiVision()',
+    res: ok({ path: 'a_up.png' }), state: '[vm.aiVisionResultPath, vm.aiVisionError]', clean: ['', ''], busy: '!!vm.aiVisionBusyOp', rerun: false },
+  { name: 'backup', url: /\/api\/fm\/backup/, open: 'vm.openBackup(F)', run: 'vm.runBackup()', close: 'vm.closeBackup()',
+    res: ok({ copied: 3 }), state: '[vm.backupResult, vm.backupError]', clean: [null, ''], busy: 'vm.backupBusy', rerun: false },
+];
+for (const d of DIALOGS) {
+  const F = (n: string) => d.name === 'backup' ? `{ key: '${n}', name: '${n}', type: 'dir' }` : item(n + '.png');
+  for (const failing of [false, true]) {
+    test(`${d.name}: a late ${failing ? 'failure' : 'answer'} for the old target is not shown under the new one`, async ({ page }) => {
+      await setup(page);
+      const api = await hold(page, d.url);
+      await vmEval(page, `vm.loadFiles = () => {}; ${d.open.replace('F', F('a'))}; ${d.run};`);
+      const a = await api.at(0);
+      await vmEval(page, `${d.close}; ${d.open.replace('F', F('b'))};`);
+      if (d.rerun) await api.at(1);          // the scan of B starts although A's is still out
+      await a.release(failing ? fail('A failed') : d.res);
+      expect(await get(page, d.state)).toEqual(d.clean);
+      expect(await get(page, d.busy)).toBe(d.rerun);      // B's own scan is still running
+      if (failing) await expect(toast(page, 'A failed')).toBeVisible();
+    });
+  }
+}
+
+test('OCR: "Save as caption" answering late captions the file it was run on only', async ({ page }) => {
+  await setup(page);
+  const api = await hold(page, /\/api\/fm\/metadata/);
+  await vmEval(page, "window.__a = { key: 'a.png', name: 'a.png', type: 'file' }; window.__b = { key: 'b.png', name: 'b.png', type: 'file' }; vm.openOcr(window.__a); vm.ocrText = 'TEXT OF A'; vm.saveOcrAsCaption();");
+  const a = await api.at(0);
+  await vmEval(page, 'vm.closeOcr(); vm.openOcr(window.__b);');
+  await a.release(ok({}));
+  expect(await page.evaluate(() => [(window as any).__a.meta?.caption, (window as any).__b.meta?.caption])).toEqual(['TEXT OF A', undefined]);
+});
+
+const HELD = "{ key: 'b', name: 'b', type: 'file', on_hold: true, hold_id: 'h-b' }";
+for (const failing of [false, true]) {
+  const what = failing ? 'failure' : 'answer';
+  test(`legal hold: a late place ${what} for A does not touch B's dialog`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/hold$/);
+    await vmEval(page, "vm.loadFiles = () => {}; window.__a = { key: 'a', name: 'a', type: 'file' }; window.__b = { key: 'b', name: 'b', type: 'file' }; vm.openLegalHold(window.__a); vm.startPlaceLegalHold(); vm.legalHoldReason = 'r'; vm.placeLegalHold();");
+    const a = await api.at(0);
+    await vmEval(page, 'vm.closeLegalHold(); vm.openLegalHold(window.__b); vm.startPlaceLegalHold();');
+    await a.release(failing ? fail('A failed') : ok({ hold_id: 'h-a' }));
+    expect(await get(page, '[vm.legalHoldMode, vm.legalHoldError, vm.legalHoldTarget.hold_id ?? null]')).toEqual(['place', '', null]);
+    expect(await page.evaluate(() => (window as any).__a.hold_id ?? null)).toBe(failing ? null : 'h-a');
+    if (failing) await expect(toast(page, 'A failed')).toBeVisible();
+  });
+
+  test(`legal hold: a late release ${what} for A does not touch B's dialog`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/hold\/release$/);
+    await vmEval(page, `vm.loadFiles = () => {}; vm.openLegalHold({ key: 'a', name: 'a', type: 'file', on_hold: true, hold_id: 'h-a' }); vm.startReleaseLegalHold(); vm.legalHoldReason = 'r'; vm.releaseLegalHold();`);
+    const a = await api.at(0);
+    await vmEval(page, `vm.closeLegalHold(); vm.openLegalHold(${HELD}); vm.startReleaseLegalHold();`);
+    await a.release(failing ? fail('A failed') : ok({}));
+    expect(await get(page, '[vm.legalHoldMode, vm.legalHoldError, vm.legalHoldTarget.hold_id]')).toEqual(['release', '', 'h-b']);
+    if (failing) await expect(toast(page, 'A failed')).toBeVisible();
+  });
+
+  test(`share: a late ${what} of a closed modal does not appear under the next file`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/share$/);
+    await vmEval(page, "vm.selectFile(vm.files[0]); vm.openLinkModal('share'); vm.submitLink();");
+    const a = await api.at(0);
+    await vmEval(page, "vm.closeLinkModal(); vm.selectFile(vm.files[1]); vm.openLinkModal('share'); vm.submitLink();");
+    await api.at(1);
+    await a.release(failing ? fail('A failed') : ok({ jti: 'ja', url: 'https://x/a' }));
+    expect(await get(page, '[vm.linkStage, vm.linkResult, vm.linkError, vm.linkBusy, vm.linkTarget.key]')).toEqual(['form', null, '', true, 'b.txt']);
+    if (failing) await expect(toast(page, 'A failed')).toBeVisible();
+  });
+
+  test(`retention: a preview ${what} from before the dialog was reopened is dropped`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/retention\/run/);
+    await vmEval(page, 'vm.openRetention(); vm.runRetention(true);');
+    const a = await api.at(0);
+    await vmEval(page, "vm.closeRetention(); vm.currentDisk = 'other'; vm.openRetention();");
+    await a.release(failing ? fail('A failed') : ok({ items: [{ result: 'would_delete', key: 'x', age_days: 9, action: 'delete' }] }));
+    expect(await get(page, '[vm.retentionResult, vm.retentionError, vm.retentionBusy, vm.retentionActionable]')).toEqual([null, '', false, 0]);
+    if (failing) await expect(toast(page, 'A failed')).toBeVisible();
+  });
+}

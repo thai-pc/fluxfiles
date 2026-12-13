@@ -9,8 +9,8 @@ export function features(loader) {
         // `need` names the members the caller is about to use: a chunk that lacks one (an old
         // cached chunk next to a newer fm.js, or the reverse) fails the same way a 404 does.
         async ensureFeature(name, need = []) {
-            // Read before the load: the element that called (a context-menu, sheet or detail-panel
-            // button) can be gone by the time the chunk arrives, and $root is resolved through it.
+            // Read before the load: a desktop context-menu button (x-if) is removed by its own click,
+            // and $root is resolved through the calling element.
             const scope = { $root: this.$root };
             try {
                 loader.apply(scope, name, await loader.load(name));

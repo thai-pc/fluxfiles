@@ -2100,6 +2100,8 @@ body {
     background: var(--color-background-secondary);
     color: var(--color-text-primary);
 }
+/* A class, not x-show: showing again would undo the display:none CodeMirror puts on it */
+.ff-editor-ta.is-loading { display: none; }
 /* CodeMirror fills the body once mounted */
 .ff-editor-body .CodeMirror {
     flex: 1;

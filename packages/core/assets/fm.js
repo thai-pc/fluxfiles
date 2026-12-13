@@ -1035,7 +1035,7 @@
         this._pendingSelectKey = null;
         if (found) {
           this.selected = [found];
-          this.detailFile = found;
+          this._showDetail(found);
         }
       },
       // Global search (across disk via metadata index)
@@ -1525,20 +1525,7 @@
           this._refuseType(file);
           return;
         }
-        this.detailFile = file;
-        this.selectedVariant = "original";
-        this.activeTab = "info";
-        if (file.meta) {
-          this.metaForm = {
-            title: file.meta.title || "",
-            alt_text: file.meta.alt_text || "",
-            caption: file.meta.caption || ""
-          };
-          this.aiTags = file.meta.tags ? file.meta.tags.split(", ").filter(Boolean) : [];
-        } else {
-          this.metaForm = { title: "", alt_text: "", caption: "" };
-          this.aiTags = [];
-        }
+        this._showDetail(file);
         this.postMessage("FM_SELECT", this._toSelectPayload(file));
       },
       // Get URL for currently selected variant (or original)
@@ -1656,20 +1643,7 @@
           this._setSelected(idx >= 0 ? this.selected.filter((_, i) => i !== idx) : [...this.selected, file]);
         } else {
           this.selected = [file];
-          this.detailFile = file;
-          this.selectedVariant = "original";
-          this.activeTab = "info";
-          if (file.meta) {
-            this.metaForm = {
-              title: file.meta.title || "",
-              alt_text: file.meta.alt_text || "",
-              caption: file.meta.caption || ""
-            };
-            this.aiTags = file.meta.tags ? file.meta.tags.split(", ").filter(Boolean) : [];
-          } else {
-            this.metaForm = { title: "", alt_text: "", caption: "" };
-            this.aiTags = [];
-          }
+          this._showDetail(file);
         }
       },
       // The one place the selection changes. Replaces the backing array and applies only
@@ -1732,8 +1706,7 @@
           this._setSelected(idx >= 0 ? this.selected.filter((_, i) => i !== idx) : [...this.selected, folder]);
         } else {
           this.selected = [folder];
-          this.detailFile = folder;
-          this.activeTab = "info";
+          this._showDetail(folder);
         }
       }
     };
@@ -1886,8 +1859,7 @@
       when: () => true,
       run(vm, item) {
         vm.selected = [item];
-        vm.detailFile = item;
-        vm.activeTab = "info";
+        vm._showDetail(item);
       }
     },
     {
@@ -2742,6 +2714,8 @@
         }
       },
       // Rename
+      _renameSeq: 0,
+      // bumped on close: a late answer must not touch another file's dialog
       openRename(item) {
         if (!item) return;
         this.renameTarget = item;
@@ -2755,8 +2729,9 @@
         }
         this.renameError = "";
         this.showRename = true;
+        const refs = this.$refs;
         this.$nextTick(() => {
-          const input = this.$refs.renameInput;
+          const input = refs.renameInput;
           if (input) {
             input.focus();
             input.select();
@@ -2764,6 +2739,7 @@
         });
       },
       closeRename() {
+        this._renameSeq++;
         this.showRename = false;
         this.renameTarget = null;
         this.renameValue = "";
@@ -2787,26 +2763,30 @@
           this.closeRename();
           return;
         }
+        const seq = this._renameSeq;
+        const oldKey = this.renameTarget.key;
         this.renameSubmitting = true;
         try {
           const result = await this.api("POST", "/api/fm/rename", {
             disk: this.currentDisk,
-            path: this.renameTarget.key,
+            path: oldKey,
             name
           });
-          this.postMessage("FM_EVENT", { event: "rename:done", key: result.key, oldKey: this.renameTarget.key, name });
+          this.postMessage("FM_EVENT", { event: "rename:done", key: result.key, oldKey, name });
           this.showToast(this.t("rename.success"), "success");
-          if (this.detailFile && this.detailFile.key === this.renameTarget.key) {
+          if (this.detailFile && this.detailFile.key === oldKey) {
             this.detailFile = null;
           }
           this.selected = [];
           this.loadFiles();
-          this.closeRename();
+          if (seq === this._renameSeq) this.closeRename();
         } catch (err) {
           console.error("FluxFiles: Rename failed", err);
-          this.renameError = err.message || this.t("error.generic");
+          const message = err.message || this.t("error.generic");
+          if (seq === this._renameSeq) this.renameError = message;
+          else this.showToast(message, "error", 4e3);
         } finally {
-          this.renameSubmitting = false;
+          if (seq === this._renameSeq) this.renameSubmitting = false;
         }
       },
       /**
@@ -2853,32 +2833,54 @@
         a.click();
         document.body.removeChild(a);
       },
-      // Metadata
+      // Metadata. The debounced save is bound to the file and disk that were typed into, not
+      // to whatever is selected when the timer fires. metaForm is still that file's then:
+      // every rebuild goes through _showDetail(), which flushes first.
+      _metaPending: null,
       watchMeta() {
+        const file = this.detailFile;
+        if (!file) return;
         clearTimeout(this.metaSaveTimer);
-        this.metaSaveTimer = setTimeout(() => this.saveMeta(), 800);
+        this._metaPending = { file, disk: this.currentDisk };
+        this.metaSaveTimer = setTimeout(() => this.flushMeta(), 800);
       },
-      async saveMeta() {
-        if (!this.detailFile) return;
+      // Send a waiting edit now (also before the form is rebuilt for a selection).
+      flushMeta() {
+        clearTimeout(this.metaSaveTimer);
+        const pending = this._metaPending;
+        this._metaPending = null;
+        if (pending) this.saveMeta(pending);
+      },
+      async saveMeta({ file, disk }) {
+        const fields = { ...this.metaForm };
+        if (this.currentDisk === disk) {
+          file.meta = { ...file.meta, ...fields };
+          const idx = this.files.findIndex((f) => f.key === file.key);
+          if (idx >= 0) this.files[idx].meta = { ...file.meta };
+          this.metaRev++;
+        }
         this.metaSaving = true;
         try {
-          await this.api("PUT", "/api/fm/metadata", {
-            disk: this.currentDisk,
-            key: this.detailFile.key,
-            ...this.metaForm
-          });
-          this.detailFile.meta = { ...this.metaForm };
-          const idx = this.files.findIndex((f) => f.key === this.detailFile.key);
-          if (idx >= 0) {
-            this.files[idx].meta = { ...this.metaForm };
-            this.metaRev++;
-          }
+          await this.api("PUT", "/api/fm/metadata", { disk, key: file.key, ...fields });
         } catch (err) {
           console.error("FluxFiles: Save metadata failed", err);
           this.showToast(err.message || this.t("error.generic"), "error", 4e3);
         } finally {
           this.metaSaving = false;
         }
+      },
+      // Open a file in the detail panel: the metadata form and tags must be that file's.
+      _showDetail(file) {
+        this.flushMeta();
+        this.detailFile = file;
+        this.selectedVariant = "original";
+        this.activeTab = "info";
+        this.metaForm = {
+          title: file.meta?.title || "",
+          alt_text: file.meta?.alt_text || "",
+          caption: file.meta?.caption || ""
+        };
+        this.aiTags = file.meta?.tags ? file.meta.tags.split(", ").filter(Boolean) : [];
       },
       hasMetaBadge(file) {
         return file.meta != null;
@@ -2892,13 +2894,26 @@
       // AI Tag
       async aiTag() {
         if (!this.detailFile) return;
+        const key = this.detailFile.key;
+        const disk = this.currentDisk;
         this.aiTagging = true;
         try {
-          const result = await this.api("POST", "/api/fm/ai-tag", {
-            disk: this.currentDisk,
-            path: this.detailFile.key
-          });
-          if (result && result.tags) {
+          const result = await this.api("POST", "/api/fm/ai-tag", { disk, path: key });
+          const shown = this.detailFile && this.detailFile.key === key && this.currentDisk === disk;
+          if (result && result.tags && !shown && this.currentDisk === disk) {
+            const file = this.files.find((f) => f.key === key);
+            if (file) {
+              file.meta = {
+                ...file.meta,
+                title: file.meta?.title || result.title,
+                alt_text: file.meta?.alt_text || result.alt_text,
+                caption: file.meta?.caption || result.caption,
+                tags: result.tags.join(", ")
+              };
+              this.metaRev++;
+            }
+          }
+          if (result && result.tags && shown) {
             this.aiTags = result.tags;
             if (result.title && !this.metaForm.title) this.metaForm.title = result.title;
             if (result.alt_text && !this.metaForm.alt_text) this.metaForm.alt_text = result.alt_text;
@@ -2915,7 +2930,7 @@
           }
           this.postMessage("FM_EVENT", {
             event: "ai_tag:done",
-            key: this.detailFile.key,
+            key,
             tags: result.tags || []
           });
         } catch (err) {
@@ -3575,18 +3590,25 @@
         this.aiVisionError = "";
         this.aiVisionErrorCode = "";
         this.aiVisionResultPath = "";
+        const target = this.aiVisionTarget;
         try {
           const data = await this.api("POST", "/api/fm/ai-vision", {
             disk: this.currentDisk,
-            path: this.aiVisionTarget.key,
+            path: target.key,
             op
           });
-          this.aiVisionResultPath = data.path || "";
+          const result = data.path || "";
+          if (this.aiVisionTarget === target) this.aiVisionResultPath = result;
           this.showToast(this.t("aivision.done"), "success");
-          this.postMessage("FM_EVENT", { event: "aivision:done", key: this.aiVisionTarget.key, op, result: this.aiVisionResultPath });
+          this.postMessage("FM_EVENT", { event: "aivision:done", key: target.key, op, result });
           this.loadFiles();
         } catch (e) {
-          this.aiVisionError = e.message || this.t("error.generic");
+          const message = e.message || this.t("error.generic");
+          if (this.aiVisionTarget !== target) {
+            this.showToast(message, "error", 4e3);
+            return;
+          }
+          this.aiVisionError = message;
           this.aiVisionErrorCode = e.code || "";
         } finally {
           this.aiVisionBusyOp = "";
@@ -3629,16 +3651,23 @@
         this.ocrBusy = true;
         this.ocrError = "";
         this.ocrErrorCode = "";
+        const target = this.ocrTarget;
         try {
           const data = await this.api("POST", "/api/fm/ocr", {
             disk: this.currentDisk,
-            path: this.ocrTarget.key,
+            path: target.key,
             lang: this.ocrLang
           });
-          this.ocrText = data && typeof data.text === "string" ? data.text.trim() : "";
-          this.postMessage("FM_EVENT", { event: "ocr:done", key: this.ocrTarget.key, chars: this.ocrText.length });
+          const text = data && typeof data.text === "string" ? data.text.trim() : "";
+          if (this.ocrTarget === target) this.ocrText = text;
+          this.postMessage("FM_EVENT", { event: "ocr:done", key: target.key, chars: text.length });
         } catch (e) {
-          this.ocrError = e.message || this.t("error.generic");
+          const message = e.message || this.t("error.generic");
+          if (this.ocrTarget !== target) {
+            this.showToast(message, "error", 4e3);
+            return;
+          }
+          this.ocrError = message;
           this.ocrErrorCode = e.code || "";
         } finally {
           this.ocrBusy = false;
@@ -3658,20 +3687,21 @@
       async saveOcrAsCaption() {
         if (!this.ocrTarget || !this.ocrText || this.ocrSaving) return;
         this.ocrSaving = true;
-        const m = this.ocrTarget.meta || {};
+        const target = this.ocrTarget;
+        const m = target.meta || {};
         const caption = this.ocrText.slice(0, 4e3);
         try {
           await this.api("PUT", "/api/fm/metadata", {
             disk: this.currentDisk,
-            key: this.ocrTarget.key,
+            key: target.key,
             title: m.title ?? null,
             alt_text: m.alt_text ?? null,
             tags: m.tags ?? null,
             caption
           });
-          this.ocrTarget.meta = { ...m, caption };
+          target.meta = { ...m, caption };
           this.metaRev++;
-          if (this.detailFile && this.detailFile.key === this.ocrTarget.key) {
+          if (this.detailFile && this.detailFile.key === target.key) {
             this.detailFile.meta = { ...m, caption };
             this.metaForm = { ...this.metaForm, caption };
           }
@@ -3697,6 +3727,8 @@
       // { clean, threat, scanned_at }
       virusError: "",
       virusErrorCode: "",
+      _virusSeq: 0,
+      // only the scan of the newest opening may paint
       // Effective per-file upload cap shown in the drop zone: the boot/URL maxUploadMb,
       // else the token's max_upload claim (what the server enforces), else the 10 MB default.
       get uploadMaxLabel() {
@@ -3717,6 +3749,8 @@
         this.virusError = "";
         this.virusErrorCode = "";
         this.showVirusScan = true;
+        this._virusSeq++;
+        this.virusBusy = false;
         this.runVirusScan();
       },
       closeVirusScan() {
@@ -3728,21 +3762,29 @@
         this.virusResult = null;
         this.virusError = "";
         this.virusErrorCode = "";
+        const seq = this._virusSeq;
+        const target = this.virusTarget;
         try {
-          this.virusResult = await this.api("POST", "/api/fm/virus/scan", {
+          const result = await this.api("POST", "/api/fm/virus/scan", {
             disk: this.currentDisk,
-            path: this.virusTarget.key
+            path: target.key
           });
+          if (seq === this._virusSeq) this.virusResult = result;
           this.postMessage("FM_EVENT", {
             event: "virus:scanned",
-            key: this.virusTarget.key,
-            clean: !!(this.virusResult && this.virusResult.clean)
+            key: target.key,
+            clean: !!(result && result.clean)
           });
         } catch (e) {
-          this.virusError = e.message || this.t("error.generic");
+          const message = e.message || this.t("error.generic");
+          if (seq !== this._virusSeq) {
+            this.showToast(message, "error", 4e3);
+            return;
+          }
+          this.virusError = message;
           this.virusErrorCode = e.code || "";
         } finally {
-          this.virusBusy = false;
+          if (seq === this._virusSeq) this.virusBusy = false;
         }
       },
       get virusErrorIsInstall() {
@@ -3788,16 +3830,24 @@
         this.backupResult = null;
         this.backupError = "";
         this.backupErrorCode = "";
+        const target = this.backupTarget;
+        const to = this.backupTo;
         try {
-          this.backupResult = await this.api("POST", "/api/fm/backup", {
+          const result = await this.api("POST", "/api/fm/backup", {
             from_disk: this.currentDisk,
-            to_disk: this.backupTo,
-            path: this.backupTarget.key || "",
+            to_disk: to,
+            path: target.key || "",
             overwrite: this.backupOverwrite
           });
-          this.postMessage("FM_EVENT", { event: "backup:done", key: this.backupTarget.key, to: this.backupTo, result: this.backupResult });
+          if (this.backupTarget === target) this.backupResult = result;
+          this.postMessage("FM_EVENT", { event: "backup:done", key: target.key, to, result });
         } catch (e) {
-          this.backupError = e.message || this.t("error.generic");
+          const message = e.message || this.t("error.generic");
+          if (this.backupTarget !== target) {
+            this.showToast(message, "error", 4e3);
+            return;
+          }
+          this.backupError = message;
           this.backupErrorCode = e.code || "";
         } finally {
           this.backupBusy = false;
@@ -3854,25 +3904,31 @@
         this.legalHoldBusy = true;
         this.legalHoldError = "";
         this.legalHoldErrorCode = "";
+        const target = this.legalHoldTarget;
         try {
           const data = await this.api("POST", "/api/fm/hold", {
             disk: this.currentDisk,
-            path: this.legalHoldTarget.key,
+            path: target.key,
             reason: this.legalHoldReason.trim()
           });
-          Object.assign(this.legalHoldTarget, {
+          Object.assign(target, {
             on_hold: true,
             hold_id: data.hold_id,
             hold_reason: data.reason,
             hold_placed_by: data.placed_by,
             hold_placed_at: data.placed_at
           });
-          this.legalHoldMode = "view";
+          if (this.legalHoldTarget === target) this.legalHoldMode = "view";
           this.showToast(this.t("legal_hold.placed"), "success");
-          this.postMessage("FM_EVENT", { event: "legal_hold:placed", key: this.legalHoldTarget.key, hold_id: data.hold_id });
+          this.postMessage("FM_EVENT", { event: "legal_hold:placed", key: target.key, hold_id: data.hold_id });
           this.loadFiles();
         } catch (e) {
-          this.legalHoldError = e.message || this.t("error.generic");
+          const message = e.message || this.t("error.generic");
+          if (this.legalHoldTarget !== target) {
+            this.showToast(message, "error", 4e3);
+            return;
+          }
+          this.legalHoldError = message;
           this.legalHoldErrorCode = e.code || "";
         } finally {
           this.legalHoldBusy = false;
@@ -3883,25 +3939,31 @@
         this.legalHoldBusy = true;
         this.legalHoldError = "";
         this.legalHoldErrorCode = "";
+        const target = this.legalHoldTarget;
         try {
           await this.api("POST", "/api/fm/hold/release", {
             disk: this.currentDisk,
-            hold_id: this.legalHoldTarget.hold_id,
+            hold_id: target.hold_id,
             reason: this.legalHoldReason.trim()
           });
-          Object.assign(this.legalHoldTarget, {
+          Object.assign(target, {
             on_hold: false,
             hold_id: null,
             hold_reason: null,
             hold_placed_by: null,
             hold_placed_at: null
           });
-          this.legalHoldMode = "view";
+          if (this.legalHoldTarget === target) this.legalHoldMode = "view";
           this.showToast(this.t("legal_hold.released"), "success");
-          this.postMessage("FM_EVENT", { event: "legal_hold:released", key: this.legalHoldTarget.key });
+          this.postMessage("FM_EVENT", { event: "legal_hold:released", key: target.key });
           this.loadFiles();
         } catch (e) {
-          this.legalHoldError = e.message || this.t("error.generic");
+          const message = e.message || this.t("error.generic");
+          if (this.legalHoldTarget !== target) {
+            this.showToast(message, "error", 4e3);
+            return;
+          }
+          this.legalHoldError = message;
           this.legalHoldErrorCode = e.code || "";
         } finally {
           this.legalHoldBusy = false;
@@ -4280,6 +4342,8 @@
       retentionResult: null,
       retentionError: "",
       retentionErrorCode: "",
+      _retentionSeq: 0,
+      // a preview answering after a reopen is dropped (Apply acts on the CURRENT disk)
       get retentionRules() {
         const r = this._tokenPayload().retention_rules;
         return Array.isArray(r) ? r : [];
@@ -4288,6 +4352,7 @@
         return this.legalHoldGate === "on" && this._hasPerm("delete") && this.retentionRules.length > 0;
       },
       openRetention() {
+        this._retentionSeq++;
         this.retentionResult = null;
         this.retentionError = "";
         this.retentionErrorCode = "";
@@ -4309,14 +4374,21 @@
         this.retentionMode = dryRun ? "preview" : "apply";
         this.retentionError = "";
         this.retentionErrorCode = "";
+        const seq = this._retentionSeq;
         try {
-          this.retentionResult = await this.api("POST", "/api/fm/retention/run", { disk: this.currentDisk, dry_run: dryRun });
+          const result = await this.api("POST", "/api/fm/retention/run", { disk: this.currentDisk, dry_run: dryRun });
+          if (seq === this._retentionSeq) this.retentionResult = result;
           if (!dryRun) {
             this.loadFiles();
-            this.postMessage("FM_EVENT", { event: "retention:applied", acted: this.retentionResult.acted });
+            this.postMessage("FM_EVENT", { event: "retention:applied", acted: result.acted });
           }
         } catch (e) {
-          this.retentionError = e.message || this.t("error.generic");
+          const message = e.message || this.t("error.generic");
+          if (seq !== this._retentionSeq) {
+            this.showToast(message, "error", 4e3);
+            return;
+          }
+          this.retentionError = message;
           this.retentionErrorCode = e.code || "";
         } finally {
           this.retentionBusy = false;
@@ -4575,6 +4647,8 @@
       // masked client address when the request mail went out (done screen)
       linkSendFailed: false,
       // send_now was asked for but the server reported sent:false
+      _linkSeq: 0,
+      // bumped on close: a late answer must not show under another file
       // ── E-mail notices + document requests (create modal) ───────────────
       // Recipients the operator vouched for in the token (`notify_to`, array or comma string).
       get notifyAddrs() {
@@ -4701,6 +4775,7 @@
         if (this.linkStage === "done" && !this.linkCopied && this.linkResult && this.linkResult.url) {
           if (!window.confirm(this.t("links.close_confirm"))) return;
         }
+        this._linkSeq++;
         this.linkModal = null;
         this.linkResult = null;
         this.linkTarget = null;
@@ -4740,12 +4815,15 @@
         }
         if (nt.notify) body.notify = nt.notify;
         if (rq.request) body.request = rq.request;
+        const seq = this._linkSeq;
         try {
           const res = await this.api("POST", kind === "share" ? "/api/fm/share" : "/api/fm/intake", body);
-          this.linkResult = res || {};
-          this.linkSentTo = rq.request && rq.request.send_now && res && res.request && res.request.sent ? this._maskEmail(rq.request.requestee) : "";
-          this.linkSendFailed = !!(rq.request && rq.request.send_now && !this.linkSentTo);
-          this.linkStage = "done";
+          if (seq === this._linkSeq) {
+            this.linkResult = res || {};
+            this.linkSentTo = rq.request && rq.request.send_now && res && res.request && res.request.sent ? this._maskEmail(rq.request.requestee) : "";
+            this.linkSendFailed = !!(rq.request && rq.request.send_now && !this.linkSentTo);
+            this.linkStage = "done";
+          }
           this.showToast(this.t(kind === "share" ? "share.created" : "intake.created"), "success");
           this.postMessage("FM_EVENT", {
             event: kind === "share" ? "share:created" : "intake:created",
@@ -4754,6 +4832,10 @@
             has_password: !!(res && res.has_password)
           });
         } catch (e) {
+          if (seq !== this._linkSeq) {
+            this.showToast(e.message || this.t("error.generic"), "error", 4e3);
+            return;
+          }
           if ([
             "notify_recipient_denied",
             "notify_invalid_address",
@@ -4767,7 +4849,7 @@
           this.linkError = e.message || this.t("error.generic");
           this.linkErrorCode = e.code || "";
         } finally {
-          this.linkBusy = false;
+          if (seq === this._linkSeq) this.linkBusy = false;
         }
       },
       // "Your install/licence is wrong" — earns the docs link. Deliberately does NOT
@@ -5696,7 +5778,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "9642b29ace", "doctor": "7af607f52b", "editor": "9c693519b9", "embeds": "378ab87ad4", "trash": "1b31441b50", "usage": "485c0c1b3d", "versions": "7064e47433" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "352bf1062b", "embeds": "378ab87ad4", "trash": "1feb690645", "usage": "790ae4525e", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

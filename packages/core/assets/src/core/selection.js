@@ -25,20 +25,7 @@ export function selection(env) {
             } else {
                 this.selected = [file];
                 // Show detail panel — user clicks "Select" or picks a variant to confirm
-                this.detailFile = file;
-                this.selectedVariant = 'original';
-                this.activeTab = 'info';
-                if (file.meta) {
-                    this.metaForm = {
-                        title: file.meta.title || '',
-                        alt_text: file.meta.alt_text || '',
-                        caption: file.meta.caption || ''
-                    };
-                    this.aiTags = file.meta.tags ? file.meta.tags.split(', ').filter(Boolean) : [];
-                } else {
-                    this.metaForm = { title: '', alt_text: '', caption: '' };
-                    this.aiTags = [];
-                }
+                this._showDetail(file);
             }
         },
 
@@ -115,8 +102,7 @@ export function selection(env) {
             } else {
                 // Single click: select only this folder, show in detail
                 this.selected = [folder];
-                this.detailFile = folder;
-                this.activeTab = 'info';
+                this._showDetail(folder);
             }
         },
     };

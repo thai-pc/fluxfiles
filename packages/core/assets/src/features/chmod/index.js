@@ -10,12 +10,16 @@ window.FluxFilesUI.__define('chmod', {
         chmodBits: 0,          // 0-511 (octal 000-777)
         chmodLoading: false,
         chmodError: '',
+        chmodReady: false,     // the shown file's mode has been read: no form and no Apply before
+        _chmodSeq: 0,          // bumped on open and close: a late answer for another file is dropped
         chmodText: '644',      // the editable octal field (typed value, may be mid-edit)
         // Common modes for one-click setting (file 6xx, dir/exec 7xx).
         chmodPresets: ['600', '640', '644', '700', '750', '755'],
     },
     methods: {
         async _openChmod(file, disk) {
+            const seq = ++this._chmodSeq;
+            this.chmodReady = false;
             this.chmodFile = file;
             this.chmodDisk = disk;
             this.showChmod = true;
@@ -25,15 +29,18 @@ window.FluxFilesUI.__define('chmod', {
                 const data = await this.api('GET',
                     '/api/fm/chmod?disk=' + encodeURIComponent(disk) +
                     '&path=' + encodeURIComponent(file.key));
+                if (seq !== this._chmodSeq) return;
                 this.chmodBits = parseInt(data.mode, 8) || 0;
                 this.chmodText = this.chmodOctal;
+                this.chmodReady = true;
             } catch (e) {
+                if (seq !== this._chmodSeq) return;
                 this.chmodError = e.message || 'Failed to read permissions';
             } finally {
-                this.chmodLoading = false;
+                if (seq === this._chmodSeq) this.chmodLoading = false;
             }
         },
-        closeChmod() { this.showChmod = false; this.chmodFile = null; },
+        closeChmod() { this._chmodSeq++; this.chmodReady = false; this.showChmod = false; this.chmodFile = null; },
 
         // Toggle one rwx bit. who: 0=owner,1=group,2=world; perm: 4=r,2=w,1=x.
         chmodToggle(who, perm) {
@@ -57,7 +64,8 @@ window.FluxFilesUI.__define('chmod', {
         chmodIsPreset(oct) { return this.chmodOctal === oct; },
 
         async applyChmod() {
-            if (!this.chmodFile) return;
+            if (!this.chmodFile || !this.chmodReady || this.chmodLoading) return;
+            const seq = this._chmodSeq;
             this.chmodLoading = true;
             this.chmodError = '';
             try {
@@ -65,11 +73,13 @@ window.FluxFilesUI.__define('chmod', {
                     disk: this.chmodDisk, path: this.chmodFile.key, mode: this.chmodOctal,
                 });
                 this.showToast(this.t('chmod.applied') || 'Permissions updated');
-                this.closeChmod();
+                if (seq === this._chmodSeq) this.closeChmod();
             } catch (e) {
-                this.chmodError = e.message || 'Failed to set permissions';
+                const message = e.message || 'Failed to set permissions';
+                if (seq === this._chmodSeq) this.chmodError = message;
+                else this.showToast(message, 'error', 4000);
             } finally {
-                this.chmodLoading = false;
+                if (seq === this._chmodSeq) this.chmodLoading = false;
             }
         },
     },

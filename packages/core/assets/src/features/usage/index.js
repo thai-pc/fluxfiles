@@ -29,6 +29,7 @@ window.FluxFilesUI.__define('usage', {
         async _openUsage(disk, licensePanel) {
             this.usageDisk = disk;
             this.showUsage = true;
+            this.usageInfo = null;      // the previous disk's figures must not show if this read fails
             this.dupes = null;          // per-disk result; recomputed on demand
             this.dupesError = '';
             // License status is standalone-admin-only (see licenseBadgeVisible) —
