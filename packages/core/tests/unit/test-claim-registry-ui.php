@@ -1,7 +1,7 @@
 <?php
 
 /**
- * ClaimRegistry <-> fm.js (CLAIM-REGISTRY-DESIGN.md, PR 3): the claims the UI reads from the
+ * ClaimRegistry <-> fm.js and its lazy chunks (CLAIM-REGISTRY-DESIGN.md, PR 3): the claims the UI reads from the
  * token (`_tokenPayload().x`, `(_tokenPayload() || {}).x`, `tokenAllows("x")`,
  * `proGate("x", ...)`, a registered UI module's `claim: "x"`) are exactly the rows marked `ui`. The UI keeps its own copy of the
  * list; this keeps the two equal. Reads through a variable (`tokenAllows(claim)`) are
@@ -17,6 +17,11 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use FluxFiles\ClaimRegistry;
 
 $js = (string) file_get_contents(__DIR__ . '/../../assets/fm.js');
+foreach (glob(__DIR__ . '/../../assets/ui/*.js') as $chunk) {   // lazy chunks read claims too
+    if (substr($chunk, -7) !== '.min.js') {
+        $js .= (string) file_get_contents($chunk);
+    }
+}
 $read = [];
 foreach ([
     '/_tokenPayload\(\)\)?(?: \|\| \{\}\))?\.([a-z_0-9]+)/',

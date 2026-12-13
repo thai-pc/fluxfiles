@@ -51,7 +51,6 @@ export function nav() {
             this.searchQuery = '';
             this.searchResults = null;
             this._scheduleSearch();
-            if (this.linkModal && this.linkStage !== 'done') this.closeLinkModal();
         },
     };
 }

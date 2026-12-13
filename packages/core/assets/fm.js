@@ -1350,7 +1350,6 @@
         this.searchQuery = "";
         this.searchResults = null;
         this._scheduleSearch();
-        if (this.linkModal && this.linkStage !== "done") this.closeLinkModal();
       }
     };
   }
@@ -4412,11 +4411,15 @@
         const perms = this._tokenPayload().perms;
         return Array.isArray(perms) && perms.includes(p);
       },
+      _canLink(kind, item) {
+        const share = kind === "share";
+        return (share ? this.shareGate : this.intakeGate) === "on" && this._hasPerm(share ? "read" : "write") && !!item && item.type === "dir" !== share;
+      },
       get canShareFile() {
-        return this.shareGate === "on" && this._hasPerm("read") && !!this.detailFile && this.detailFile.type !== "dir";
+        return this._canLink("share", this.detailFile);
       },
       get canPortalFolder() {
-        return this.intakeGate === "on" && this._hasPerm("write") && !!this.detailFile && this.detailFile.type === "dir";
+        return this._canLink("intake", this.detailFile);
       },
       get canVersionFile() {
         return this.versionGate === "on" && !!this.detailFile && this.detailFile.type !== "dir";
@@ -4460,231 +4463,18 @@
       closeLocked() {
         this.showLocked = false;
       },
-      // ── Create modal (one shell, two configurations) ─────────────────────
-      linkModal: null,
-      // null | 'share' | 'intake'
-      linkStage: "form",
-      // 'form' | 'done' | 'error'
-      linkBusy: false,
-      linkError: "",
-      linkErrorCode: "",
-      linkResult: null,
-      // { jti, expires, url, has_password }
-      linkCopied: false,
-      linkTarget: null,
-      // the file/folder the modal was opened for
-      linkForm: { label: "", ttl: 0, password: "", max_downloads: "", max_files: "", max_mb: "", allowed_ext: "" },
-      linkFormError: "",
-      // retryable, in-form validation message (client or 400/403 from the server)
-      linkSentTo: "",
-      // masked client address when the request mail went out (done screen)
-      linkSendFailed: false,
-      // send_now was asked for but the server reported sent:false
-      _linkSeq: 0,
-      // bumped on close: a late answer must not show under another file
-      // ── E-mail notices + document requests (create modal) ───────────────
+      // ── Create modal (share link / upload portal) ────────────────────────
+      // The dialog is the lazy chunk assets/src/features/link-create. The item and the disk are
+      // read at click time, not after the chunk loaded.
+      openLinkModal(kind) {
+        const item = this.detailFile;
+        return this._openPanel("link-create", () => this._canLink(kind, item), item, kind);
+      },
       // Recipients the operator vouched for in the token (`notify_to`, array or comma string).
       get notifyAddrs() {
         const v = this._tokenPayload().notify_to;
         const a = Array.isArray(v) ? v : String(v || "").split(",");
         return a.map((x) => String(x).trim().toLowerCase()).filter(Boolean);
-      },
-      get notifyDomains() {
-        const v = this._tokenPayload().notify_recipient_domains;
-        return Array.isArray(v) ? v.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : [];
-      },
-      get notifyAvailable() {
-        return this.notifyAddrs.length > 0 || this.notifyDomains.length > 0;
-      },
-      _isEmail(v) {
-        return /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(v) && v.length <= 254;
-      },
-      _maskEmail(v) {
-        const i = String(v).indexOf("@");
-        return i < 1 ? "" : String(v).charAt(0) + "***" + String(v).slice(i);
-      },
-      _notifyFormDefaults() {
-        return {
-          notifyOn: this.notifyAddrs.length > 0,
-          notifyTo: this.notifyAddrs.slice(),
-          notifyExtra: "",
-          reqOpen: false,
-          reqItems: [{ label: "", required: true }],
-          reqDue: "",
-          reqEmail: "",
-          reqSendNow: true,
-          reqMessage: ""
-        };
-      },
-      addReqItem() {
-        if (this.linkForm.reqItems.length < 20) this.linkForm.reqItems.push({ label: "", required: true });
-      },
-      removeReqItem(i) {
-        this.linkForm.reqItems.splice(i, 1);
-        if (!this.linkForm.reqItems.length) this.linkForm.reqItems.push({ label: "", required: true });
-      },
-      // Returns { body } fragments or { error } — the server stays authoritative.
-      _buildNotify() {
-        const f = this.linkForm;
-        const addrs = this.notifyAddrs;
-        if (!this.notifyAvailable) return {};
-        if (!f.notifyOn) return addrs.length ? { notify: { enabled: false } } : {};
-        const extra = String(f.notifyExtra || "").split(/[,\s;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-        if (extra.some((x) => !this._isEmail(x))) return { error: this.t("notify.ui.err_address") };
-        const to = f.notifyTo.filter((x) => addrs.includes(x)).concat(extra.filter((x) => !addrs.includes(x)));
-        if (!to.length) return { error: this.t("notify.ui.err_none") };
-        const all = to.length === addrs.length && addrs.every((x) => to.includes(x));
-        if (all) return {};
-        return { notify: addrs.length ? { to } : { enabled: true, to } };
-      },
-      _buildRequest(ttl) {
-        const f = this.linkForm;
-        if (!f.reqOpen) return {};
-        const R = (k, p) => this.t("intake.request." + k, p || {});
-        const seen = /* @__PURE__ */ new Set();
-        const items = [];
-        for (const it of f.reqItems) {
-          const label = String(it.label || "").replace(/[\u0000-\u001f\u007f]/g, "").trim();
-          if (!label) continue;
-          if (label.length > 80) return { error: R("err_label") };
-          const k = label.toLowerCase();
-          if (seen.has(k)) return { error: R("err_unique") };
-          seen.add(k);
-          items.push({ label, required: !!it.required });
-        }
-        if (!items.length) return { error: R("err_items") };
-        if (items.length > 20) return { error: R("err_items") };
-        const req = { items };
-        if (f.reqDue) {
-          const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(f.reqDue);
-          if (!m) return { error: R("err_due") };
-          const due = Math.floor(new Date(+m[1], +m[2] - 1, +m[3], 23, 59, 59).getTime() / 1e3);
-          const now = Math.floor(Date.now() / 1e3);
-          if (due <= now + 3600 || ttl && due > now + ttl) return { error: R("err_due") };
-          req.due_at = due;
-        }
-        const email = String(f.reqEmail || "").trim().toLowerCase();
-        if (email) {
-          if (!this._isEmail(email)) return { error: R("err_email") };
-          req.requestee = email;
-          if (f.reqSendNow) req.send_now = true;
-        }
-        const msg = String(f.reqMessage || "").trim();
-        if (msg.length > 1e3) return { error: R("err_message") };
-        if (msg) req.message = msg;
-        return { request: req };
-      },
-      // TTL choices differ per feature; values are seconds and the module clamps anyway.
-      get linkTtlChoices() {
-        return this.linkModal === "intake" ? [{ k: "24h", v: 86400 }, { k: "7d", v: 604800 }, { k: "30d", v: 2592e3 }, { k: "90d", v: 7776e3 }] : [{ k: "1h", v: 3600 }, { k: "24h", v: 86400 }, { k: "7d", v: 604800 }, { k: "30d", v: 2592e3 }];
-      },
-      openLinkModal(kind) {
-        const f = this.detailFile;
-        if (!f) return;
-        this.linkModal = kind;
-        this.linkTarget = f;
-        this.linkStage = "form";
-        this.linkBusy = false;
-        this.linkError = "";
-        this.linkErrorCode = "";
-        this.linkResult = null;
-        this.linkCopied = false;
-        this.linkForm = {
-          label: "",
-          password: "",
-          max_downloads: "",
-          max_files: "",
-          max_mb: "",
-          allowed_ext: "",
-          ttl: 604800,
-          // 7d — offered by both choice lists, so the <select> always matches
-          ...this._notifyFormDefaults()
-        };
-        this.linkFormError = "";
-        this.linkSentTo = "";
-        this.linkSendFailed = false;
-      },
-      closeLinkModal() {
-        if (this.linkStage === "done" && !this.linkCopied && this.linkResult && this.linkResult.url) {
-          if (!window.confirm(this.t("links.close_confirm"))) return;
-        }
-        this._linkSeq++;
-        this.linkModal = null;
-        this.linkResult = null;
-        this.linkTarget = null;
-      },
-      async submitLink() {
-        if (this.linkBusy) return;
-        this.linkBusy = true;
-        this.linkError = "";
-        this.linkErrorCode = "";
-        const kind = this.linkModal;
-        const num = (v) => {
-          const n = parseInt(v, 10);
-          return Number.isFinite(n) && n > 0 ? n : void 0;
-        };
-        const body = { disk: this.currentDisk, path: this.linkTarget ? this.linkTarget.key : "" };
-        if (this.linkForm.label) body.label = this.linkForm.label;
-        if (this.linkForm.ttl) body.ttl = this.linkForm.ttl;
-        if (this.linkForm.password) body.password = this.linkForm.password;
-        if (kind === "share") {
-          const md = num(this.linkForm.max_downloads);
-          if (md) body.max_downloads = md;
-        } else {
-          const mf = num(this.linkForm.max_files);
-          if (mf) body.max_files = mf;
-          const mm = num(this.linkForm.max_mb);
-          if (mm) body.max_mb = mm;
-          const ext = String(this.linkForm.allowed_ext || "").split(/[,\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-          if (ext.length) body.allowed_ext = ext;
-        }
-        this.linkFormError = "";
-        const nt = this._buildNotify();
-        const rq = kind === "intake" ? this._buildRequest(parseInt(this.linkForm.ttl, 10) || 0) : {};
-        if (nt.error || rq.error) {
-          this.linkFormError = nt.error || rq.error;
-          this.linkBusy = false;
-          return;
-        }
-        if (nt.notify) body.notify = nt.notify;
-        if (rq.request) body.request = rq.request;
-        const seq = this._linkSeq;
-        try {
-          const res = await this.api("POST", kind === "share" ? "/api/fm/share" : "/api/fm/intake", body);
-          if (seq === this._linkSeq) {
-            this.linkResult = res || {};
-            this.linkSentTo = rq.request && rq.request.send_now && res && res.request && res.request.sent ? this._maskEmail(rq.request.requestee) : "";
-            this.linkSendFailed = !!(rq.request && rq.request.send_now && !this.linkSentTo);
-            this.linkStage = "done";
-          }
-          if (seq === this._linkSeq) this.showToast(this.t(kind === "share" ? "share.created" : "intake.created"), "success");
-          else this.showToast(this.t("links.created_closed"), "success", 8e3);
-          this.postMessage("FM_EVENT", {
-            event: kind === "share" ? "share:created" : "intake:created",
-            jti: res && res.jti,
-            expires: res && res.expires,
-            has_password: !!(res && res.has_password)
-          });
-        } catch (e) {
-          if (seq !== this._linkSeq) {
-            this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-            return;
-          }
-          if ([
-            "notify_recipient_denied",
-            "notify_invalid_address",
-            "intake_request_invalid",
-            "intake_request_no_url"
-          ].includes(e.code)) {
-            this.linkFormError = e.message || this.t("error.generic");
-            return;
-          }
-          this.linkStage = "error";
-          this.linkError = e.message || this.t("error.generic");
-          this.linkErrorCode = e.code || "";
-        } finally {
-          if (seq === this._linkSeq) this.linkBusy = false;
-        }
       },
       // "Your install/licence is wrong" — earns the docs link. Deliberately does NOT
       // fall back to the locked affordance: the claim IS on, so the operator's install
@@ -4692,19 +4482,8 @@
       _isInstallError(code) {
         return ["module_not_installed", "license_required", "license_expired", "module_not_in_plan"].includes(code);
       },
-      get linkErrorIsInstall() {
-        return this._isInstallError(this.linkErrorCode);
-      },
       get linksErrorIsInstall() {
         return this._isInstallError(this.linksErrorCode);
-      },
-      async copyLinkUrl() {
-        const url = this.linkResult && this.linkResult.url;
-        if (!url) return;
-        if (await this.copyText(url)) {
-          this.linkCopied = true;
-          this.showToast(this.t("copy.copied"), "success");
-        }
       },
       // ── Links panel (list + revoke) ──────────────────────────────────────
       showLinks: false,
@@ -5534,7 +5313,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "legal-hold": "718a7704ed", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "legal-hold": "807de94dcc", "link-create": "59d17981bc", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();
