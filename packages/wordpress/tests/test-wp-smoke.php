@@ -2520,6 +2520,11 @@ test('PUT /metadata is a partial update: an omitted field is kept, "" clears it'
     foreach (['title' => 'T2', 'caption' => ''] + $all as $field => $value) {
         assertEqual($value, $stored()[$field] ?? null, "clear: {$field}");
     }
+    $put($all);
+    assertEqual(200, $put(['title' => '']), 'clear the title alone');
+    foreach (['title' => ''] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "title alone: {$field}");
+    }
 });
 
 test('round 4: a metadata read of a dotfile path needs show_hidden, like listing it', function () use ($ffAsUser) {

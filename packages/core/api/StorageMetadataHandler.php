@@ -29,6 +29,8 @@ class StorageMetadataHandler implements
     private const HOLDS_KEY = '_fluxfiles/holds.json';
     private const AUDIT_KEY = '_fluxfiles/audit.jsonl';
     private const AUDIT_ARCHIVE_DIR = '_fluxfiles/audit/archive/';
+    /** Longest text field kept in an S3 object header, in bytes. */
+    private const HEADER_BYTES = 1024;
     private const MAX_AUDIT_BYTES = 5 * 1024 * 1024; // 5MB rotation threshold
     private const AUDIT_KEEP_LINES = 5000; // Keep last N entries after rotation
 
@@ -112,7 +114,7 @@ class StorageMetadataHandler implements
                 // content-header carry-over that a REPLACE self-copy needs.
                 $known = $this->s3Known[$disk . "\0" . $key] ?? null;
                 unset($this->s3Known[$disk . "\0" . $key]);
-                $head = $known === null ? $this->headS3($disk, $key) : null;
+                $head = $known === null ? $this->headS3ForSave($disk, $key) : null;
                 $existing = $known ?? ($head !== null ? $this->metaFromS3Headers($head['Metadata'] ?? []) : []);
                 $merged = self::mergeFields($existing, $data);
                 // The headers ARE the metadata, and changing them costs a server-side
@@ -120,12 +122,14 @@ class StorageMetadataHandler implements
                 if ($known === null && $head === null || $this->s3Headers($existing) !== $this->s3Headers($merged)) {
                     $this->saveToS3($disk, $key, $merged, $head);
                 }
+                $indexData = $this->keepUncutIndexFields($disk, $key, $data, $existing, $merged);
             } else {
                 $existing = $this->get($disk, $key) ?? [];
                 $merged = self::mergeFields($existing, $data);
                 $this->saveToLocal($disk, $key, $merged);
+                $indexData = $merged;
             }
-            $this->updateIndex($disk, $key, $merged);
+            $this->updateIndex($disk, $key, $indexData);
         } finally {
             $this->releaseIndexLock($disk);
         }
@@ -134,12 +138,50 @@ class StorageMetadataHandler implements
     /**
      * $data over $existing, where null means "not provided: keep what is stored"
      * (what DbMetadataHandler's `??` does) and '' clears. A plain array_merge let a
-     * partial PUT /metadata blank every text field it did not send. A null for a
-     * field with nothing stored is still recorded, so the record keeps its shape.
+     * partial PUT /metadata blank every text field it did not send.
      */
     private static function mergeFields(array $existing, array $data): array
     {
-        return array_merge($existing, array_filter($data, static fn ($v) => $v !== null)) + $data;
+        return array_merge($existing, array_filter($data, static fn ($v) => $v !== null));
+    }
+
+    /**
+     * S3 headers hold at most HEADER_BYTES of a field, the index holds all of it.
+     * For a text field this save() did not send, drop the header's cut copy from
+     * the index update so the full value stays searchable. Only when the header is
+     * exactly the cut form of the indexed value: otherwise the header wins.
+     */
+    private function keepUncutIndexFields(string $disk, string $key, array $data, array $existing, array $merged): array
+    {
+        $entry = $this->loadIndex($disk)[$key] ?? [];
+        foreach (MetadataFields::TEXT as $field) {
+            $full = $entry[$field] ?? null;
+            $header = $existing[$field] ?? null;
+            if (!isset($data[$field]) && is_string($full) && is_string($header)
+                && $full !== $header && self::cutHeader($full) === $header) {
+                unset($merged[$field]);
+            }
+        }
+        return $merged;
+    }
+
+    /** Never ends inside a multibyte character: a half one broke the JSON response. */
+    private static function cutHeader(string $value): string
+    {
+        return mb_strcut($value, 0, self::HEADER_BYTES, 'UTF-8');
+    }
+
+    /**
+     * A header value as valid UTF-8. Objects written before cutHeader() can end in
+     * half a character, which is dropped; other invalid bytes are replaced.
+     */
+    private static function headerText(?string $value): ?string
+    {
+        if ($value === null || mb_check_encoding($value, 'UTF-8')) {
+            return $value;
+        }
+        $trimmed = (string) preg_replace('/[\xC2-\xF4][\x80-\xBF]{0,2}$/', '', $value);
+        return mb_check_encoding($trimmed, 'UTF-8') ? $trimmed : mb_scrub($value, 'UTF-8');
     }
 
     /**
@@ -1202,14 +1244,32 @@ class StorageMetadataHandler implements
         }
     }
 
+    /**
+     * headS3() for a read-merge-write: null only when the object does not exist.
+     * Any other failure throws, because writing without the stored headers would
+     * blank every omitted field and the owner.
+     */
+    private function headS3ForSave(string $disk, string $key): ?\Aws\Result
+    {
+        $client = $this->diskManager->s3Client($disk);
+        try {
+            return $client->headObject(['Bucket' => $this->diskManager->config($disk)['bucket'] ?? '', 'Key' => $key]);
+        } catch (\Aws\Exception\AwsException $e) {
+            if ($e->getStatusCode() === 404) {
+                return null;
+            }
+            throw $e;
+        }
+    }
+
     /** The five header-backed fields as the S3 `Metadata` map. @return array<string,string> */
     private function s3Headers(array $data): array
     {
         return [
-            'fm-title' => substr((string) ($data['title'] ?? ''), 0, 1024),
-            'fm-alt' => substr((string) ($data['alt_text'] ?? ''), 0, 1024),
-            'fm-caption' => substr((string) ($data['caption'] ?? ''), 0, 1024),
-            'fm-tags' => substr((string) ($data['tags'] ?? ''), 0, 1024),
+            'fm-title' => self::cutHeader((string) ($data['title'] ?? '')),
+            'fm-alt' => self::cutHeader((string) ($data['alt_text'] ?? '')),
+            'fm-caption' => self::cutHeader((string) ($data['caption'] ?? '')),
+            'fm-tags' => self::cutHeader((string) ($data['tags'] ?? '')),
             'fm-uploaded-by' => self::encodeOwnerHeader((string) ($data['uploaded_by'] ?? '')),
         ];
     }
@@ -1227,9 +1287,9 @@ class StorageMetadataHandler implements
             return '';
         }
         if (preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/', $owner) === 1 && !str_starts_with($owner, 'b64:')) {
-            return substr($owner, 0, 1024);
+            return substr($owner, 0, self::HEADER_BYTES);
         }
-        return 'b64:' . base64_encode(substr($owner, 0, 760));
+        return 'b64:' . base64_encode(mb_strcut($owner, 0, 760, 'UTF-8'));
     }
 
     public static function decodeOwnerHeader(?string $value): ?string
@@ -1320,11 +1380,11 @@ class StorageMetadataHandler implements
     {
         $uploadedBy = self::decodeOwnerHeader(isset($meta['fm-uploaded-by']) ? (string) $meta['fm-uploaded-by'] : null);
         return [
-            'title' => $meta['fm-title'] ?? null,
-            'alt_text' => $meta['fm-alt'] ?? null,
-            'caption' => $meta['fm-caption'] ?? null,
-            'tags' => $meta['fm-tags'] ?? null,
-            'uploaded_by' => $uploadedBy,
+            'title' => self::headerText($meta['fm-title'] ?? null),
+            'alt_text' => self::headerText($meta['fm-alt'] ?? null),
+            'caption' => self::headerText($meta['fm-caption'] ?? null),
+            'tags' => self::headerText($meta['fm-tags'] ?? null),
+            'uploaded_by' => self::headerText($uploadedBy),
         ];
     }
 

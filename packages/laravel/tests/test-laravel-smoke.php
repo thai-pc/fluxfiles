@@ -1807,12 +1807,14 @@ test('PUT /metadata is a partial update: an omitted field is kept, "" clears it'
     $ctrl = freshController();
     $auth = bearer(['perms' => ['read', 'write']]);
     $key = ['disk' => 'local', 'key' => 'docs/meta-partial.txt'];
-    // input() here does what Laravel's global ConvertEmptyStringsToNull does; the raw body keeps "".
+    // input() here does what Laravel's global TrimStrings + ConvertEmptyStringsToNull
+    // do (tags elements included); the raw body keeps what was sent.
     $put = fn (array $fields) => $ctrl->saveMetadata(new class ('PUT', $key + $fields, $auth) extends Request {
         public function input(?string $key = null, $default = null)
         {
+            $clean = static fn ($v) => is_string($v) ? (trim($v) === '' ? null : trim($v)) : $v;
             $value = parent::input($key, $default);
-            return $value === '' ? null : $value;
+            return is_array($value) ? array_map($clean, $value) : $clean($value);
         }
     });
     $stored = fn () => $ctrl->getMetadata(new Request('GET', $key, $auth))->getData()['data'];
@@ -1826,6 +1828,42 @@ test('PUT /metadata is a partial update: an omitted field is kept, "" clears it'
     foreach (['title' => 'T2', 'caption' => ''] + $all as $field => $value) {
         assertEqual($value, $stored()[$field] ?? null, "clear: {$field}");
     }
+    $put($all);
+    assertEqual(200, $put(['title' => ''])->getStatusCode(), 'clear the title alone');
+    foreach (['title' => ''] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "title alone: {$field}");
+    }
+    $put($all);
+    assertEqual(200, $put(['title' => '  padded  ', 'alt_text' => "  \t "])->getStatusCode(), 'whitespace');
+    assertEqual('padded', $stored()['title'], 'trimmed as before');
+    assertEqual('', $stored()['alt_text'], 'whitespace only clears');
+    // A tags list is only normalised by core >= the release that added MetadataFields.
+    if (class_exists(\FluxFiles\MetadataFields::class)) {
+        assertEqual(200, $put(['tags' => ['a', ' ']])->getStatusCode(), 'a blank tag (null after the middleware) is not a 422');
+        assertEqual('a', $stored()['tags'], 'blank tag dropped');
+    }
+});
+
+test('PUT /metadata from a form post: a sent "" clears, an unsent field is kept', function () {
+    $ctrl = freshController();
+    $auth = bearer(['perms' => ['read', 'write']]);
+    $key = ['disk' => 'local', 'key' => 'docs/meta-form.txt'];
+    $ctrl->saveMetadata(new Request('PUT', $key + ['title' => 'T', 'alt_text' => 'A', 'caption' => 'C'], $auth));
+    // No JSON body; the fields are in post(), already converted by the middleware.
+    $r = $ctrl->saveMetadata(new class ('PUT', $key + ['title' => 'F', 'caption' => null], $auth) extends Request {
+        public function getContent(): string
+        {
+            return 'title=F&caption=';
+        }
+
+        public function post(): array
+        {
+            return $this->all();
+        }
+    });
+    assertEqual(200, $r->getStatusCode(), 'saved');
+    $got = $ctrl->getMetadata(new Request('GET', $key, $auth))->getData()['data'];
+    assertEqual(['F', 'A', ''], [$got['title'], $got['alt_text'], $got['caption']], 'fields');
 });
 
 test('L12: assets are immutable when versioned (?v=), else ETag + a real 304', function () use ($ffTmp) {

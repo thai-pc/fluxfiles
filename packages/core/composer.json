@@ -32,7 +32,7 @@
         "maennchen/zipstream-php": "^3.1"
     },
     "conflict": {
-        "fluxfiles/laravel": "<1.0.3",
+        "fluxfiles/laravel": "<1.2.1",
         "fluxfiles/share": "<1.4.0",
         "fluxfiles/intake": "<1.5.0",
         "fluxfiles/legal-hold": "<1.2.0",

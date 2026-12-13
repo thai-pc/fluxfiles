@@ -1021,6 +1021,37 @@ class FluxFilesController
         }
     }
 
+    /**
+     * The text fields of a metadata write: null = keep the stored value, '' = clear.
+     * Values come from input(), so TrimStrings and the app's exceptions to it apply.
+     * ConvertEmptyStringsToNull also turns a "" (or whitespace-only) value into null,
+     * so the raw JSON body decides whether a null was sent as a string.
+     *
+     * @return array<string,mixed>
+     */
+    private function metadataInput(Request $request): array
+    {
+        $json = \FluxFiles\AuditPolicy::decodeBody((string) $request->getContent());
+        $form = (array) $request->post();
+        $data = [];
+        foreach (['title', 'alt_text', 'caption', 'tags'] as $field) {
+            $value = null;
+            // A form field has no null, so one that was sent empty is a "".
+            $sentText = array_key_exists($field, $json) ? is_string($json[$field]) : array_key_exists($field, $form);
+            if (array_key_exists($field, $json) || array_key_exists($field, $form)) {
+                $value = $request->input($field);
+                if ($value === null && $sentText) {
+                    $value = '';
+                }
+                if (is_array($value)) {
+                    $value = array_map(static fn ($v) => $v ?? '', $value);
+                }
+            }
+            $data[$field] = $value;
+        }
+        return $data;
+    }
+
     public function saveMetadata(Request $request): JsonResponse
     {
         try {
@@ -1043,15 +1074,7 @@ class FluxFilesController
             $key = $claims->scopePath((string) $key);
             $key = $fm->assertCanModifyScopedPath($disk, $key);
 
-            // The raw JSON body, not input(): Laravel's ConvertEmptyStringsToNull turns
-            // the "" that clears a field into null, which means "keep it".
-            $body = \FluxFiles\AuditPolicy::decodeBody((string) $request->getContent()) + $request->post();
-            $data = [
-                'title'    => $body['title'] ?? null,
-                'alt_text' => $body['alt_text'] ?? null,
-                'caption'  => $body['caption'] ?? null,
-                'tags'     => $body['tags'] ?? null,
-            ];
+            $data = $this->metadataInput($request);
             // Text or null only (422 invalid_metadata), as core does. Guarded: the
             // check is newer than this package's core floor.
             if (class_exists(\FluxFiles\MetadataFields::class)) {

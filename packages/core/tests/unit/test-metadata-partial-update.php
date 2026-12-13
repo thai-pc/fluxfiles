@@ -60,8 +60,9 @@ $conn = new Connection('sqlite:' . $root . '/meta.sqlite3');
 // An in-memory bucket: user metadata lives in the object's headers.
 $s3 = new DiskManager(['s3' => ['driver' => 's3', 'bucket' => 'b', 'region' => 'us-east-1', 'key' => 'k', 'secret' => 's']]);
 $bucket = [];
+$headStatus = null; // set to make HeadObject fail with that status
 $s3->s3Client('s3')->getHandlerList()->setHandler(
-    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket) {
+    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus) {
         $k = (string) ($cmd['Key'] ?? '');
         $missing = fn () => Create::rejectionFor(new S3Exception('missing', $cmd, ['response' => new Response(404), 'code' => 'NoSuchKey']));
         switch ($cmd->getName()) {
@@ -73,6 +74,9 @@ $s3->s3Client('s3')->getHandlerList()->setHandler(
                 $bucket[$k] = ['body' => $bucket[$src]['body'], 'meta' => $cmd['Metadata'] ?? $bucket[$src]['meta']];
                 return Create::promiseFor(new Result([]));
             case 'HeadObject':
+                if ($headStatus !== null) {
+                    return Create::rejectionFor(new S3Exception('down', $cmd, ['response' => new Response($headStatus), 'code' => 'SlowDown']));
+                }
                 return isset($bucket[$k])
                     ? Create::promiseFor(new Result(['ContentLength' => strlen($bucket[$k]['body']), 'Metadata' => $bucket[$k]['meta']]))
                     : $missing();
@@ -138,6 +142,12 @@ foreach ($backends as $name => [$repo, $disk]) {
         $check($repo, $disk, array_merge($all, ['tags' => '']), 'empty list');
     });
 
+    test("{$name}: clearing the title alone leaves the rest", function () use ($repo, $disk, $all, $check) {
+        $repo->save($disk, 'a.jpg', $all);
+        $repo->save($disk, 'a.jpg', MetadataFields::fromInput(['title' => '']));
+        $check($repo, $disk, array_merge($all, ['title' => '']), 'title only');
+    });
+
     test("{$name}: owner and file facts survive a text edit", function () use ($repo, $disk) {
         $repo->save($disk, 'a.jpg', MetadataFields::fromInput(['caption' => 'z']));
         $row = $repo->getBulk($disk, ['a.jpg'])['a.jpg'];
@@ -147,6 +157,55 @@ foreach ($backends as $name => [$repo, $disk]) {
         assertEqual(true, $repo->findByHash($disk, 'h1') !== null, 'hash');
     });
 }
+
+echo "\ns3 headers\n";
+[$repo] = $backends['s3'];
+$long = str_repeat("\u{1EA2}", 600); // 3 bytes each: 1024 falls inside a character
+$cut = str_repeat("\u{1EA2}", 341);
+$repo->save('s3', 'a.jpg', ['title' => $long, 'alt_text' => 'A', 'caption' => 'C', 'tags' => 't', 'uploaded_by' => 'alice']);
+
+test('s3: a long value is cut between characters and GET stays valid JSON', function () use ($repo, $cut) {
+    $got = $repo->get('s3', 'a.jpg');
+    assertEqual($cut, $got['title'], 'title');
+    assertEqual(true, json_encode($got) !== false, 'encodes');
+});
+
+test('s3: a partial save keeps the full value in the index', function () use ($repo, $long) {
+    $repo->save('s3', 'a.jpg', MetadataFields::fromInput(['caption' => 'C2']));
+    $row = $repo->getBulk('s3', ['a.jpg'])['a.jpg'];
+    assertEqual($long, $row['title'], 'index title');
+    assertEqual('C2', $row['caption'], 'index caption');
+});
+
+test('s3: the header wins over an index value it was not cut from', function () use ($repo, &$bucket) {
+    $bucket['a.jpg']['meta']['fm-title'] = 'changed outside';
+    $repo->save('s3', 'a.jpg', ['caption' => 'C3']);
+    assertEqual('changed outside', $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'index title');
+});
+
+test('s3: a header already cut inside a character reads without it', function () use ($repo, &$bucket, $long, $cut) {
+    $bucket['a.jpg']['meta']['fm-title'] = substr($long, 0, 1024);
+    $bucket['a.jpg']['meta']['fm-caption'] = "bad \xff byte";
+    $got = $repo->get('s3', 'a.jpg');
+    assertEqual($cut, $got['title'], 'title');
+    assertEqual('bad ? byte', $got['caption'], 'caption');
+    assertEqual(true, json_encode($got) !== false, 'encodes');
+});
+
+test('s3: a failed HEAD (not 404) fails the save and writes nothing', function () use ($repo, &$bucket, &$headStatus) {
+    $before = $bucket;
+    $headStatus = 503;
+    $threw = false;
+    try {
+        $repo->save('s3', 'a.jpg', ['title' => 'new']);
+    } catch (\Aws\Exception\AwsException $e) {
+        $threw = true;
+    } finally {
+        $headStatus = null;
+    }
+    assertEqual(true, $threw, 'threw');
+    assertEqual($before, $bucket, 'bucket unchanged');
+});
 
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
 foreach ($it as $file) {
