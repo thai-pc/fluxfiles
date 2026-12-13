@@ -1,0 +1,38 @@
+<div class="ff-modal-overlay" x-show="showTrash" x-transition @click.self="closeTrash()" style="z-index:60;" x-cloak>
+    <div class="ff-trash-modal" role="dialog" aria-modal="true" :aria-label="t('trash.title')" @keydown.escape.window="showTrash && closeTrash()">
+        <div class="ff-activity-head">
+            <h3 x-text="t('trash.title')"></h3>
+            <div style="display:flex;align-items:center;gap:8px;">
+                <button class="ff-btn ff-btn-ghost" @click="emptyTrashAll()" :disabled="trashLoading || trashEntries.length === 0" x-text="t('trash.empty')"></button>
+                <button class="ff-activity-close" @click="closeTrash()" :aria-label="t('common.close')">&times;</button>
+            </div>
+        </div>
+        <p class="ff-activity-note" x-text="t('trash.note')"></p>
+        <div class="ff-activity-body">
+            <p class="ff-new-folder-error" x-show="trashError" x-text="trashError"></p>
+            <div x-show="trashLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
+            <div x-show="!trashLoading && !trashError && trashEntries.length === 0" class="ff-activity-state" x-text="t('trash.empty_state')"></div>
+            <table class="ff-activity-table" x-show="!trashLoading && trashEntries.length > 0">
+                <thead>
+                    <tr>
+                        <th x-text="t('trash.col_name')"></th>
+                        <th x-text="t('trash.col_deleted')"></th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <template x-for="(e, i) in trashEntries" :key="e.trash_id">
+                        <tr>
+                            <td class="ff-activity-file" :title="e.original_key" x-text="e.name"></td>
+                            <td x-text="formatDate(e.deleted_at)"></td>
+                            <td style="text-align:end;white-space:nowrap;">
+                                <button class="ff-btn ff-btn-ghost" @click="restoreItem(e.trash_id)" x-text="t('trash.restore')"></button>
+                                <button class="ff-btn ff-btn-ghost ff-trash-purge" @click="purgeItem(e.trash_id)" x-text="t('trash.delete_forever')"></button>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

@@ -142,6 +142,8 @@
       activityEntries: [],
       activityLoading: false,
       activityError: "",
+      _activitySeq: 0,
+      // only the newest list read may paint (a slow one for older filters must not)
       activityFilter: { action: "", path: "", from: "", to: "" },
       auditExportBusy: false,
       // Integrity tools (audit-export module)
@@ -166,12 +168,17 @@
     methods: {
       // disk was read at click time (the stub), not after the chunk loaded.
       async _openActivity(disk) {
+        if (disk !== this.auditDisk) {
+          this.fixityResult = this.chainResult = null;
+          this.fixityError = this.chainError = "";
+        }
         this.auditDisk = disk;
         this.showActivity = true;
         this.activityError = "";
         await this.loadActivity();
       },
       async loadActivity() {
+        const seq = ++this._activitySeq;
         this.activityLoading = true;
         this.activityError = "";
         try {
@@ -188,12 +195,14 @@
             if (!isNaN(t)) q.set("to", String(Math.floor(t / 1e3)));
           }
           const data = await this.api("GET", "/api/fm/audit?" + q.toString());
+          if (seq !== this._activitySeq) return;
           this.activityEntries = Array.isArray(data) ? data : [];
         } catch (e) {
+          if (seq !== this._activitySeq) return;
           this.activityError = e.message || this.t("error.generic");
           this.activityEntries = [];
         } finally {
-          this.activityLoading = false;
+          if (seq === this._activitySeq) this.activityLoading = false;
         }
       },
       closeActivity() {
@@ -239,10 +248,13 @@
         if (this.fixityBusy) return;
         this.fixityBusy = true;
         this.fixityError = "";
+        const disk = this.auditDisk;
         try {
-          this.fixityResult = await this.api("POST", "/api/fm/fixity/check", { disk: this.auditDisk });
+          const result = await this.api("POST", "/api/fm/fixity/check", { disk });
+          if (disk === this.auditDisk) this.fixityResult = result;
           this.loadActivity();
         } catch (e) {
+          if (disk !== this.auditDisk) return;
           this.fixityResult = null;
           this.fixityError = e.message || this.t("error.generic");
         } finally {
@@ -253,9 +265,12 @@
         if (this.chainBusy) return;
         this.chainBusy = true;
         this.chainError = "";
+        const disk = this.auditDisk;
         try {
-          this.chainResult = await this.api("GET", "/api/fm/audit/verify?disk=" + encodeURIComponent(this.auditDisk));
+          const result = await this.api("GET", "/api/fm/audit/verify?disk=" + encodeURIComponent(disk));
+          if (disk === this.auditDisk) this.chainResult = result;
         } catch (e) {
+          if (disk !== this.auditDisk) return;
           this.chainResult = null;
           this.chainError = e.message || this.t("error.generic");
         } finally {

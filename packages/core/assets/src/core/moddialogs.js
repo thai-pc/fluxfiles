@@ -4,61 +4,19 @@
 export function moduleDialogs() {
     return {
         // ── Version history (paid `versioning` module) ────────────────────────
+        // The panel (list, restore) is the lazy chunk assets/src/features/versions.
         showVersions: false,
-        versionTarget: null,        // the file the panel was opened for
-        versionEntries: [],
-        versionsLoading: false,
-        versionsError: '',
-        versionsErrorCode: '',
+        _versionsOpening: false,    // a chunk load is in flight: a second click must not open twice
 
-        openVersionHistory(item) {
-            if (!item || item.type === 'dir') return;
-            this.versionTarget = item;
-            this.showVersions = true;
-            this.versionsError = '';
-            this.versionsErrorCode = '';
-            this.loadVersions();
+        // The file and the disk are read at click time, not after the chunk loaded.
+        async openVersionHistory(item) {
+            if (!item || item.type === 'dir' || this._versionsOpening) return;
+            const disk = this.currentDisk;
+            this._versionsOpening = true;
+            let ok;
+            try { ok = await this.ensureFeature('versions', ['_openVersionHistory', 'restoreVersion']); } finally { this._versionsOpening = false; }
+            if (ok) this._openVersionHistory(item, disk);
         },
-
-        closeVersions() {
-            this.showVersions = false;
-        },
-
-        async loadVersions() {
-            if (!this.versionTarget) return;
-            this.versionsLoading = true;
-            this.versionsError = '';
-            this.versionsErrorCode = '';
-            try {
-                const data = await this.api('GET', '/api/fm/versions?disk=' + encodeURIComponent(this.currentDisk)
-                    + '&path=' + encodeURIComponent(this.versionTarget.key));
-                this.versionEntries = Array.isArray(data.versions) ? data.versions : [];
-            } catch (e) {
-                this.versionEntries = [];
-                this.versionsError = e.message || this.t('error.generic');
-                this.versionsErrorCode = e.code || '';
-            } finally {
-                this.versionsLoading = false;
-            }
-        },
-
-        async restoreVersion(id) {
-            if (!this.versionTarget) return;
-            if (!window.confirm(this.t('versions.restore_confirm'))) return;
-            try {
-                await this.api('POST', '/api/fm/versions/restore', {
-                    disk: this.currentDisk, path: this.versionTarget.key, version_id: id,
-                });
-                this.showToast(this.t('versions.restored'), 'success');
-                this.postMessage('FM_EVENT', { event: 'version:restored', key: this.versionTarget.key, version_id: id });
-                await this.loadVersions();
-                this.loadFiles();
-            } catch (e) {
-                this.showToast(e.message || this.t('error.generic'), 'error', 4000);
-            }
-        },
-
-        get versionsErrorIsInstall() { return this._isInstallError(this.versionsErrorCode); },
 
         // ── AI Vision (paid `ai` module: bg-remove / upscale / smart-crop) ────
         // Paid `ai` module; gated the same way as every other paid module.

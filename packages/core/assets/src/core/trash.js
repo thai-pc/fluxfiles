@@ -1,4 +1,4 @@
-// Trash (soft-delete) and URL import.
+// Trash (soft-delete: the panel is the lazy chunk features/trash) and URL import.
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 export function trashImport() {
@@ -55,63 +55,15 @@ export function trashImport() {
             }
         },
 
+        // The panel (list, restore, delete forever, empty) is the lazy chunk assets/src/features/trash;
+        // this stub loads it on first use. The disk is read at click time, not after the load.
         async openTrash() {
-            this.showTrash = true;
-            this.trashError = '';
-            await this.loadTrash();
-        },
-
-        async loadTrash() {
-            this.trashLoading = true;
-            this.trashError = '';
-            try {
-                const data = await this.api('GET', '/api/fm/trash/list?disk=' + encodeURIComponent(this.currentDisk));
-                this.trashEntries = Array.isArray(data) ? data : [];
-            } catch (e) {
-                this.trashError = e.message || this.t('error.generic');
-                this.trashEntries = [];
-            } finally {
-                this.trashLoading = false;
-            }
-        },
-
-        closeTrash() {
-            this.showTrash = false;
-        },
-
-        async restoreItem(id) {
-            try {
-                const r = await this.api('POST', '/api/fm/trash/restore', { disk: this.currentDisk, trash_id: id });
-                this.showToast(this.t('trash.restored'), 'success');
-                this.postMessage('FM_EVENT', { event: 'restore:done', key: r && r.key });
-                await this.loadTrash();
-                this.loadFiles();
-                this.loadQuota();
-            } catch (e) {
-                this.showToast(e.message || this.t('error.generic'), 'error', 4000);
-            }
-        },
-
-        async purgeItem(id) {
-            try {
-                await this.api('POST', '/api/fm/trash/purge', { disk: this.currentDisk, trash_id: id });
-                this.showToast(this.t('trash.purged'), 'success');
-                await this.loadTrash();
-                this.loadQuota();
-            } catch (e) {
-                this.showToast(e.message || this.t('error.generic'), 'error', 4000);
-            }
-        },
-
-        async emptyTrashAll() {
-            try {
-                await this.api('POST', '/api/fm/trash/empty', { disk: this.currentDisk });
-                this.showToast(this.t('trash.emptied'), 'success');
-                await this.loadTrash();
-                this.loadQuota();
-            } catch (e) {
-                this.showToast(e.message || this.t('error.generic'), 'error', 4000);
-            }
+            if (this._trashOpening) return;
+            const disk = this.currentDisk;
+            this._trashOpening = true;
+            let ok;
+            try { ok = await this.ensureFeature('trash', ['_openTrash', 'restoreItem', 'purgeItem', 'emptyTrashAll']); } finally { this._trashOpening = false; }
+            if (ok) await this._openTrash(disk);
         },
     };
 }
