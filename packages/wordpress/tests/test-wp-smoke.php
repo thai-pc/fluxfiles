@@ -2801,6 +2801,42 @@ test('A-H4: /attach resolves the key through the user\'s token — system path /
     }
 });
 
+test('/attach under owner_only refuses when the owner cannot be read (strict, not get())', function () use ($ffPut) {
+    // A failed HEAD makes get() answer null, which read as "no owner". Core tells the two apart since 1.14.
+    if (!interface_exists(\FluxFiles\Metadata\StrictRead::class)) {
+        return;
+    }
+    $GLOBALS['WP_OPTIONS']['_test_user_id'] = 9101;
+    $GLOBALS['WP_POSTS'] = [];
+    $key = 'att-' . uniqid() . '/unreadable.jpg';
+    $ffPut($key);
+    $api = new FluxFilesApi();
+    $ref = new ReflectionClass($api);
+    $disks = $ref->getProperty('diskManager');
+    $disks->setAccessible(true);
+    $repo = $ref->getProperty('metaRepo');
+    $repo->setAccessible(true);
+    $repo->setValue($api, new class ($disks->getValue($api)) extends \FluxFiles\StorageMetadataHandler {
+        public function get(string $disk, string $key): ?array
+        {
+            return null;
+        }
+
+        public function getStrict(string $disk, string $key): ?array
+        {
+            throw new \RuntimeException('HeadObject failed');
+        }
+    });
+    try {
+        add_filter('fluxfiles_token_overrides', function ($o) { $o['owner_only'] = true; return $o; });
+        $r = $api->handleAttach(new WP_REST_Request(['key' => $key, 'disk' => 'local']));
+        assertTrue($r->get_status() >= 400, 'refused: ' . json_encode($r->get_data()));
+        assertEqual(0, count($GLOBALS['WP_POSTS']), 'no attachment created');
+    } finally {
+        $GLOBALS['WP_FILTERS'] = [];
+    }
+});
+
 test('N11: renaming a missing file is a 404 not_found envelope (core parity)', function () {
     $GLOBALS['WP_OPTIONS']['_test_user_id'] = 9101;
     $r = (new FluxFilesApi())->handleRename(new WP_REST_Request(['disk' => 'local', 'path' => 'ghost-' . uniqid() . '.txt', 'name' => 'x.txt']));

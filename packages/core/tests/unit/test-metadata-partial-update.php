@@ -65,8 +65,10 @@ $bucket = [];
 $headStatus = null; // set to make HeadObject fail with that status
 $failHead = 0;      // make only the Nth HeadObject from now fail (400: the SDK does not retry it)
 $heads = 0;
+$listDenied = false;
+$missingStatus = 404; // what HeadObject answers for a key that does not exist
 $s3->s3Client('s3')->getHandlerList()->setHandler(
-    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus, &$failHead, &$heads) {
+    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus, &$failHead, &$heads, &$listDenied, &$missingStatus) {
         $k = (string) ($cmd['Key'] ?? '');
         $missing = fn () => Create::rejectionFor(new S3Exception('missing', $cmd, ['response' => new Response(404), 'code' => 'NoSuchKey']));
         switch ($cmd->getName()) {
@@ -90,7 +92,7 @@ $s3->s3Client('s3')->getHandlerList()->setHandler(
                 }
                 return isset($bucket[$k])
                     ? Create::promiseFor(new Result(['ContentLength' => strlen($bucket[$k]['body']), 'Metadata' => $bucket[$k]['meta']]))
-                    : $missing();
+                    : ($missingStatus === 404 ? $missing() : Create::rejectionFor(new S3Exception('denied', $cmd, ['response' => new Response($missingStatus), 'code' => 'Forbidden'])));
             case 'GetObject':
                 return isset($bucket[$k])
                     ? Create::promiseFor(new Result(['Body' => \GuzzleHttp\Psr7\Utils::streamFor($bucket[$k]['body'])]))
@@ -100,6 +102,9 @@ $s3->s3Client('s3')->getHandlerList()->setHandler(
                 return Create::promiseFor(new Result([]));
             case 'ListObjects':
             case 'ListObjectsV2':
+                if ($listDenied) {
+                    return Create::rejectionFor(new S3Exception('denied', $cmd, ['response' => new Response(403), 'code' => 'AccessDenied']));
+                }
                 $found = array_values(array_filter(array_keys($bucket), fn ($key) => str_starts_with((string) $key, (string) ($cmd['Prefix'] ?? ''))));
                 // No `Contents` key at all when empty, like S3: flysystem tests for it.
                 return Create::promiseFor(new Result($found === [] ? ['KeyCount' => 0] : [
@@ -229,30 +234,48 @@ test('s3: a failed HEAD (not 404) fails the save and writes nothing', function (
     assertEqual($before, $bucket, 'bucket unchanged');
 });
 
-// AWS and LocalStack hand a non-ASCII header back as RFC 2047 encoded words.
-$word = static fn (string $v): string => '=?UTF-8?B?' . base64_encode($v) . '?=';
+// AWS and LocalStack hand a non-ASCII header back as an RFC 2047 encoded word of
+// the bytes read as Latin-1, i.e. double-encoded.
+$word = static fn (string $v): string => '=?UTF-8?B?' . base64_encode(mb_convert_encoding($v, 'UTF-8', 'ISO-8859-1')) . '?=';
 
-test('s3: encoded words are decoded on read and never replace the indexed text', function () use ($repo, &$bucket, $word, $long, $cut) {
-    $repo->save('s3', 'a.jpg', ['title' => "\u{1EA2}nh", 'alt_text' => $long, 'caption' => 'C', 'tags' => 't']);
-    $bucket['a.jpg']['meta']['fm-title'] = $word("\u{1EA2}nh");
-    $bucket['a.jpg']['meta']['fm-alt'] = $word(substr($cut, 0, 300)) . ' ' . $word(substr($cut, 300));
-    assertEqual("\u{1EA2}nh", $repo->get('s3', 'a.jpg')['title'], 'B');
-    assertEqual($cut, $repo->get('s3', 'a.jpg')['alt_text'], 'two words, split inside a character');
-    $repo->save('s3', 'a.jpg', ['caption' => 'C2']);
-    $row = $repo->getBulk('s3', ['a.jpg'])['a.jpg'];
-    assertEqual("\u{1EA2}nh", $row['title'], 'index title');
-    assertEqual($long, $row['alt_text'], 'index alt');
-    $bucket['a.jpg']['meta']['fm-title'] = '=?UTF-8?Q?=E1=BA=A2nh_m=E1=BB=9Bi?=';
-    assertEqual("\u{1EA2}nh m\u{1EDB}i", $repo->get('s3', 'a.jpg')['title'], 'Q');
+test('s3: an encoded word never replaces the indexed text, and is rewritten as it was', function () use ($repo, &$bucket, $word) {
+    $title = "Ti\u{1EBF}ng Vi\u{1EC7}t";
+    $repo->save('s3', 'a.jpg', ['title' => $title, 'alt_text' => 'A', 'caption' => 'C', 'tags' => 't']);
+    $bucket['a.jpg']['meta']['fm-title'] = $word($title);
+    assertEqual($word($title), $repo->get('s3', 'a.jpg')['title'], 'read as stored');
+    foreach (['C2', 'C3', 'C4'] as $caption) {
+        $repo->save('s3', 'a.jpg', ['caption' => $caption]);
+        assertEqual($word($title), $bucket['a.jpg']['meta']['fm-title'], "header after {$caption}");
+        assertEqual($title, $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], "index after {$caption}");
+    }
 });
 
-test('s3: an undecodable encoded word keeps the indexed text; a typed ASCII one is literal', function () use ($repo, &$bucket, $word) {
-    $repo->save('s3', 'a.jpg', ['title' => "\u{1EA2}nh"]);
-    $bucket['a.jpg']['meta']['fm-title'] = '=?UTF-8?B?***?=';
-    $repo->save('s3', 'a.jpg', ['caption' => 'C3']);
-    assertEqual("\u{1EA2}nh", $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'index title');
-    $bucket['a.jpg']['meta']['fm-title'] = $word('plain');
-    assertEqual($word('plain'), $repo->get('s3', 'a.jpg')['title'], 'ascii literal');
+// HeadObject under a prefix-conditioned ListBucket: 403, not 404, for a missing key.
+test('s3: a 403 HEAD reads as absent only when a listing shows no such object', function () use ($repo, &$bucket, &$headStatus, &$listDenied) {
+    $bucket['dir/child.jpg'] = ['body' => 'x', 'meta' => []];
+    $bucket['dir-x'] = ['body' => 'x', 'meta' => []];
+    $throws = static function (string $key) use ($repo): bool {
+        try {
+            $repo->getStrict('s3', $key);
+            return false;
+        } catch (\Aws\Exception\AwsException $e) {
+            return true;
+        }
+    };
+    try {
+        $headStatus = 403;
+        assertEqual(false, $throws('dir'), 'a folder path');
+        assertEqual(false, $throws('new.jpg'), 'a new target');
+        assertEqual(true, $throws('a.jpg'), 'the object exists');
+        $listDenied = true;
+        assertEqual(true, $throws('new.jpg'), 'listing denied too');
+        $listDenied = false;
+        $headStatus = 503;
+        assertEqual(true, $throws('new.jpg'), 'only a 403 is second-guessed');
+    } finally {
+        [$headStatus, $listDenied] = [null, false];
+        unset($bucket['dir/child.jpg'], $bucket['dir-x']);
+    }
 });
 
 test('s3: bookkeeping without a text field survives a failed HEAD without writing', function () use ($repo, &$bucket, &$headStatus) {
@@ -334,6 +357,17 @@ test('s3: a rename keeps the owner and title, or does not happen', function () u
         fn () => fn () => $fm('alice', false)->rename('s3', 'd/a.txt', 'b.txt'),
         fn ($error, $at) => assertEqual(['old', 'T', 'alice'], $object($error ? 'user/d/a.txt' : 'user/d/b.txt'), $at)
     );
+});
+
+test('s3: owner_only actions on a folder and a new target work where a missing key answers 403', function () use ($fm, $seed, &$missingStatus) {
+    $seed();
+    $missingStatus = 403;
+    try {
+        $fm('alice', true)->assertCanModifyScopedPath('s3', 'user/d');
+        $fm('alice', true)->assertCanModifyScopedPath('s3', 'user/d/save-as.jpg');
+    } finally {
+        $missingStatus = 404;
+    }
 });
 
 test('s3: owner_only never lets another user through', function () use ($fm, $eachHead, $object) {

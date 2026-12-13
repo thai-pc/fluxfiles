@@ -104,8 +104,36 @@ class StorageMetadataHandler implements
         if ($key === '' || !$this->isS3Compatible($disk) || $this->s3ClientOrNull($disk) === null) {
             return $this->get($disk, $key);
         }
-        $head = $this->headS3ForSave($disk, $key);
+        try {
+            $head = $this->headS3ForSave($disk, $key);
+        } catch (\Aws\Exception\AwsException $e) {
+            if ($e->getStatusCode() !== 403 || !$this->isAbsentByListing($disk, $key)) {
+                throw $e;
+            }
+            return null;
+        }
         return $head === null ? null : MetadataFields::coerce($this->metaFromS3Headers($head['Metadata'] ?? []));
+    }
+
+    /**
+     * Under a policy whose `s3:ListBucket` is conditioned on a prefix, HeadObject
+     * answers 403 instead of 404 for a key that does not exist (a folder path, a
+     * new "save as" target), while listing that prefix is allowed. True only when
+     * a listing shows there is no such object; a listing that fails proves nothing.
+     */
+    private function isAbsentByListing(string $disk, string $key): bool
+    {
+        try {
+            $result = $this->diskManager->s3Client($disk)->listObjectsV2([
+                'Bucket' => $this->diskManager->config($disk)['bucket'] ?? '',
+                'Prefix' => $key,
+                'MaxKeys' => 1,
+            ]);
+        } catch (\Aws\Exception\AwsException $e) {
+            return false;
+        }
+        // The key itself sorts before everything else that starts with it.
+        return (string) ($result['Contents'][0]['Key'] ?? '') !== $key;
     }
 
     public function save(string $disk, string $key, array $data): void
@@ -176,6 +204,11 @@ class StorageMetadataHandler implements
      * For a text field this save() did not send, drop the header's cut copy from
      * the index update so the full value stays searchable. Only when the header is
      * exactly the cut form of the indexed value: otherwise the header wins.
+     *
+     * Likewise an RFC 2047 encoded word, which is how AWS and LocalStack return a
+     * non-ASCII header: it must not replace the indexed text. It is deliberately
+     * not decoded: stores double-encode (the bytes are read as Latin-1), so one
+     * decode yields mojibake that the next rewrite stores and compounds.
      */
     private function keepUncutIndexFields(string $disk, string $key, array $data, array $existing, array $merged): array
     {
@@ -183,7 +216,6 @@ class StorageMetadataHandler implements
         foreach (MetadataFields::TEXT as $field) {
             $full = $entry[$field] ?? null;
             $header = $existing[$field] ?? null;
-            // An encoded word headerText() could not decode is never a better copy.
             if (!isset($data[$field]) && is_string($full) && is_string($header) && $full !== $header
                 && (self::cutHeader($full) === $header || stripos($header, '=?UTF-8?') === 0)) {
                 unset($merged[$field]);
@@ -199,41 +231,12 @@ class StorageMetadataHandler implements
     }
 
     /**
-     * S3 (AWS, LocalStack) returns a non-ASCII header as RFC 2047 encoded words.
-     * Decoded only when the whole value is encoded words that yield non-ASCII
-     * bytes: a server never encodes plain ASCII, so that was typed by a user.
-     */
-    private static function decodeEncodedWords(string $value): string
-    {
-        $word = '=\?UTF-8\?([BQ])\?([^?\s]*)\?=';
-        if (!preg_match('/^' . $word . '(?:\s+=\?UTF-8\?[BQ]\?[^?\s]*\?=)*$/i', $value)) {
-            return $value;
-        }
-        preg_match_all('/' . $word . '/i', $value, $words, PREG_SET_ORDER);
-        $out = '';
-        foreach ($words as [, $encoding, $text]) {
-            $bytes = strtoupper($encoding) === 'B'
-                ? base64_decode($text, true)
-                : quoted_printable_decode(str_replace('_', ' ', $text));
-            if ($bytes === false) {
-                return $value;
-            }
-            $out .= $bytes;
-        }
-        return preg_match('/[\x80-\xFF]/', $out) === 1 ? $out : $value;
-    }
-
-    /**
      * A header value as valid UTF-8. Objects written before cutHeader() can end in
      * half a character, which is dropped; other invalid bytes are replaced.
      */
     private static function headerText(?string $value): ?string
     {
-        if ($value === null) {
-            return null;
-        }
-        $value = self::decodeEncodedWords($value);
-        if (mb_check_encoding($value, 'UTF-8')) {
+        if ($value === null || mb_check_encoding($value, 'UTF-8')) {
             return $value;
         }
         $trimmed = (string) preg_replace('/[\xC2-\xF4][\x80-\xBF]{0,2}$/', '', $value);
