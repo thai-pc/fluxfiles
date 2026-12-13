@@ -1020,6 +1020,38 @@ test('config re-send: a token refreshed since the last config is not replaced by
   expect(await get(page, 'vm.token')).toBe(fresh);
 });
 
+test('config re-send with only a new token: later requests carry it', async ({ page }) => {
+  await setup(page);
+  await hostConfig(page);
+  const fresh = mintTokenWithClaims({ ...CLAIMS, iat: 1 });
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/api/fm/list')) sent.push(r.headers()['authorization']); });
+  await hostConfig(page, {}, fresh);
+  await expect.poll(() => sent.at(-1)).toBe(`Bearer ${fresh}`);
+  await vmEval(page, "vm.navigate('sub');");
+  await expect.poll(() => sent.length).toBeGreaterThan(1);
+  expect(sent.at(-1)).toBe(`Bearer ${fresh}`);
+});
+
+test('duplicate to trash: the dashboard reopened on another disk during the wait does not change the disk', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/fm/usage*', (r) => r.fulfill(ok({ quota: { used_bytes: 1, limit_bytes: 0, percent: 0, status: 'ok' }, file_count: 1, by_type: [], top_folders: [] })));
+  const save = await hold(page, /\/api\/fm\/metadata$/);
+  const trash = await hold(page, /\/api\/fm\/trash$/);
+  await select(page, 0);
+  await typeTitle(page, 't');
+  await vmEval(page, 'vm.loadFiles = () => {}; await vm.openUsage(); vm.trashDuplicate({ size: 1, files: [vm.files[0], vm.files[1]] }, vm.files[0]);');
+  const put = await save.at(0);
+  await vmEval(page, "vm.closeUsage(); vm.switchDisk('other'); await vm.openUsage(); vm.dupes = { total_wasted: 9, groups: [{ size: 9, count: 2, files: [{ key: 'a.txt' }, { key: 'c.txt' }] }] };");
+  await expect.poll(() => get(page, 'vm.usageDisk')).toBe('other');
+  await put.release(ok({}));
+  const sent = await trash.at(0);
+  expect(sent.body).toEqual({ disk: 'local', path: 'a.txt' });
+  await sent.release(ok({}));
+  // the newly opened panel is left as it was
+  expect(await get(page, '[vm.dupes.total_wasted, vm.dupes.groups.length, vm.dupes.groups[0].files.length]')).toEqual([9, 1, 2]);
+});
+
 // ── A metadata save that hangs ──────────────────────────────────────────────
 
 test('metadata: a hung save holds a move for 10 seconds, not for ever', async ({ page }) => {

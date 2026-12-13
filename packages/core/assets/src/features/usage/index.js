@@ -120,9 +120,10 @@ window.FluxFilesUI.__define('usage', {
             if (!group || group.files.length < 2) return;
             if (this._dupeTrashing[file.key]) return;
             this._dupeTrashing[file.key] = true;
+            const disk = this.usageDisk;    // the dashboard can be reopened on another disk during the wait
             try {
                 if (!await this._metaSettled()) return;
-                await this.api('POST', '/api/fm/trash', { disk: this.usageDisk, path: file.key });
+                await this.api('POST', '/api/fm/trash', { disk, path: file.key });
                 group.files = group.files.filter(f => f.key !== file.key);
                 group.count = group.files.length;
                 // The panel may have been reopened (the result dropped) while the request was out.
