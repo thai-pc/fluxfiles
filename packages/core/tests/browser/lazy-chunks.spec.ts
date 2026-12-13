@@ -826,7 +826,7 @@ test('trash: deleting a file does not load the chunk; the panel loads once for a
   const lists = countReq(page, /\/api\/fm\/trash\/list\?/);
   const trashes = countReq(page, /\/api\/fm\/trash$/, 'POST');
   await page.route('**/api/fm/trash/list*', (r) => r.fulfill(json(TRASH_BODY)));
-  await page.route('**/api/fm/trash', (r) => r.fulfill(json({ data: { ok: true }, error: null })));
+  // the soft-delete is NOT mocked: the real server trashes the file, so the card really leaves the list
   await openManager(page, mintToken());
   await page.waitForLoadState('networkidle');
   expect(chunks).toEqual([]);
