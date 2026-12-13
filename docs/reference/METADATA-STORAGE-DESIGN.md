@@ -8,6 +8,24 @@
 
 ---
 
+## Updating metadata (`PUT /api/fm/metadata`)
+
+The body is `{disk, key, title?, alt_text?, caption?, tags?}`, and it is a
+**partial update** on every backend (JSON sidecar, S3/R2 object metadata, `db`):
+
+| Sent as | Effect |
+|---------|--------|
+| field omitted, or `null` | the stored value is kept |
+| `""` (for `tags` also `[]`) | the field is cleared |
+| a string (for `tags` also a list of strings, stored `", "`-joined) | the field is replaced |
+
+Anything else is `422 invalid_metadata`. To remove the whole record use
+`DELETE /api/fm/metadata`. In core releases up to `core-v1.13.0` the JSON and
+S3/R2 backends blanked an omitted field instead, so a client that has to work
+with those should send all four fields.
+
+---
+
 ## Architecture
 
 ### 1. S3 / R2 / BYOB (S3-compatible) — Metadata in Object Metadata

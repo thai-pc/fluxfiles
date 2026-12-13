@@ -1043,17 +1043,23 @@ class FluxFilesController
             $key = $claims->scopePath((string) $key);
             $key = $fm->assertCanModifyScopedPath($disk, $key);
 
+            // The raw JSON body, not input(): Laravel's ConvertEmptyStringsToNull turns
+            // the "" that clears a field into null, which means "keep it".
+            $body = \FluxFiles\AuditPolicy::decodeBody((string) $request->getContent()) + $request->post();
             $data = [
-                'title'    => $request->input('title'),
-                'alt_text' => $request->input('alt_text'),
-                'caption'  => $request->input('caption'),
-                'tags'     => $request->input('tags'),
+                'title'    => $body['title'] ?? null,
+                'alt_text' => $body['alt_text'] ?? null,
+                'caption'  => $body['caption'] ?? null,
+                'tags'     => $body['tags'] ?? null,
             ];
             // Text or null only (422 invalid_metadata), as core does. Guarded: the
             // check is newer than this package's core floor.
             if (class_exists(\FluxFiles\MetadataFields::class)) {
                 $data = \FluxFiles\MetadataFields::fromInput($data);
             }
+            // Only the fields that were sent: an omitted one keeps its stored value.
+            // Dropped here because an older core's file storage blanks a field on null.
+            $data = array_filter($data, static fn ($v) => $v !== null);
 
             $this->metaRepo->save($disk, $key, $data);
             $this->metaRepo->syncToS3Tags($disk, $key, $data, $this->diskManager);

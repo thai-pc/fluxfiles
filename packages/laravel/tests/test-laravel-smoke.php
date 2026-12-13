@@ -1803,6 +1803,31 @@ test('L11b: PUT /metadata refuses non-text fields (422 invalid_metadata) and joi
     assertEqual('a, b', $r->getData()['data']['tags'] ?? null, 'tags stored joined with ", "');
 });
 
+test('PUT /metadata is a partial update: an omitted field is kept, "" clears it', function () {
+    $ctrl = freshController();
+    $auth = bearer(['perms' => ['read', 'write']]);
+    $key = ['disk' => 'local', 'key' => 'docs/meta-partial.txt'];
+    // input() here does what Laravel's global ConvertEmptyStringsToNull does; the raw body keeps "".
+    $put = fn (array $fields) => $ctrl->saveMetadata(new class ('PUT', $key + $fields, $auth) extends Request {
+        public function input(?string $key = null, $default = null)
+        {
+            $value = parent::input($key, $default);
+            return $value === '' ? null : $value;
+        }
+    });
+    $stored = fn () => $ctrl->getMetadata(new Request('GET', $key, $auth))->getData()['data'];
+    $all = ['title' => 'T', 'alt_text' => 'A', 'caption' => 'C', 'tags' => 'x, y'];
+    assertEqual(200, $put($all)->getStatusCode(), 'full save');
+    assertEqual(200, $put(['title' => 'T2'])->getStatusCode(), 'partial save');
+    foreach (['title' => 'T2'] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "partial: {$field}");
+    }
+    assertEqual(200, $put(['caption' => ''])->getStatusCode(), 'clear');
+    foreach (['title' => 'T2', 'caption' => ''] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "clear: {$field}");
+    }
+});
+
 test('L12: assets are immutable when versioned (?v=), else ETag + a real 304', function () use ($ffTmp) {
     @mkdir($ffTmp . '/core-assets/assets', 0775, true);
     file_put_contents($ffTmp . '/core-assets/assets/fm.js', 'console.log(1);');

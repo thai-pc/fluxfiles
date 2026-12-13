@@ -1630,6 +1630,9 @@ class FluxFilesApi
                     'caption'  => $body['caption'] ?? null,
                     'tags'     => $body['tags'] ?? null,
                 ];
+            // Only the fields that were sent: an omitted one keeps its stored value.
+            // Dropped here because an older core's file storage blanks a field on null.
+            $data = array_filter($data, static fn ($v) => $v !== null);
 
             $this->metaRepo->save($disk, $key, $data);
             $this->metaRepo->syncToS3Tags($disk, $key, $data, $this->diskManager);

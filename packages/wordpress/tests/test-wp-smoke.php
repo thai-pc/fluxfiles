@@ -2505,6 +2505,23 @@ test('PUT /metadata refuses non-text fields (422 invalid_metadata) and joins a t
     assertEqual('a, b', $r->get_data()['data']['tags'] ?? null, 'tags stored joined with ", "');
 });
 
+test('PUT /metadata is a partial update: an omitted field is kept, "" clears it', function () {
+    $api = new FluxFilesApi();
+    $key = ['disk' => 'local', 'key' => 'docs/meta-partial.txt'];
+    $put = fn (array $fields) => $api->handleSaveMetadata(new WP_REST_Request($key + $fields))->get_status();
+    $stored = fn () => $api->handleGetMetadata(new WP_REST_Request([], $key))->get_data()['data'];
+    $all = ['title' => 'T', 'alt_text' => 'A', 'caption' => 'C', 'tags' => 'x, y'];
+    assertEqual(200, $put($all), 'full save');
+    assertEqual(200, $put(['title' => 'T2']), 'partial save');
+    foreach (['title' => 'T2'] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "partial: {$field}");
+    }
+    assertEqual(200, $put(['caption' => '']), 'clear');
+    foreach (['title' => 'T2', 'caption' => ''] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "clear: {$field}");
+    }
+});
+
 test('round 4: a metadata read of a dotfile path needs show_hidden, like listing it', function () use ($ffAsUser) {
     $ffAsUser(7871, ['show_hidden' => false], function () {
         $r = (new FluxFilesApi())->handleGetMetadata(new WP_REST_Request([], ['disk' => 'local', 'key' => '.env']));

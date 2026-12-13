@@ -114,7 +114,7 @@ class StorageMetadataHandler implements
                 unset($this->s3Known[$disk . "\0" . $key]);
                 $head = $known === null ? $this->headS3($disk, $key) : null;
                 $existing = $known ?? ($head !== null ? $this->metaFromS3Headers($head['Metadata'] ?? []) : []);
-                $merged = array_merge($existing, $data);
+                $merged = self::mergeFields($existing, $data);
                 // The headers ARE the metadata, and changing them costs a server-side
                 // copy of the whole object — only pay it when one actually changed.
                 if ($known === null && $head === null || $this->s3Headers($existing) !== $this->s3Headers($merged)) {
@@ -122,13 +122,24 @@ class StorageMetadataHandler implements
                 }
             } else {
                 $existing = $this->get($disk, $key) ?? [];
-                $merged = array_merge($existing, $data);
+                $merged = self::mergeFields($existing, $data);
                 $this->saveToLocal($disk, $key, $merged);
             }
             $this->updateIndex($disk, $key, $merged);
         } finally {
             $this->releaseIndexLock($disk);
         }
+    }
+
+    /**
+     * $data over $existing, where null means "not provided: keep what is stored"
+     * (what DbMetadataHandler's `??` does) and '' clears. A plain array_merge let a
+     * partial PUT /metadata blank every text field it did not send. A null for a
+     * field with nothing stored is still recorded, so the record keeps its shape.
+     */
+    private static function mergeFields(array $existing, array $data): array
+    {
+        return array_merge($existing, array_filter($data, static fn ($v) => $v !== null)) + $data;
     }
 
     /**

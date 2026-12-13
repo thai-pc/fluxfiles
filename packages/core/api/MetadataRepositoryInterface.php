@@ -8,6 +8,10 @@ interface MetadataRepositoryInterface
 {
     public function get(string $disk, string $key): ?array;
 
+    /**
+     * Partial update: a field that is absent or null keeps its stored value, ''
+     * clears it. Every backend must follow this (PUT /metadata relies on it).
+     */
     public function save(string $disk, string $key, array $data): void;
 
     public function delete(string $disk, string $key): void;
