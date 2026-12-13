@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 1.3.13
+Stable tag: 1.3.14
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -185,6 +185,15 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.14 =
+* Fix (data loss): saving a title, alt text or caption no longer erases the file's tags or the other fields that were not edited.
+* Fix (data loss): the code editor and the permissions dialog can no longer write one file's content or mode into another, and switching files, disks or accounts while something is loading or saving no longer applies it to the wrong one.
+* Fix (data loss): "Delete forever" and "Empty trash" now ask for confirmation.
+* Fix: on S3 and R2, a failed metadata lookup is no longer treated as "no metadata", so an edit, copy or move cannot drop a file's owner and text. Long non-English titles are no longer cut in the middle of a character.
+* Improvement: the file manager loads faster and stays responsive in large folders; less used panels are loaded when first opened.
+* Security: updates the bundled phpseclib (used for SFTP) to 3.0.59 and Guzzle to 8.7.0, which fix published advisories.
+* Updates the bundled FluxFiles core to 1.14.0.
 
 = 1.3.13 =
 * Fix: with database storage, a failed database statement is now reported instead of being silently lost, and a folder rename that fails halfway is rolled back instead of half-committed.
@@ -410,6 +419,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.14 =
+Fixes data loss: metadata saves erasing tags, editor and permissions writes landing on the wrong file, and unconfirmed permanent delete. Security updates for phpseclib and Guzzle. Bundles core 1.14.0.
 
 = 1.3.13 =
 Database storage reports failed statements and rolls back a half-finished folder rename, and its search hides the configured hidden names. Bundles FluxFiles core 1.13.0.
