@@ -9,6 +9,7 @@
         </div>
         <p class="ff-activity-note" x-text="t('legal_hold.note')"></p>
         <div class="ff-activity-body">
+            <p class="ff-activity-state" :title="legalHoldTarget?.key" x-text="legalHoldTarget?.name || legalHoldTarget?.key"></p>
             <p class="ff-new-folder-error" x-show="legalHoldError" x-text="legalHoldError"></p>
             <p x-show="legalHoldError && legalHoldErrorIsInstall">
                 <a class="ff-links-docs" href="https://fluxfiles.thai-pc.com/docs/" target="_blank" rel="noopener noreferrer" x-text="t('links.pro_learn')"></a>

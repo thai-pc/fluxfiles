@@ -598,9 +598,9 @@ for (const failing of [false, true]) {
   test(`share: a late ${what} of a closed modal does not appear under the next file`, async ({ page }) => {
     await setup(page);
     const api = await hold(page, /\/api\/fm\/share$/);
-    await vmEval(page, "vm.selectFile(vm.files[0]); vm.openLinkModal('share'); vm.submitLink();");
+    await vmEval(page, "vm.selectFile(vm.files[0]); await vm.openLinkModal('share'); vm.submitLink();");
     const a = await api.at(0);
-    await vmEval(page, "vm.closeLinkModal(); vm.selectFile(vm.files[1]); vm.openLinkModal('share'); vm.submitLink();");
+    await vmEval(page, "vm.closeLinkModal(); vm.selectFile(vm.files[1]); await vm.openLinkModal('share'); vm.submitLink();");
     await api.at(1);
     await a.release(failing ? fail('A failed') : ok({ jti: 'ja', url: 'https://x/a' }));
     expect(await get(page, '[vm.linkStage, vm.linkResult, vm.linkError, vm.linkBusy, vm.linkTarget.key]')).toEqual(['form', null, '', true, 'b.txt']);
@@ -717,6 +717,8 @@ test('switching disk closes the dialogs that act on a file of the old one', asyn
     await expect(page.locator('.ff-aivision-modal:visible')).toHaveCount(0);
   }
   await vmEval(page, "await vm.openLegalHold({ key: 'a', type: 'file' }); vm.showLegalHold = false;");
+  await vmEval(page, "vm.selectFile(vm.files[0]); await vm.openLinkModal('share'); vm.linkModal = null;");
+  await expect(page.locator('.ff-links-modal:visible')).toHaveCount(0);
   await vmEval(page, "vm.showAiVision = vm.showOcr = vm.showVirusScan = vm.showBackup = vm.showLegalHold = vm.showBulkMove = vm.showCrossDisk = true; vm.linkModal = 'share'; vm.linkStage = 'form'; vm.desktopContextMenu = { item: vm.files[0], x: 1, y: 1 }; vm.mobileActionSheet = vm.files[0];");
   await vmEval(page, "vm.switchDisk('other');");
   expect(await get(page, flags)).toEqual([false, false, false, false, false, false, false, null, null, null]);
@@ -725,7 +727,7 @@ test('switching disk closes the dialogs that act on a file of the old one', asyn
 test('switching disk keeps a link that was just created on screen', async ({ page }) => {
   await setup(page);
   page.on('dialog', (d) => d.accept());        // closing would ask first: the link is not copied yet
-  await vmEval(page, "vm.linkModal = 'share'; vm.linkStage = 'done'; vm.linkResult = { url: 'https://x/a' }; vm.switchDisk('other');");
+  await vmEval(page, "vm.selectFile(vm.files[0]); await vm.openLinkModal('share'); vm.linkStage = 'done'; vm.linkResult = { url: 'https://x/a' }; vm.switchDisk('other');");
   expect(await get(page, '[vm.linkModal, vm.linkResult.url]')).toEqual(['share', 'https://x/a']);
 });
 
@@ -896,7 +898,7 @@ for (const c of [
 test('share: a link created after the modal was closed points to the Links list', async ({ page }) => {
   await setup(page);
   const api = await hold(page, /\/api\/fm\/share$/);
-  await vmEval(page, "vm.selectFile(vm.files[0]); vm.openLinkModal('share'); vm.submitLink();");
+  await vmEval(page, "vm.selectFile(vm.files[0]); await vm.openLinkModal('share'); vm.submitLink();");
   const a = await api.at(0);
   await vmEval(page, 'vm.closeLinkModal();');
   await a.release(ok({ jti: 'ja', url: 'https://x/a' }));
