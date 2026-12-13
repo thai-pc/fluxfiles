@@ -192,6 +192,7 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 * Fix (data loss): "Delete forever" and "Empty trash" now ask for confirmation.
 * Fix: on S3 and R2, a failed metadata lookup is no longer treated as "no metadata", so an edit, copy or move cannot drop a file's owner and text. Long non-English titles are no longer cut in the middle of a character.
 * Improvement: the file manager loads faster and stays responsive in large folders; less used panels are loaded when first opened.
+* Security: updates the bundled phpseclib (used for SFTP) to 3.0.59 and Guzzle to 8.7.0, which fix published advisories.
 * Updates the bundled FluxFiles core to 1.14.0.
 
 = 1.3.13 =
@@ -420,7 +421,7 @@ First public release. WordPress adapter for the FluxFiles file manager:
 == Upgrade Notice ==
 
 = 1.3.14 =
-Fixes data loss: metadata saves erasing tags, editor and permissions writes landing on the wrong file, and unconfirmed permanent delete. Bundles core 1.14.0.
+Fixes data loss: metadata saves erasing tags, editor and permissions writes landing on the wrong file, and unconfirmed permanent delete. Security updates for phpseclib and Guzzle. Bundles core 1.14.0.
 
 = 1.3.13 =
 Database storage reports failed statements and rolls back a half-finished folder rename, and its search hides the configured hidden names. Bundles FluxFiles core 1.13.0.

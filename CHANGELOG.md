@@ -20,6 +20,8 @@ entry's `> Released:` line names the exact tags it shipped.
 - "Delete forever" and "Empty trash" now ask before they delete.
 - On S3/R2, a failed metadata lookup no longer reads as "no metadata", so an edit, copy or move cannot drop the owner and text.
 
+**Security (dependencies).** The locked `phpseclib/phpseclib` moves from 3.0.58 to 3.0.59 (SFTP disks: GHSA-q4pw-cp3q-jxmp high, GHSA-ppfw-fv95-5g26 and GHSA-24cm-f9f7-mpgm medium) and `guzzlehttp/guzzle` from 8.3.0 to 8.7.0 (GHSA-q8h8-pjjq-cq2h and GHSA-2g6w-c7gx-fxj8 medium, GHSA-gqx6-m769-3x35, GHSA-fhrc-5gm6-wm85 and GHSA-q8xj-qg45-4pvq low). This covers the WordPress zip and installs made from core's own `composer.lock`. An app that installs core through Composer keeps its own locked versions: run `composer update phpseclib/phpseclib guzzlehttp/guzzle --with-dependencies`, then `composer audit`.
+
 **Before you upgrade.**
 
 - **Laravel: update the adapter together with core** (`composer update fluxfiles/laravel fluxfiles/fluxfiles`). Core now declares a Composer conflict with `fluxfiles/laravel` below `1.2.1`.
