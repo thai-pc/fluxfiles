@@ -1036,11 +1036,14 @@ class FluxFilesController
         $data = [];
         foreach (['title', 'alt_text', 'caption', 'tags'] as $field) {
             $value = null;
-            // A form field has no null, so one that was sent empty is a "".
-            $sentText = array_key_exists($field, $json) ? is_string($json[$field]) : array_key_exists($field, $form);
             if (array_key_exists($field, $json) || array_key_exists($field, $form)) {
                 $value = $request->input($field);
-                if ($value === null && $sentText) {
+                // Only a blank string becomes a clear: what another middleware nulled
+                // is kept. The set is what TrimStrings strips. A form has no null.
+                $blank = array_key_exists($field, $json)
+                    ? is_string($json[$field]) && preg_match('/^[\s\x{FEFF}\x{200B}\x{200E}\x00]*$/u', $json[$field]) === 1
+                    : true;
+                if ($value === null && $blank) {
                     $value = '';
                 }
                 if (is_array($value)) {

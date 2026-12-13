@@ -1837,6 +1837,18 @@ test('PUT /metadata is a partial update: an omitted field is kept, "" clears it'
     assertEqual(200, $put(['title' => '  padded  ', 'alt_text' => "  \t "])->getStatusCode(), 'whitespace');
     assertEqual('padded', $stored()['title'], 'trimmed as before');
     assertEqual('', $stored()['alt_text'], 'whitespace only clears');
+    // A non-blank value that some other middleware turned into null is not a clear.
+    $put($all);
+    $r = $ctrl->saveMetadata(new class ('PUT', $key + ['title' => 'N/A', 'alt_text' => "\u{00A0}"], $auth) extends Request {
+        public function input(?string $key = null, $default = null)
+        {
+            $value = parent::input($key, $default);
+            return $value === 'N/A' || $value === "\u{00A0}" ? null : $value;
+        }
+    });
+    assertEqual(200, $r->getStatusCode(), 'nulled by another middleware');
+    assertEqual('T', $stored()['title'], 'kept');
+    assertEqual('', $stored()['alt_text'], 'a no-break space is blank to TrimStrings');
     // A tags list is only normalised by core >= the release that added MetadataFields.
     if (class_exists(\FluxFiles\MetadataFields::class)) {
         assertEqual(200, $put(['tags' => ['a', ' ']])->getStatusCode(), 'a blank tag (null after the middleware) is not a 422');

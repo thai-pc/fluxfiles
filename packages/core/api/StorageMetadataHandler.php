@@ -21,7 +21,8 @@ class StorageMetadataHandler implements
     Metadata\TrashPreflight,
     Metadata\IndexOwnerLookup,
     Metadata\IndexSizeReport,
-    Metadata\OwnerInObjectHeaders
+    Metadata\OwnerInObjectHeaders,
+    Metadata\StrictRead
 {
     private const INDEX_KEY = '_fluxfiles/index.json';
     private const DIRS_KEY  = '_fluxfiles/dirs.json';
@@ -97,6 +98,16 @@ class StorageMetadataHandler implements
         return $meta === null ? null : MetadataFields::coerce($meta);
     }
 
+    public function getStrict(string $disk, string $key): ?array
+    {
+        // "" is the disk or tenant root: not an object, and HeadObject rejects it.
+        if ($key === '' || !$this->isS3Compatible($disk) || $this->s3ClientOrNull($disk) === null) {
+            return $this->get($disk, $key);
+        }
+        $head = $this->headS3ForSave($disk, $key);
+        return $head === null ? null : MetadataFields::coerce($this->metaFromS3Headers($head['Metadata'] ?? []));
+    }
+
     public function save(string $disk, string $key, array $data): void
     {
         $data = MetadataFields::coerce($data);
@@ -114,7 +125,22 @@ class StorageMetadataHandler implements
                 // content-header carry-over that a REPLACE self-copy needs.
                 $known = $this->s3Known[$disk . "\0" . $key] ?? null;
                 unset($this->s3Known[$disk . "\0" . $key]);
-                $head = $known === null ? $this->headS3ForSave($disk, $key) : null;
+                $head = null;
+                try {
+                    $head = $known === null ? $this->headS3ForSave($disk, $key) : null;
+                } catch (\Aws\Exception\AwsException $e) {
+                    // A text field has to reach the headers, so the save fails. Without
+                    // one (a multipart upload's completion, size/mime bookkeeping) the
+                    // headers were born with the object: the index is all that is left.
+                    foreach (MetadataFields::TEXT as $field) {
+                        if (isset($data[$field])) {
+                            throw $e;
+                        }
+                    }
+                    Log::warn("FluxFiles: HeadObject failed for '{$key}', only the index was updated — " . $e->getMessage());
+                    $this->updateIndex($disk, $key, array_filter($data, static fn ($v) => $v !== null));
+                    return;
+                }
                 $existing = $known ?? ($head !== null ? $this->metaFromS3Headers($head['Metadata'] ?? []) : []);
                 $merged = self::mergeFields($existing, $data);
                 // The headers ARE the metadata, and changing them costs a server-side
@@ -157,8 +183,9 @@ class StorageMetadataHandler implements
         foreach (MetadataFields::TEXT as $field) {
             $full = $entry[$field] ?? null;
             $header = $existing[$field] ?? null;
-            if (!isset($data[$field]) && is_string($full) && is_string($header)
-                && $full !== $header && self::cutHeader($full) === $header) {
+            // An encoded word headerText() could not decode is never a better copy.
+            if (!isset($data[$field]) && is_string($full) && is_string($header) && $full !== $header
+                && (self::cutHeader($full) === $header || stripos($header, '=?UTF-8?') === 0)) {
                 unset($merged[$field]);
             }
         }
@@ -172,12 +199,41 @@ class StorageMetadataHandler implements
     }
 
     /**
+     * S3 (AWS, LocalStack) returns a non-ASCII header as RFC 2047 encoded words.
+     * Decoded only when the whole value is encoded words that yield non-ASCII
+     * bytes: a server never encodes plain ASCII, so that was typed by a user.
+     */
+    private static function decodeEncodedWords(string $value): string
+    {
+        $word = '=\?UTF-8\?([BQ])\?([^?\s]*)\?=';
+        if (!preg_match('/^' . $word . '(?:\s+=\?UTF-8\?[BQ]\?[^?\s]*\?=)*$/i', $value)) {
+            return $value;
+        }
+        preg_match_all('/' . $word . '/i', $value, $words, PREG_SET_ORDER);
+        $out = '';
+        foreach ($words as [, $encoding, $text]) {
+            $bytes = strtoupper($encoding) === 'B'
+                ? base64_decode($text, true)
+                : quoted_printable_decode(str_replace('_', ' ', $text));
+            if ($bytes === false) {
+                return $value;
+            }
+            $out .= $bytes;
+        }
+        return preg_match('/[\x80-\xFF]/', $out) === 1 ? $out : $value;
+    }
+
+    /**
      * A header value as valid UTF-8. Objects written before cutHeader() can end in
      * half a character, which is dropped; other invalid bytes are replaced.
      */
     private static function headerText(?string $value): ?string
     {
-        if ($value === null || mb_check_encoding($value, 'UTF-8')) {
+        if ($value === null) {
+            return null;
+        }
+        $value = self::decodeEncodedWords($value);
+        if (mb_check_encoding($value, 'UTF-8')) {
             return $value;
         }
         $trimmed = (string) preg_replace('/[\xC2-\xF4][\x80-\xBF]{0,2}$/', '', $value);

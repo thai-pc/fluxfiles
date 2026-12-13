@@ -56,6 +56,7 @@ These go in the new namespace `FluxFiles\Metadata\` (`api/Metadata/`). Each inte
 | `Metadata\TrashPreflight` | `assertTrashWritable(disk)` | A corrupt `trash.json` must refuse a trash before anything moves. A DB table cannot be corrupt in that way. |
 | `Metadata\IndexOwnerLookup` | `indexOwners(disk, keys): array<string,?string>` | A cheap bulk pre-check from the index, which is then confirmed per key with `get()`, because the index can disagree with the sidecar or S3 header. On DB, `getBulk()` is already authoritative. |
 | `Metadata\IndexSizeReport` | `indexBytes(disk): ?int` | The usage dashboard reports the size of the JSON index to suggest the DB backend. |
+| `Metadata\StrictRead` | `getStrict(disk, key): ?array` | Added later: ownership checks and S3 rewrites must tell a failed `HeadObject` from "no metadata". Without it `get()` is used; the DB backend's `get()` already throws. |
 
 The callers test for the ability:
 

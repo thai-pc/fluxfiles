@@ -301,7 +301,7 @@ final class Transfer
         [$needVirus, $needPii] = $this->guard->copyScanNeeds($fs, $scopedFrom);
         $scanned = null;
         if ($needVirus || $needPii) {
-            $srcMeta = $this->ctx->meta->get($disk, $scopedFrom) ?: [];
+            $srcMeta = $this->metaSync->headersToCarry($disk, $scopedFrom);
             $writeConfig = $this->metaSync->s3WriteConfig($disk, $scopedTo, $srcMeta);
             $scanned = $this->guard->stageScannedCopy($fs, $scopedFrom);
         }
@@ -370,7 +370,7 @@ final class Transfer
         // Stream the file across disks; an S3 destination gets the source's headers in the PUT.
         // With a scanner wired the bytes come from the scanned temp file (TOCTOU).
         // Meta/config are built before staging so a throw can't leak the temp file.
-        $srcMeta = $this->ctx->meta->get($srcDisk, $scopedSrc) ?: [];
+        $srcMeta = $this->metaSync->headersToCarry($srcDisk, $scopedSrc);
         $writeConfig = $this->metaSync->s3WriteConfig($dstDisk, $scopedDst, $srcMeta);
         $scanned = $this->guard->stageScannedCopy($srcFs, $scopedSrc);
         $this->guard->writeCopyStream($srcFs, $scopedSrc, $dstFs, $scopedDst, $scanned, $writeConfig);
@@ -431,7 +431,7 @@ final class Transfer
         // Virus/PII scan (paid modules) before the bytes enter the destination disk.
         // Written from the scanned temp file (TOCTOU); the source is deleted below
         // only after this write succeeded. Meta/config first so a throw can't leak the temp.
-        $srcMeta = $this->ctx->meta->get($srcDisk, $scopedSrc) ?: [];
+        $srcMeta = $this->metaSync->headersToCarry($srcDisk, $scopedSrc);
         $writeConfig = $this->metaSync->s3WriteConfig($dstDisk, $scopedDst, $srcMeta);
         $scanned = $this->guard->stageScannedCopy($srcFs, $scopedSrc);
         $this->guard->writeCopyStream($srcFs, $scopedSrc, $dstFs, $scopedDst, $scanned, $writeConfig);

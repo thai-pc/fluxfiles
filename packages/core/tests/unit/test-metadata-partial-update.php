@@ -21,6 +21,8 @@ use FluxFiles\Db\Connection;
 use FluxFiles\Db\DbMetadataHandler;
 use FluxFiles\Db\MigrationRunner;
 use FluxFiles\DiskManager;
+use FluxFiles\Claims;
+use FluxFiles\FileManager;
 use FluxFiles\MetadataFields;
 use FluxFiles\StorageMetadataHandler;
 use GuzzleHttp\Promise\Create;
@@ -61,8 +63,10 @@ $conn = new Connection('sqlite:' . $root . '/meta.sqlite3');
 $s3 = new DiskManager(['s3' => ['driver' => 's3', 'bucket' => 'b', 'region' => 'us-east-1', 'key' => 'k', 'secret' => 's']]);
 $bucket = [];
 $headStatus = null; // set to make HeadObject fail with that status
+$failHead = 0;      // make only the Nth HeadObject from now fail (400: the SDK does not retry it)
+$heads = 0;
 $s3->s3Client('s3')->getHandlerList()->setHandler(
-    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus) {
+    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus, &$failHead, &$heads) {
         $k = (string) ($cmd['Key'] ?? '');
         $missing = fn () => Create::rejectionFor(new S3Exception('missing', $cmd, ['response' => new Response(404), 'code' => 'NoSuchKey']));
         switch ($cmd->getName()) {
@@ -70,10 +74,17 @@ $s3->s3Client('s3')->getHandlerList()->setHandler(
                 $bucket[$k] = ['body' => (string) $cmd['Body'], 'meta' => $cmd['Metadata'] ?? []];
                 return Create::promiseFor(new Result([]));
             case 'CopyObject':
-                $src = rawurldecode(substr((string) $cmd['CopySource'], strlen('b/')));
-                $bucket[$k] = ['body' => $bucket[$src]['body'], 'meta' => $cmd['Metadata'] ?? $bucket[$src]['meta']];
+                $src = rawurldecode((string) preg_replace('#^/?b/#', '', (string) $cmd['CopySource']));
+                if (!isset($bucket[$src])) {
+                    return $missing();
+                }
+                $replace = ($cmd['MetadataDirective'] ?? '') === 'REPLACE';
+                $bucket[$k] = ['body' => $bucket[$src]['body'], 'meta' => $replace ? ($cmd['Metadata'] ?? []) : $bucket[$src]['meta']];
                 return Create::promiseFor(new Result([]));
             case 'HeadObject':
+                if ($failHead > 0 && ++$heads === $failHead) {
+                    return Create::rejectionFor(new S3Exception('down', $cmd, ['response' => new Response(400), 'code' => 'BadRequest']));
+                }
                 if ($headStatus !== null) {
                     return Create::rejectionFor(new S3Exception('down', $cmd, ['response' => new Response($headStatus), 'code' => 'SlowDown']));
                 }
@@ -84,8 +95,19 @@ $s3->s3Client('s3')->getHandlerList()->setHandler(
                 return isset($bucket[$k])
                     ? Create::promiseFor(new Result(['Body' => \GuzzleHttp\Psr7\Utils::streamFor($bucket[$k]['body'])]))
                     : $missing();
+            case 'DeleteObject':
+                unset($bucket[$k]);
+                return Create::promiseFor(new Result([]));
+            case 'ListObjects':
+            case 'ListObjectsV2':
+                $found = array_values(array_filter(array_keys($bucket), fn ($key) => str_starts_with((string) $key, (string) ($cmd['Prefix'] ?? ''))));
+                // No `Contents` key at all when empty, like S3: flysystem tests for it.
+                return Create::promiseFor(new Result($found === [] ? ['KeyCount' => 0] : [
+                    'KeyCount' => count($found),
+                    'Contents' => array_map(fn ($key) => ['Key' => (string) $key, 'Size' => strlen($bucket[$key]['body']), 'LastModified' => new \DateTimeImmutable()], $found),
+                ]));
             default:
-                return Create::promiseFor(new Result(['KeyCount' => 0]));
+                return Create::promiseFor(new Result([]));
         }
     }
 );
@@ -206,6 +228,151 @@ test('s3: a failed HEAD (not 404) fails the save and writes nothing', function (
     assertEqual(true, $threw, 'threw');
     assertEqual($before, $bucket, 'bucket unchanged');
 });
+
+// AWS and LocalStack hand a non-ASCII header back as RFC 2047 encoded words.
+$word = static fn (string $v): string => '=?UTF-8?B?' . base64_encode($v) . '?=';
+
+test('s3: encoded words are decoded on read and never replace the indexed text', function () use ($repo, &$bucket, $word, $long, $cut) {
+    $repo->save('s3', 'a.jpg', ['title' => "\u{1EA2}nh", 'alt_text' => $long, 'caption' => 'C', 'tags' => 't']);
+    $bucket['a.jpg']['meta']['fm-title'] = $word("\u{1EA2}nh");
+    $bucket['a.jpg']['meta']['fm-alt'] = $word(substr($cut, 0, 300)) . ' ' . $word(substr($cut, 300));
+    assertEqual("\u{1EA2}nh", $repo->get('s3', 'a.jpg')['title'], 'B');
+    assertEqual($cut, $repo->get('s3', 'a.jpg')['alt_text'], 'two words, split inside a character');
+    $repo->save('s3', 'a.jpg', ['caption' => 'C2']);
+    $row = $repo->getBulk('s3', ['a.jpg'])['a.jpg'];
+    assertEqual("\u{1EA2}nh", $row['title'], 'index title');
+    assertEqual($long, $row['alt_text'], 'index alt');
+    $bucket['a.jpg']['meta']['fm-title'] = '=?UTF-8?Q?=E1=BA=A2nh_m=E1=BB=9Bi?=';
+    assertEqual("\u{1EA2}nh m\u{1EDB}i", $repo->get('s3', 'a.jpg')['title'], 'Q');
+});
+
+test('s3: an undecodable encoded word keeps the indexed text; a typed ASCII one is literal', function () use ($repo, &$bucket, $word) {
+    $repo->save('s3', 'a.jpg', ['title' => "\u{1EA2}nh"]);
+    $bucket['a.jpg']['meta']['fm-title'] = '=?UTF-8?B?***?=';
+    $repo->save('s3', 'a.jpg', ['caption' => 'C3']);
+    assertEqual("\u{1EA2}nh", $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'index title');
+    $bucket['a.jpg']['meta']['fm-title'] = $word('plain');
+    assertEqual($word('plain'), $repo->get('s3', 'a.jpg')['title'], 'ascii literal');
+});
+
+test('s3: bookkeeping without a text field survives a failed HEAD without writing', function () use ($repo, &$bucket, &$headStatus) {
+    $before = $bucket;
+    $headStatus = 503;
+    try {
+        $repo->save('s3', 'a.jpg', ['uploaded_by' => 'alice', 'size' => 7, 'modified' => 5]);
+    } finally {
+        $headStatus = null;
+    }
+    assertEqual($before['a.jpg'], $bucket['a.jpg'], 'object unchanged');
+    assertEqual(7, $repo->getBulk('s3', ['a.jpg'])['a.jpg']['size'], 'index size');
+});
+
+test('s3: getStrict() tells a missing object from a failed read', function () use ($repo, &$headStatus) {
+    assertEqual(null, $repo->getStrict('s3', 'nope.jpg'), 'missing');
+    assertEqual(null, $repo->getStrict('s3', ''), 'root');
+    $headStatus = 503;
+    try {
+        assertEqual(null, $repo->get('s3', 'a.jpg'), 'get() swallows');
+        $threw = false;
+        try {
+            $repo->getStrict('s3', 'a.jpg');
+        } catch (\Aws\Exception\AwsException $e) {
+            $threw = true;
+        }
+        assertEqual(true, $threw, 'threw');
+    } finally {
+        $headStatus = null;
+    }
+});
+
+// A single failed HEAD anywhere in an operation: nothing may be lost or half done.
+echo "\none failed HeadObject at a time\n";
+$fm = static function (string $user, bool $ownerOnly) use ($s3, $repo): FileManager {
+    $claims = new Claims($user, ['read', 'write', 'delete'], ['s3'], 'user', 50, null, 0, $ownerOnly);
+    $claims->allowCodeEdit = true;
+    return new FileManager($s3, $claims, $repo);
+};
+$seed = static function () use (&$bucket): void {
+    $bucket = [];
+    $bucket['user/d/a.txt'] = ['body' => 'old', 'meta' => ['fm-title' => 'T', 'fm-uploaded-by' => 'alice']];
+};
+// Runs $op once per HEAD it makes, failing that one; $check sees whether it threw.
+$eachHead = static function (callable $op, callable $check, bool $allowed = true) use (&$failHead, &$heads, $seed): void {
+    for ($n = 1; ; $n++) {
+        $seed();
+        $setup = $op();
+        [$heads, $failHead] = [0, $n];
+        $error = null;
+        try {
+            $setup();
+        } catch (\Throwable $e) {
+            $error = $e;
+        }
+        $hit = $heads >= $n;
+        $failHead = 0;
+        $check($error, "HEAD #{$n}" . ($error ? ' (' . get_class($error) . ')' : ''));
+        if (!$hit) {
+            assertEqual($allowed, $error === null, 'run with no failure: ' . ($error ? $error->getMessage() : 'succeeded'));
+            return;
+        }
+    }
+};
+$object = static function (string $key) use (&$bucket): array {
+    $o = $bucket[$key] ?? ['body' => null, 'meta' => []];
+    return [$o['body'], $o['meta']['fm-title'] ?? '', $o['meta']['fm-uploaded-by'] ?? ''];
+};
+
+test('s3: an editor save keeps the owner and title, or does not touch the file', function () use ($fm, $eachHead, $object) {
+    $eachHead(
+        fn () => fn () => $fm('alice', false)->putContent('s3', 'd/a.txt', 'new'),
+        fn ($error, $at) => assertEqual([$error ? 'old' : 'new', 'T', 'alice'], $object('user/d/a.txt'), $at)
+    );
+});
+
+test('s3: a rename keeps the owner and title, or does not happen', function () use ($fm, $eachHead, $object) {
+    $eachHead(
+        fn () => fn () => $fm('alice', false)->rename('s3', 'd/a.txt', 'b.txt'),
+        fn ($error, $at) => assertEqual(['old', 'T', 'alice'], $object($error ? 'user/d/a.txt' : 'user/d/b.txt'), $at)
+    );
+});
+
+test('s3: owner_only never lets another user through', function () use ($fm, $eachHead, $object) {
+    foreach (['putContent', 'delete', 'trashDir'] as $op) {
+        $eachHead(
+            fn () => fn () => match ($op) {
+                'putContent' => $fm('mallory', true)->putContent('s3', 'd/a.txt', 'new'),
+                'delete' => $fm('mallory', true)->delete('s3', 'd/a.txt'),
+                'trashDir' => $fm('mallory', true)->trash('s3', 'd'),
+            },
+            function ($error, $at) use ($op, $object) {
+                if ($at === 'HEAD #1' || $error !== null) {
+                    assertEqual(['old', 'T', 'alice'], $object('user/d/a.txt'), "{$op} {$at}");
+                }
+                assertEqual(true, $error !== null, "{$op} {$at} was allowed");
+            },
+            false
+        );
+    }
+});
+
+foreach (['file' => 'd/a.txt', 'folder' => 'd'] as $kind => $target) {
+test("s3: a {$kind} restore is never left half done", function () use ($fm, $eachHead, $object, $target) {
+    $eachHead(
+        function () use ($fm, $target) {
+            $id = $fm('alice', false)->trash('s3', $target)['trash_id'];
+            return fn () => $fm('alice', false)->restore('s3', $id);
+        },
+        function ($error, $at) use ($fm, $object) {
+            $listed = count($fm('alice', false)->listTrash('s3')['items'] ?? $fm('alice', false)->listTrash('s3'));
+            if ($error === null) {
+                assertEqual([0, ['old', 'T', 'alice']], [$listed, $object('user/d/a.txt')], $at);
+            } else {
+                assertEqual([1, [null, '', '']], [$listed, $object('user/d/a.txt')], $at);
+            }
+        }
+    );
+});
+}
 
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
 foreach ($it as $file) {

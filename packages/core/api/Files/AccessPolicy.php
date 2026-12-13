@@ -129,7 +129,7 @@ final class AccessPolicy
         }
         $this->assertExactLocalSpelling($disk, $scopedPath);
 
-        $meta = $this->ctx->meta->get($disk, $scopedPath);
+        $meta = $this->ownerMeta($disk, $scopedPath);
         if ($meta === null) {
             // No metadata — likely a directory or legacy file; allow
             return;
@@ -144,6 +144,14 @@ final class AccessPolicy
         if ($owner !== $this->claims->userId) {
             throw new ApiException('You can only modify files you uploaded', 403, 'owner_only');
         }
+    }
+
+    /** The record ownership is judged by: a failed read throws, it never reads as "no owner". */
+    private function ownerMeta(string $disk, string $key): ?array
+    {
+        return $this->ctx->meta instanceof Metadata\StrictRead
+            ? $this->ctx->meta->getStrict($disk, $key)
+            : $this->ctx->meta->get($disk, $key);
     }
 
     /**
@@ -224,7 +232,12 @@ final class AccessPolicy
                     }
                 }
                 foreach ($keys as $key) {
-                    $owner = ($this->ctx->meta->get($disk, $key) ?? [])['uploaded_by'] ?? null;
+                    try {
+                        $owner = ($this->ownerMeta($disk, $key) ?? [])['uploaded_by'] ?? null;
+                    } catch (\Throwable $e) {
+                        // Not an enumeration failure: the catch below must not allow it.
+                        throw new ApiException('Folder ownership could not be verified', 403, 'owner_only');
+                    }
                     if ($owner !== null && $owner !== $this->claims->userId) {
                         throw new ApiException('This folder contains files you do not own', 403, 'owner_only');
                     }
