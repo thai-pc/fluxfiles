@@ -38,6 +38,7 @@ const modal = (page: Page) => page.locator('.ff-trash-modal');
 const openTrash = async (page: Page) => { await vmEval(page, 'await vm.openTrash();'); await expect(modal(page)).toBeVisible(); };
 
 test('trash: list, restore, purge and empty send exactly these requests (bearer header, bodies), then toast, FM_EVENT and refresh', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());     // Delete forever and Empty trash ask first
   const { reqs, token } = await trashSetup(page);
   await spy(page);
   await openTrash(page);
@@ -73,6 +74,7 @@ test('trash: list, restore, purge and empty send exactly these requests (bearer 
 });
 
 test('trash: failed Restore / Delete forever / Empty toast the server message and change nothing', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());     // Delete forever and Empty trash ask first
   const { reqs } = await trashSetup(page);
   await spy(page);
   await openTrash(page);

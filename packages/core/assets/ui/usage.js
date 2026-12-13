@@ -176,6 +176,7 @@
       async _openUsage(disk, licensePanel) {
         this.usageDisk = disk;
         this.showUsage = true;
+        this.usageInfo = null;
         this.dupes = null;
         this.dupesError = "";
         const tasks = [this.loadUsage()];
@@ -261,8 +262,10 @@
         if (!group || group.files.length < 2) return;
         if (this._dupeTrashing[file.key]) return;
         this._dupeTrashing[file.key] = true;
+        const disk = this.usageDisk;
         try {
-          await this.api("POST", "/api/fm/trash", { disk: this.usageDisk, path: file.key });
+          if (!await this._metaSettled()) return;
+          await this.api("POST", "/api/fm/trash", { disk, path: file.key });
           group.files = group.files.filter((f) => f.key !== file.key);
           group.count = group.files.length;
           if (this.dupes && this.dupes.groups.includes(group)) {

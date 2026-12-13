@@ -8,7 +8,7 @@
             <p class="ff-chmod-file" x-text="chmodFile?.name"></p>
             <p class="ff-new-folder-error" x-show="chmodError" x-text="chmodError"></p>
             <div x-show="chmodLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
-            <template x-if="!chmodLoading">
+            <template x-if="!chmodLoading && chmodReady">
                 <div class="ff-chmod">
                     <table class="ff-chmod-grid">
                         <thead>

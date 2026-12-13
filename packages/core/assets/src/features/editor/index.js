@@ -7,7 +7,9 @@ import template from './template.html';
 const ui = window.FluxFilesUI;
 // The CodeMirror instance is NOT kept on `this`: Alpine would wrap it in a reactive Proxy
 // and setValue/undo through the proxy corrupt the document. It lives here, keyed by the
-// raw component; read it via _cmGet().
+// textarea it replaced; read it via _cmGet(). Never key it by `this`: that is a different
+// object for every element a method is called from, so a second open mounted a second editor
+// and left the previous file's box in it.
 const cmStore = new WeakMap();
 
 ui.__define('editor', {
@@ -16,9 +18,13 @@ ui.__define('editor', {
         editorDisk: '',   // the disk the file was opened on; the save goes back to it
         editorContent: '',
         editorOriginal: '',
+        editorSession: '',   // server, user and tenant it was opened for (_sessionScope)
+        editorEol: '\n',   // the file's line ending: both editors work in \n, the save puts it back
         editorLoading: false,
         editorSaving: false,
         editorError: '',
+        editorReady: false, // the shown file's content has arrived: nothing can be typed or saved before
+        _editorSeq: 0,      // bumped on open and close: a late answer for another file is dropped
         _cmLoading: null,   // promise that resolves once CodeMirror is on the page
     },
     methods: {
@@ -128,7 +134,19 @@ ui.__define('editor', {
             return this._cmLoading;
         },
 
-        _cmGet() { return cmStore.get(window.Alpine.raw(this)) || null; },
+        // The dominant line ending; a mixed file is saved with that one throughout.
+        _eolOf(text) {
+            const crlf = (text.match(/\r\n/g) || []).length;
+            const lf = (text.match(/\n/g) || []).length - crlf;
+            const cr = (text.match(/\r/g) || []).length - crlf;
+            if (crlf && crlf >= lf && crlf >= cr) return '\r\n';
+            return cr > lf ? '\r' : '\n';
+        },
+
+        _cmGet() {
+            const ta = document.getElementById('ff-editor-ta');
+            return (ta && cmStore.get(ta)) || null;
+        },
 
         _mountCM() {
             const ta = document.getElementById('ff-editor-ta');
@@ -139,6 +157,7 @@ ui.__define('editor', {
             if (cm) {
                 cm.setOption('mode', mode);
                 cm.setOption('theme', dark ? 'material-darker' : 'default');
+                cm.setOption('readOnly', false);
                 cm.setValue(this.editorContent);
                 cm.clearHistory();
                 setTimeout(() => cm.refresh(), 0);
@@ -148,30 +167,43 @@ ui.__define('editor', {
                 mode, lineNumbers: true, lineWrapping: false, indentUnit: 2, tabSize: 2,
                 theme: dark ? 'material-darker' : 'default',
             });
-            cmStore.set(window.Alpine.raw(this), cm);
+            cmStore.set(ta, cm);
             cm.setValue(this.editorContent);
             cm.on('change', (c) => { this.editorContent = c.getValue(); });
             setTimeout(() => cm.refresh(), 0);
         },
 
         async _openEditor(file, disk) {
+            const seq = ++this._editorSeq;
+            this.editorReady = false;
+            this.editorSaving = false;   // a save of the previous file may still be out
             this.editorFile = file;
             this.editorDisk = disk;
+            this.editorSession = this._sessionScope();
             this.showEditor = true;
             this.editorError = '';
             this.editorContent = '';
             this.editorOriginal = '';
             this.editorLoading = true;
+            const cm = this._cmGet();
+            if (cm) cm.setOption('readOnly', 'nocursor');   // closeEditor() emptied it
             try {
                 const data = await this.api('GET',
                     '/api/fm/content?disk=' + encodeURIComponent(disk) +
                     '&path=' + encodeURIComponent(file.key));
-                this.editorContent = data.content || '';
+                if (seq !== this._editorSeq) return;
+                const raw = data.content || '';
+                this.editorEol = this._eolOf(raw);
+                // CodeMirror and a textarea both hand back \n: compare like with like.
+                this.editorContent = raw.replace(/\r\n?/g, '\n');
                 this.editorOriginal = this.editorContent;
+                this.editorReady = true;
                 this.editorLoading = false;
-                await this._ensureCodeMirror();
-                this.$nextTick(() => this._mountCM());
+                // Without CodeMirror the textarea is the editor: not an error to show.
+                try { await this._ensureCodeMirror(); } catch (e) { return; }
+                this.$nextTick(() => { if (seq === this._editorSeq) this._mountCM(); });
             } catch (e) {
+                if (seq !== this._editorSeq) return;
                 this.editorLoading = false;
                 this.editorError = e.message || this.t('editor.load_failed') || 'Failed to open file';
             }
@@ -180,6 +212,8 @@ ui.__define('editor', {
         closeEditor() {
             if (this.editorDirty &&
                 !confirm(this.t('editor.discard_confirm') || 'Discard unsaved changes?')) return;
+            this._editorSeq++;
+            this.editorReady = false;
             this.showEditor = false;
             this.editorFile = null;
             this.editorError = '';
@@ -188,23 +222,37 @@ ui.__define('editor', {
         },
 
         async saveEditor() {
-            if (!this.editorFile || this.editorSaving || !this.editorDirty) return;
+            if (!this.editorFile || !this.editorReady || this.editorSaving || !this.editorDirty) return;
+            // Another account or server since it was opened: this path is not ours to write any
+            // more. The text stays, to be copied.
+            if (this.editorSession !== this._sessionScope()) {
+                this.editorError = this.t('editor.session_changed');
+                return;
+            }
+            // The editor may move to another file, or get more typing, while the request is out.
+            const seq = this._editorSeq;
+            const key = this.editorFile.key;
+            const disk = this.editorDisk;
+            const content = this.editorContent;
+            const eol = this.editorEol;
             this.editorSaving = true;
             this.editorError = '';
             try {
-                const data = await this.api('PUT', '/api/fm/content', {
-                    disk: this.editorDisk, path: this.editorFile.key, content: this.editorContent,
-                });
-                this.editorOriginal = this.editorContent;
-                if (this.detailFile && data && typeof data.size === 'number') {
+                const data = await this.api('PUT', '/api/fm/content',
+                    { disk, path: key, content: content.replace(/\n/g, eol) });
+                if (seq === this._editorSeq) this.editorOriginal = content;
+                if (this.detailFile && this.detailFile.key === key && this.currentDisk === disk
+                    && data && typeof data.size === 'number') {
                     this.detailFile.size = data.size;
                     this._listRev++;
                 }
                 this.showToast(this.t('editor.saved') || 'Saved');
             } catch (e) {
-                this.editorError = e.message || this.t('editor.save_failed') || 'Save failed';
+                const message = e.message || this.t('editor.save_failed') || 'Save failed';
+                if (seq === this._editorSeq) this.editorError = message;
+                else this.showToast(message, 'error', 4000);
             } finally {
-                this.editorSaving = false;
+                if (seq === this._editorSeq) this.editorSaving = false;
             }
         },
     },

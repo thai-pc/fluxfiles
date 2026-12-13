@@ -6,13 +6,17 @@ export function fileops() {
         // Delete
         async deleteSelected() {
             this.showConfirm = false;
-            this.startBulk('Deleting', this.selected.length);
+            // Fixed here: a disk switch during the run must not send these paths to another disk.
+            const disk = this.currentDisk;
+            const items = [...this.selected];
+            this.startBulk('Deleting', items.length);
+            if (!await this._metaSettled()) return this.endBulk();
 
             var errors = 0;
-            for (const file of [...this.selected]) {
+            for (const file of items) {
                 try {
                     // Soft-delete files and folders to trash (restorable).
-                    await this.api('POST', '/api/fm/trash', { disk: this.currentDisk, path: file.key });
+                    await this.api('POST', '/api/fm/trash', { disk, path: file.key });
                     this.postMessage('FM_EVENT', { event: 'trash:done', key: file.key });
                 } catch (err) {
                     errors++;
@@ -77,23 +81,28 @@ export function fileops() {
             const action = this.crossDiskMode === 'move' ? 'cross-move' : 'cross-copy';
             const label = this.crossDiskMode === 'move' ? 'Moving' : 'Copying';
             this.showCrossDisk = false;
-            this.startBulk(label, this.selected.length);
+            const src = this.currentDisk;
+            const dst = this.crossDiskTarget;
+            const dstDir = this.crossDiskPath;
+            const items = [...this.selected];
+            this.startBulk(label, items.length);
+            if (!await this._metaSettled()) return this.endBulk();
 
             var errors = 0;
-            for (const file of [...this.selected]) {
+            for (const file of items) {
                 try {
-                    const dstPath = (this.crossDiskPath ? this.crossDiskPath + '/' : '') + file.name;
+                    const dstPath = (dstDir ? dstDir + '/' : '') + file.name;
                     await this.api('POST', '/api/fm/' + action, {
-                        src_disk: this.currentDisk,
+                        src_disk: src,
                         src_path: file.key,
-                        dst_disk: this.crossDiskTarget,
+                        dst_disk: dst,
                         dst_path: dstPath
                     });
                     this.postMessage('FM_EVENT', {
                         event: action + ':done',
                         key: file.key,
-                        src_disk: this.currentDisk,
-                        dst_disk: this.crossDiskTarget
+                        src_disk: src,
+                        dst_disk: dst
                     });
                 } catch (err) {
                     errors++;
@@ -165,6 +174,7 @@ export function fileops() {
         },
 
         // Rename
+        _renameSeq: 0,     // bumped on close: a late answer must not touch another file's dialog
         openRename(item) {
             if (!item) return;
             this.renameTarget = item;
@@ -180,8 +190,11 @@ export function fileops() {
             }
             this.renameError = '';
             this.showRename = true;
+            // Read now: a context-menu button (x-if) is removed by its own click, and $refs
+            // is resolved through the calling element.
+            const refs = this.$refs;
             this.$nextTick(() => {
-                const input = this.$refs.renameInput;
+                const input = refs.renameInput;
                 if (input) {
                     input.focus();
                     input.select(); // base name only — extension is shown locked beside it
@@ -190,6 +203,7 @@ export function fileops() {
         },
 
         closeRename() {
+            this._renameSeq++;
             this.showRename = false;
             this.renameTarget = null;
             this.renameValue = '';
@@ -217,26 +231,33 @@ export function fileops() {
                 return;
             }
 
+            const seq = this._renameSeq;
+            const oldKey = this.renameTarget.key;
+            const disk = this.currentDisk;
             this.renameSubmitting = true;
+            await this.flushMeta();
+            if (seq !== this._renameSeq) return;     // cancelled while it waited
             try {
                 const result = await this.api('POST', '/api/fm/rename', {
-                    disk: this.currentDisk,
-                    path: this.renameTarget.key,
+                    disk,
+                    path: oldKey,
                     name: name
                 });
-                this.postMessage('FM_EVENT', { event: 'rename:done', key: result.key, oldKey: this.renameTarget.key, name: name });
+                this.postMessage('FM_EVENT', { event: 'rename:done', key: result.key, oldKey, name: name });
                 this.showToast(this.t('rename.success'), 'success');
-                if (this.detailFile && this.detailFile.key === this.renameTarget.key) {
+                if (this.detailFile && this.detailFile.key === oldKey) {
                     this.detailFile = null;
                 }
                 this.selected = [];
                 this.loadFiles();
-                this.closeRename();
+                if (seq === this._renameSeq) this.closeRename();
             } catch (err) {
                 console.error('FluxFiles: Rename failed', err);
-                this.renameError = err.message || this.t('error.generic');
+                const message = err.message || this.t('error.generic');
+                if (seq === this._renameSeq) this.renameError = message;
+                else this.showToast(message, 'error', 4000);
             } finally {
-                this.renameSubmitting = false;
+                if (seq === this._renameSeq) this.renameSubmitting = false;
             }
         },
 
@@ -288,36 +309,78 @@ export function fileops() {
             document.body.removeChild(a);
         },
 
-        // Metadata
+        // Metadata. The debounced save is bound to the file and disk that were typed into, not
+        // to whatever is selected when the timer fires. metaForm is still that file's then:
+        // every rebuild goes through _showDetail(), which flushes first.
+        _metaPending: null,
         watchMeta() {
+            const file = this.detailFile;
+            if (!file) return;
             clearTimeout(this.metaSaveTimer);
-            this.metaSaveTimer = setTimeout(() => this.saveMeta(), 800);
+            this._metaPending = { file, disk: this.currentDisk };
+            this.metaSaveTimer = setTimeout(() => this.flushMeta(), 800);
         },
 
-        async saveMeta() {
-            if (!this.detailFile) return;
+        // Send a waiting edit now: before the form is rebuilt, and before a trash, move or rename
+        // (a save arriving after one would leave a record under the old path). Resolves when
+        // every save that is out has answered.
+        _metaInFlight: null,
+        flushMeta() {
+            clearTimeout(this.metaSaveTimer);
+            const pending = this._metaPending;
+            this._metaPending = null;
+            // A hung save must not hold a move for ever: each one is waited for 10 s at most.
+            if (pending) this._metaInFlight = Promise.all([this._metaInFlight,
+                Promise.race([this.saveMeta(pending), new Promise(done => setTimeout(done, 10000))])]);
+            return this._metaInFlight || Promise.resolve();
+        },
+
+        // flushMeta() for a move: false when the account or server changed while it waited.
+        async _metaSettled() {
+            const session = this._sessionScope();
+            await this.flushMeta();
+            return session === this._sessionScope();
+        },
+
+        async saveMeta({ file, disk }) {
+            const fields = { ...this.metaForm };   // read before any await
+            // The entry listed now (a re-sort replaces the objects), so its tags are current.
+            const live = (this.currentDisk === disk && this.files.find(f => f.key === file.key)) || file;
+            // The server blanks any of the four fields a save leaves out: send the tags too.
+            const tags = live.meta?.tags;
+            // Local state first, so selecting the file again shows what was typed.
+            const before = live.meta;
+            live.meta = { ...before, ...fields };
+            const written = live.meta;
+            this.metaRev++;
             this.metaSaving = true;
 
             try {
-                await this.api('PUT', '/api/fm/metadata', {
-                    disk: this.currentDisk,
-                    key: this.detailFile.key,
-                    ...this.metaForm
-                });
-
-                // Update local state
-                this.detailFile.meta = { ...this.metaForm };
-                const idx = this.files.findIndex(f => f.key === this.detailFile.key);
-                if (idx >= 0) {
-                    this.files[idx].meta = { ...this.metaForm };
-                    this.metaRev++;
-                }
+                await this.api('PUT', '/api/fm/metadata', { disk, key: file.key, ...fields, tags });
             } catch (err) {
                 console.error('FluxFiles: Save metadata failed', err);
+                if (live.meta === written) {       // not saved: do not show it as saved
+                    live.meta = before;
+                    this.metaRev++;
+                }
                 this.showToast(err.message || this.t('error.generic'), 'error', 4000);
             } finally {
                 this.metaSaving = false;
             }
+        },
+
+        // Open a file in the detail panel: the metadata form and tags must be that file's.
+        _showDetail(file) {
+            this.flushMeta();
+            this.detailFile = file;
+            this.selectedVariant = 'original';
+            this.activeTab = 'info';
+            this.metaForm = {
+                title: file.meta?.title || '',
+                alt_text: file.meta?.alt_text || '',
+                caption: file.meta?.caption || ''
+            };
+            this.aiTags = file.meta?.tags ? file.meta.tags.split(', ').filter(Boolean) : [];
         },
 
         hasMetaBadge(file) {

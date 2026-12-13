@@ -104,14 +104,26 @@ export function boot(env) {
                     const changed = sig !== this._lastConfigSig;
                     this._lastConfigSig = sig;
 
-                    this.token = p.token || '';
+                    const was = [this.currentDisk, this._sessionScope()].join('|');
+                    const listed = ((this.config && this.config.disks) || []).join();
+                    // Only a config that differs says where to be. A re-send (theme, mode,
+                    // multiple) must not undo a disk or folder the user switched to since.
+                    if (changed) this.token = p.token || '';
                     const pick = this._resolveDisks(p.disk || 'local', Array.isArray(p.disks) ? p.disks : null);
-                    this.currentDisk = pick.disk;
-                    this.endpoint = p.endpoint || '';
+                    if (changed) {
+                        this.currentDisk = pick.disk;
+                        this.endpoint = p.endpoint || '';
+                        if (p.path !== undefined) this.currentPath = p.path || '';
+                        // Disk, server, user and tenant: when one changes, what is selected is no longer theirs.
+                        if ([this.currentDisk, this._sessionScope()].join('|') !== was) this._leaveDisk();
+                    }
                     this.config = Object.assign({}, p, { disks: pick.disks });
-                    if (p.path !== undefined) this.currentPath = p.path || '';
                     this.authRequired = false;
                     this._initTheme();
+                    // The host took the current disk off the list: move to one it still offers.
+                    if (!changed && listed !== pick.disks.join() && !pick.disks.includes(this.currentDisk)) {
+                        this.switchDisk(pick.disk);
+                    }
 
                     if (!changed) return; // same config already applied — no reload
 

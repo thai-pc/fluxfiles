@@ -104,7 +104,8 @@
     "save_failed": "Échec de l'enregistrement",
     "load_failed": "Impossible d'ouvrir le fichier",
     "unsaved": "Modifications non enregistrées",
-    "discard_confirm": "Abandonner les modifications non enregistrées ?"
+    "discard_confirm": "Abandonner les modifications non enregistrées ?",
+    "session_changed": "Le compte ou le serveur a changé depuis l’ouverture de ce fichier, il ne peut donc pas être enregistré. Copiez votre texte avant de fermer."
   },
   "zip": {
     "download": "Télécharger le ZIP",
@@ -652,6 +653,9 @@
     "col_deleted": "Supprimé",
     "restore": "Restaurer",
     "delete_forever": "Supprimer définitivement",
+    "delete_forever_confirm": "Supprimer définitivement « {name} » de la corbeille du disque « {disk} » ? Cette action est irréversible.",
+    "empty_confirm_one": "Supprimer définitivement {count} élément de la corbeille du disque « {disk} » ? Cette action est irréversible.",
+    "empty_confirm_many": "Supprimer définitivement les {count} éléments de la corbeille du disque « {disk} » ? Cette action est irréversible.",
     "moved": "Déplacé vers la corbeille",
     "restored": "Restauré",
     "purged": "Supprimé définitivement",
@@ -787,6 +791,7 @@
     "copy": "Copier",
     "once_warning": "Ce lien n'est affiché qu'une fois. Copiez-le maintenant — il ne pourra plus être récupéré, seulement révoqué.",
     "close_confirm": "Vous n'avez pas encore copié le lien. Fermer quand même ?",
+    "created_closed": "Le lien a été créé après la fermeture de la fenêtre. Vous pouvez le révoquer dans Liens.",
     "no_url": "Aucune adresse publique n'est configurée, le lien ne peut pas être affiché. Définissez share_base_url ou intake_base_url dans le jeton.",
     "link_hidden": "Non affiché",
     "link_hidden_hint": "Par sécurité, le lien n'est affiché qu'une seule fois, à sa création. Il peut être révoqué mais pas réaffiché.",

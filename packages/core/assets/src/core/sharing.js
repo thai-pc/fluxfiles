@@ -137,6 +137,7 @@ export function sharing() {
         linkFormError: '',          // retryable, in-form validation message (client or 400/403 from the server)
         linkSentTo: '',             // masked client address when the request mail went out (done screen)
         linkSendFailed: false,      // send_now was asked for but the server reported sent:false
+        _linkSeq: 0,                // bumped on close: a late answer must not show under another file
 
         // ── E-mail notices + document requests (create modal) ───────────────
         // Recipients the operator vouched for in the token (`notify_to`, array or comma string).
@@ -261,6 +262,7 @@ export function sharing() {
             if (this.linkStage === 'done' && !this.linkCopied && this.linkResult && this.linkResult.url) {
                 if (!window.confirm(this.t('links.close_confirm'))) return;
             }
+            this._linkSeq++;
             this.linkModal = null;
             this.linkResult = null;      // drop the one-shot token/url from memory
             this.linkTarget = null;
@@ -301,20 +303,30 @@ export function sharing() {
             }
             if (nt.notify) body.notify = nt.notify;
             if (rq.request) body.request = rq.request;
+            const seq = this._linkSeq;
             try {
                 const res = await this.api('POST', kind === 'share' ? '/api/fm/share' : '/api/fm/intake', body);
-                this.linkResult = res || {};
-                this.linkSentTo = (rq.request && rq.request.send_now && res && res.request && res.request.sent)
-                    ? this._maskEmail(rq.request.requestee) : '';
-                this.linkSendFailed = !!(rq.request && rq.request.send_now && !this.linkSentTo);
-                this.linkStage = 'done';
-                this.showToast(this.t(kind === 'share' ? 'share.created' : 'intake.created'), 'success');
+                // Closed meanwhile: the link exists (it is in the Links list), but its URL must
+                // not appear in a modal opened for something else.
+                if (seq === this._linkSeq) {
+                    this.linkResult = res || {};
+                    this.linkSentTo = (rq.request && rq.request.send_now && res && res.request && res.request.sent)
+                        ? this._maskEmail(rq.request.requestee) : '';
+                    this.linkSendFailed = !!(rq.request && rq.request.send_now && !this.linkSentTo);
+                    this.linkStage = 'done';
+                }
+                if (seq === this._linkSeq) this.showToast(this.t(kind === 'share' ? 'share.created' : 'intake.created'), 'success');
+                else this.showToast(this.t('links.created_closed'), 'success', 8000);
                 // Never emit the token or the url — a host that wants the link asks the API.
                 this.postMessage('FM_EVENT', {
                     event: kind === 'share' ? 'share:created' : 'intake:created',
                     jti: res && res.jti, expires: res && res.expires, has_password: !!(res && res.has_password),
                 });
             } catch (e) {
+                if (seq !== this._linkSeq) {
+                    this.showToast(e.message || this.t('error.generic'), 'error', 4000);
+                    return;
+                }
                 // A bad recipient / request is the operator's to fix: keep the form open.
                 if (['notify_recipient_denied', 'notify_invalid_address', 'intake_request_invalid',
                     'intake_request_no_url'].includes(e.code)) {
@@ -327,7 +339,7 @@ export function sharing() {
                 this.linkError = e.message || this.t('error.generic');
                 this.linkErrorCode = e.code || '';
             } finally {
-                this.linkBusy = false;
+                if (seq === this._linkSeq) this.linkBusy = false;
             }
         },
 

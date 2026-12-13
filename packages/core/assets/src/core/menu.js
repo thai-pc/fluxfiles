@@ -60,14 +60,18 @@ export function menu() {
             if (!this.bulkMoveTarget && this.bulkMoveTarget !== '') return;
 
             this.showBulkMove = false;
-            this.startBulk('Moving', this.selected.length);
+            const disk = this.currentDisk;
+            const dir = this.bulkMoveTarget;
+            const items = [...this.selected];
+            this.startBulk('Moving', items.length);
+            if (!await this._metaSettled()) return this.endBulk();
 
             var errors = 0;
-            for (const file of [...this.selected]) {
+            for (const file of items) {
                 try {
-                    const destPath = (this.bulkMoveTarget ? this.bulkMoveTarget + '/' : '') + file.name;
+                    const destPath = (dir ? dir + '/' : '') + file.name;
                     await this.api('POST', '/api/fm/move', {
-                        disk: this.currentDisk,
+                        disk,
                         from: file.key,
                         to: destPath
                     });

@@ -104,7 +104,8 @@
     "save_failed": "Save failed",
     "load_failed": "Failed to open file",
     "unsaved": "Unsaved changes",
-    "discard_confirm": "Discard unsaved changes?"
+    "discard_confirm": "Discard unsaved changes?",
+    "session_changed": "The account or server changed since this file was opened, so it cannot be saved. Copy your text before closing."
   },
   "zip": {
     "download": "Download ZIP",
@@ -652,6 +653,9 @@
     "col_deleted": "Deleted",
     "restore": "Restore",
     "delete_forever": "Delete forever",
+    "delete_forever_confirm": "Permanently delete \"{name}\" from the trash on disk \"{disk}\"? This cannot be undone.",
+    "empty_confirm_one": "Permanently delete the {count} item in the trash on disk \"{disk}\"? This cannot be undone.",
+    "empty_confirm_many": "Permanently delete all {count} items in the trash on disk \"{disk}\"? This cannot be undone.",
     "moved": "Moved to trash",
     "restored": "Restored",
     "purged": "Deleted permanently",
@@ -787,6 +791,7 @@
     "copy": "Copy",
     "once_warning": "This link is shown once. Copy it now — it can't be recovered later, only revoked.",
     "close_confirm": "You haven't copied the link yet. Close anyway?",
+    "created_closed": "The link was created after you closed the window. You can revoke it under Links.",
     "no_url": "No public address is configured, so the link cannot be shown. Set share_base_url or intake_base_url on the token.",
     "link_hidden": "Not shown",
     "link_hidden_hint": "For security the link is shown only once, when it is created. It can be revoked but not shown again.",

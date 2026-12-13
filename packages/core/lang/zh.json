@@ -104,7 +104,8 @@
     "save_failed": "保存失败",
     "load_failed": "无法打开文件",
     "unsaved": "未保存的更改",
-    "discard_confirm": "放弃未保存的更改？"
+    "discard_confirm": "放弃未保存的更改？",
+    "session_changed": "打开此文件后账户或服务器已更改，因此无法保存。关闭前请复制您的文本。"
   },
   "zip": {
     "download": "下载 ZIP",
@@ -652,6 +653,9 @@
     "col_deleted": "删除时间",
     "restore": "恢复",
     "delete_forever": "永久删除",
+    "delete_forever_confirm": "要从磁盘“{disk}”的回收站中永久删除“{name}”吗？此操作无法撤销。",
+    "empty_confirm_one": "要永久删除磁盘“{disk}”回收站中的 {count} 个项目吗？此操作无法撤销。",
+    "empty_confirm_many": "要永久删除磁盘“{disk}”回收站中的全部 {count} 个项目吗？此操作无法撤销。",
     "moved": "已移至回收站",
     "restored": "已恢复",
     "purged": "已永久删除",
@@ -787,6 +791,7 @@
     "copy": "复制",
     "once_warning": "此链接仅显示一次。请立即复制——之后无法找回，只能撤销。",
     "close_confirm": "你还没有复制链接。仍要关闭吗？",
+    "created_closed": "链接在您关闭窗口后已创建。您可以在“链接”中撤销它。",
     "no_url": "未配置公开地址，无法显示链接。请在令牌中设置 share_base_url 或 intake_base_url。",
     "link_hidden": "不显示",
     "link_hidden_hint": "出于安全考虑，链接仅在创建时显示一次。可以撤销，但无法再次显示。",

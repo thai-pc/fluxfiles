@@ -35,22 +35,7 @@ export function picker() {
         // File selection (single — from detail panel)
         selectFile(file) {
             if (!this._typeAllowed(file)) { this._refuseType(file); return; }
-            this.detailFile = file;
-            this.selectedVariant = 'original';
-            this.activeTab = 'info';
-
-            // Load metadata into form
-            if (file.meta) {
-                this.metaForm = {
-                    title: file.meta.title || '',
-                    alt_text: file.meta.alt_text || '',
-                    caption: file.meta.caption || ''
-                };
-                this.aiTags = file.meta.tags ? file.meta.tags.split(', ').filter(Boolean) : [];
-            } else {
-                this.metaForm = { title: '', alt_text: '', caption: '' };
-                this.aiTags = [];
-            }
+            this._showDetail(file);
 
             // Notify parent (single object)
             this.postMessage('FM_SELECT', this._toSelectPayload(file));

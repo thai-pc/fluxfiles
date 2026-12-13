@@ -49,12 +49,14 @@ export function dnd() {
             });
             if (moves.length === 0) return;
 
+            const disk = this.currentDisk;
             this.startBulk('Moving', moves.length);
+            if (!await this._metaSettled()) return this.endBulk();
             let errors = 0;
             for (const it of moves) {
                 try {
                     const dest = (targetDir ? targetDir + '/' : '') + it.name;
-                    await this.api('POST', '/api/fm/move', { disk: this.currentDisk, from: it.key, to: dest });
+                    await this.api('POST', '/api/fm/move', { disk, from: it.key, to: dest });
                     this.postMessage('FM_EVENT', { event: 'move:done', key: it.key, to: dest });
                 } catch (err) {
                     errors++;

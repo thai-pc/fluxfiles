@@ -6,13 +6,27 @@ export function imageedit() {
         // AI Tag
         async aiTag() {
             if (!this.detailFile) return;
+            const key = this.detailFile.key;
+            const disk = this.currentDisk;
             this.aiTagging = true;
             try {
-                const result = await this.api('POST', '/api/fm/ai-tag', {
-                    disk: this.currentDisk,
-                    path: this.detailFile.key
-                });
-                if (result && result.tags) {
+                const result = await this.api('POST', '/api/fm/ai-tag', { disk, path: key });
+                // Another file (or disk) may be open by now: its form must not take these.
+                const shown = this.detailFile && this.detailFile.key === key && this.currentDisk === disk;
+                if (result && result.tags && !shown && this.currentDisk === disk) {
+                    const file = this.files.find(f => f.key === key);
+                    if (file) {
+                        file.meta = {
+                            ...file.meta,
+                            title: file.meta?.title || result.title,
+                            alt_text: file.meta?.alt_text || result.alt_text,
+                            caption: file.meta?.caption || result.caption,
+                            tags: result.tags.join(', ')
+                        };
+                        this.metaRev++;
+                    }
+                }
+                if (result && result.tags && shown) {
                     this.aiTags = result.tags;
                     if (result.title && !this.metaForm.title) this.metaForm.title = result.title;
                     if (result.alt_text && !this.metaForm.alt_text) this.metaForm.alt_text = result.alt_text;
@@ -31,7 +45,7 @@ export function imageedit() {
                 }
                 this.postMessage('FM_EVENT', {
                     event: 'ai_tag:done',
-                    key: this.detailFile.key,
+                    key,
                     tags: result.tags || []
                 });
             } catch (err) {

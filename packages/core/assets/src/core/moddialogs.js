@@ -53,16 +53,20 @@ export function moduleDialogs() {
             this.aiVisionError = '';
             this.aiVisionErrorCode = '';
             this.aiVisionResultPath = '';
+            const target = this.aiVisionTarget;   // the dialog may be reopened for another file meanwhile
             try {
                 const data = await this.api('POST', '/api/fm/ai-vision', {
-                    disk: this.currentDisk, path: this.aiVisionTarget.key, op,
+                    disk: this.currentDisk, path: target.key, op,
                 });
-                this.aiVisionResultPath = data.path || '';
+                const result = data.path || '';
+                if (this.aiVisionTarget === target) this.aiVisionResultPath = result;
                 this.showToast(this.t('aivision.done'), 'success');
-                this.postMessage('FM_EVENT', { event: 'aivision:done', key: this.aiVisionTarget.key, op, result: this.aiVisionResultPath });
+                this.postMessage('FM_EVENT', { event: 'aivision:done', key: target.key, op, result });
                 this.loadFiles();
             } catch (e) {
-                this.aiVisionError = e.message || this.t('error.generic');
+                const message = e.message || this.t('error.generic');
+                if (this.aiVisionTarget !== target) { this.showToast(message, 'error', 4000); return; }
+                this.aiVisionError = message;
                 this.aiVisionErrorCode = e.code || '';
             } finally {
                 this.aiVisionBusyOp = '';
@@ -107,14 +111,19 @@ export function moduleDialogs() {
             this.ocrBusy = true;
             this.ocrError = '';
             this.ocrErrorCode = '';
+            const target = this.ocrTarget;   // the dialog may be reopened for another file meanwhile
             try {
                 const data = await this.api('POST', '/api/fm/ocr', {
-                    disk: this.currentDisk, path: this.ocrTarget.key, lang: this.ocrLang,
+                    disk: this.currentDisk, path: target.key, lang: this.ocrLang,
                 });
-                this.ocrText = (data && typeof data.text === 'string') ? data.text.trim() : '';
-                this.postMessage('FM_EVENT', { event: 'ocr:done', key: this.ocrTarget.key, chars: this.ocrText.length });
+                const text = (data && typeof data.text === 'string') ? data.text.trim() : '';
+                // "Save as caption" writes ocrText to ocrTarget: never put another file's text there.
+                if (this.ocrTarget === target) this.ocrText = text;
+                this.postMessage('FM_EVENT', { event: 'ocr:done', key: target.key, chars: text.length });
             } catch (e) {
-                this.ocrError = e.message || this.t('error.generic');
+                const message = e.message || this.t('error.generic');
+                if (this.ocrTarget !== target) { this.showToast(message, 'error', 4000); return; }
+                this.ocrError = message;
                 this.ocrErrorCode = e.code || '';
             } finally {
                 this.ocrBusy = false;
@@ -136,16 +145,17 @@ export function moduleDialogs() {
         async saveOcrAsCaption() {
             if (!this.ocrTarget || !this.ocrText || this.ocrSaving) return;
             this.ocrSaving = true;
-            const m = this.ocrTarget.meta || {};
+            const target = this.ocrTarget;
+            const m = target.meta || {};
             const caption = this.ocrText.slice(0, 4000);
             try {
                 await this.api('PUT', '/api/fm/metadata', {
-                    disk: this.currentDisk, key: this.ocrTarget.key,
+                    disk: this.currentDisk, key: target.key,
                     title: m.title ?? null, alt_text: m.alt_text ?? null, tags: m.tags ?? null, caption,
                 });
-                this.ocrTarget.meta = { ...m, caption };
+                target.meta = { ...m, caption };
                 this.metaRev++;
-                if (this.detailFile && this.detailFile.key === this.ocrTarget.key) {
+                if (this.detailFile && this.detailFile.key === target.key) {
                     this.detailFile.meta = { ...m, caption };
                     this.metaForm = { ...this.metaForm, caption };
                 }
@@ -170,6 +180,7 @@ export function moduleDialogs() {
         virusResult: null,          // { clean, threat, scanned_at }
         virusError: '',
         virusErrorCode: '',
+        _virusSeq: 0,               // only the scan of the newest opening may paint
 
         // Effective per-file upload cap shown in the drop zone: the boot/URL maxUploadMb,
         // else the token's max_upload claim (what the server enforces), else the 10 MB default.
@@ -192,6 +203,8 @@ export function moduleDialogs() {
             this.virusError = '';
             this.virusErrorCode = '';
             this.showVirusScan = true;
+            this._virusSeq++;
+            this.virusBusy = false;   // a scan of the previous file may still be out
             this.runVirusScan();
         },
 
@@ -203,19 +216,29 @@ export function moduleDialogs() {
             this.virusResult = null;
             this.virusError = '';
             this.virusErrorCode = '';
+            const seq = this._virusSeq;
+            const target = this.virusTarget;
             try {
-                this.virusResult = await this.api('POST', '/api/fm/virus/scan', {
-                    disk: this.currentDisk, path: this.virusTarget.key,
+                const result = await this.api('POST', '/api/fm/virus/scan', {
+                    disk: this.currentDisk, path: target.key,
                 });
+                // Another file's "clean" must never show under this one. A threat found after the
+                // dialog moved on or closed is still said.
+                if (seq === this._virusSeq) this.virusResult = result;
+                if ((seq !== this._virusSeq || !this.showVirusScan) && result && !result.clean) {
+                    this.showToast(target.name + ': ' + this.t('virus.infected', { threat: result.threat || '' }), 'error', 10000);
+                }
                 this.postMessage('FM_EVENT', {
-                    event: 'virus:scanned', key: this.virusTarget.key,
-                    clean: !!(this.virusResult && this.virusResult.clean),
+                    event: 'virus:scanned', key: target.key, clean: !!(result && result.clean),
                 });
             } catch (e) {
-                this.virusError = e.message || this.t('error.generic');
+                const message = e.message || this.t('error.generic');
+                if (seq !== this._virusSeq || !this.showVirusScan) this.showToast(message, 'error', 4000);
+                if (seq !== this._virusSeq) return;
+                this.virusError = message;
                 this.virusErrorCode = e.code || '';
             } finally {
-                this.virusBusy = false;
+                if (seq === this._virusSeq) this.virusBusy = false;
             }
         },
 
@@ -263,14 +286,25 @@ export function moduleDialogs() {
             this.backupResult = null;
             this.backupError = '';
             this.backupErrorCode = '';
+            const target = this.backupTarget;   // the dialog may be reopened for another folder meanwhile
+            const to = this.backupTo;
             try {
-                this.backupResult = await this.api('POST', '/api/fm/backup', {
-                    from_disk: this.currentDisk, to_disk: this.backupTo,
-                    path: this.backupTarget.key || '', overwrite: this.backupOverwrite,
+                const result = await this.api('POST', '/api/fm/backup', {
+                    from_disk: this.currentDisk, to_disk: to,
+                    path: target.key || '', overwrite: this.backupOverwrite,
                 });
-                this.postMessage('FM_EVENT', { event: 'backup:done', key: this.backupTarget.key, to: this.backupTo, result: this.backupResult });
+                if (this.backupTarget === target) this.backupResult = result;
+                if (this.backupTarget !== target || !this.showBackup) {
+                    this.showToast(this.t('backup.title') + ': ' + (target.key || '/') + ' \u2192 ' + to + '. ' + this.t('backup.result', {
+                        copied: result.copied, skipped: result.skipped, errors: result.errors, size: this.formatSize(result.bytes || 0),
+                    }), result.errors > 0 ? 'error' : 'success', 8000);
+                }
+                this.postMessage('FM_EVENT', { event: 'backup:done', key: target.key, to, result });
             } catch (e) {
-                this.backupError = e.message || this.t('error.generic');
+                const message = e.message || this.t('error.generic');
+                if (this.backupTarget !== target || !this.showBackup) this.showToast(message, 'error', 4000);
+                if (this.backupTarget !== target) return;
+                this.backupError = message;
                 this.backupErrorCode = e.code || '';
             } finally {
                 this.backupBusy = false;
@@ -331,20 +365,24 @@ export function moduleDialogs() {
             this.legalHoldBusy = true;
             this.legalHoldError = '';
             this.legalHoldErrorCode = '';
+            const target = this.legalHoldTarget;   // the dialog may be reopened for another item meanwhile
             try {
                 const data = await this.api('POST', '/api/fm/hold', {
-                    disk: this.currentDisk, path: this.legalHoldTarget.key, reason: this.legalHoldReason.trim(),
+                    disk: this.currentDisk, path: target.key, reason: this.legalHoldReason.trim(),
                 });
-                Object.assign(this.legalHoldTarget, {
+                Object.assign(target, {
                     on_hold: true, hold_id: data.hold_id, hold_reason: data.reason,
                     hold_placed_by: data.placed_by, hold_placed_at: data.placed_at,
                 });
-                this.legalHoldMode = 'view';
+                if (this.legalHoldTarget === target) this.legalHoldMode = 'view';
                 this.showToast(this.t('legal_hold.placed'), 'success');
-                this.postMessage('FM_EVENT', { event: 'legal_hold:placed', key: this.legalHoldTarget.key, hold_id: data.hold_id });
+                this.postMessage('FM_EVENT', { event: 'legal_hold:placed', key: target.key, hold_id: data.hold_id });
                 this.loadFiles();
             } catch (e) {
-                this.legalHoldError = e.message || this.t('error.generic');
+                const message = e.message || this.t('error.generic');
+                if (this.legalHoldTarget !== target || !this.showLegalHold) this.showToast(message, 'error', 4000);
+                if (this.legalHoldTarget !== target) return;
+                this.legalHoldError = message;
                 this.legalHoldErrorCode = e.code || '';
             } finally {
                 this.legalHoldBusy = false;
@@ -356,19 +394,23 @@ export function moduleDialogs() {
             this.legalHoldBusy = true;
             this.legalHoldError = '';
             this.legalHoldErrorCode = '';
+            const target = this.legalHoldTarget;
             try {
                 await this.api('POST', '/api/fm/hold/release', {
-                    disk: this.currentDisk, hold_id: this.legalHoldTarget.hold_id, reason: this.legalHoldReason.trim(),
+                    disk: this.currentDisk, hold_id: target.hold_id, reason: this.legalHoldReason.trim(),
                 });
-                Object.assign(this.legalHoldTarget, {
+                Object.assign(target, {
                     on_hold: false, hold_id: null, hold_reason: null, hold_placed_by: null, hold_placed_at: null,
                 });
-                this.legalHoldMode = 'view';
+                if (this.legalHoldTarget === target) this.legalHoldMode = 'view';
                 this.showToast(this.t('legal_hold.released'), 'success');
-                this.postMessage('FM_EVENT', { event: 'legal_hold:released', key: this.legalHoldTarget.key });
+                this.postMessage('FM_EVENT', { event: 'legal_hold:released', key: target.key });
                 this.loadFiles();
             } catch (e) {
-                this.legalHoldError = e.message || this.t('error.generic');
+                const message = e.message || this.t('error.generic');
+                if (this.legalHoldTarget !== target || !this.showLegalHold) this.showToast(message, 'error', 4000);
+                if (this.legalHoldTarget !== target) return;
+                this.legalHoldError = message;
                 this.legalHoldErrorCode = e.code || '';
             } finally {
                 this.legalHoldBusy = false;

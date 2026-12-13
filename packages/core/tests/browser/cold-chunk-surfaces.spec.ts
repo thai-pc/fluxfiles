@@ -2,10 +2,11 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintTokenWithClaims, openManager, cardByName } from './helpers';
 
 /**
- * Lazy features reached from a surface that is torn down while the chunk loads: the desktop context menu
+ * Lazy features reached from a surface that goes away while the chunk loads: the desktop context menu
  * (x-if, closed by the same click), the phone action sheet (emptied when it closes) and the detail panel
- * rows (re-rendered when the selection changes). `$root` of the clicked element is gone by then, so these
- * are REAL clicks on a cold chunk, never a direct vm call. The listing and the APIs are mocked.
+ * rows (re-rendered when the selection changes). Only the context menu detaches the clicked element, so
+ * only there is its `$root` gone by then; the other two are pinned as surfaces that must keep working.
+ * All are REAL clicks on a cold chunk, never a direct vm call. The listing and the APIs are mocked.
  */
 const json = (b: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
 const ok = (data: unknown) => json({ data, error: null });

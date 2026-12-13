@@ -104,7 +104,8 @@
     "save_failed": "Error al guardar",
     "load_failed": "No se pudo abrir el archivo",
     "unsaved": "Cambios sin guardar",
-    "discard_confirm": "¿Descartar los cambios sin guardar?"
+    "discard_confirm": "¿Descartar los cambios sin guardar?",
+    "session_changed": "La cuenta o el servidor cambió desde que se abrió este archivo, por lo que no se puede guardar. Copie su texto antes de cerrar."
   },
   "zip": {
     "download": "Descargar ZIP",
@@ -652,6 +653,9 @@
     "col_deleted": "Eliminado",
     "restore": "Restaurar",
     "delete_forever": "Eliminar definitivamente",
+    "delete_forever_confirm": "¿Eliminar definitivamente «{name}» de la papelera del disco «{disk}»? Esta acción no se puede deshacer.",
+    "empty_confirm_one": "¿Eliminar definitivamente {count} elemento de la papelera del disco «{disk}»? Esta acción no se puede deshacer.",
+    "empty_confirm_many": "¿Eliminar definitivamente los {count} elementos de la papelera del disco «{disk}»? Esta acción no se puede deshacer.",
     "moved": "Movido a la papelera",
     "restored": "Restaurado",
     "purged": "Eliminado definitivamente",
@@ -787,6 +791,7 @@
     "copy": "Copiar",
     "once_warning": "Este enlace se muestra una sola vez. Cópialo ahora: después no se puede recuperar, solo revocar.",
     "close_confirm": "Todavía no has copiado el enlace. ¿Cerrar de todos modos?",
+    "created_closed": "El enlace se creó después de cerrar la ventana. Puede revocarlo en Enlaces.",
     "no_url": "No hay una dirección pública configurada, así que no se puede mostrar el enlace. Define share_base_url o intake_base_url en el token.",
     "link_hidden": "No se muestra",
     "link_hidden_hint": "Por seguridad el enlace solo se muestra una vez, al crearlo. Se puede revocar, pero no volver a mostrar.",

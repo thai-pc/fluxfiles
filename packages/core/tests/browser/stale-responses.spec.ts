@@ -223,3 +223,94 @@ for (const c of [
     await expect.poll(() => get(page, c.flag)).toBe(false);
   });
 }
+
+// ── A late FAILURE of the old request: the error branches have their own guards ──
+const fail = (message: string) => json({ data: null, error: message, error_code: 'boom' }, 500);
+
+test('versions: a late failure of the old list does not replace the new one', async ({ page }) => {
+  const s = await slowFirst(page, /\/api\/fm\/versions\?/, (u) => u.searchParams.get('path') === 'a.txt'
+    ? { slow: true, res: fail('Old file failed') }
+    : { slow: false, res: ok({ versions: [{ id: 'b1', ts: 1, size: 1 }] }) });
+  await start(page);
+  await vmEval(page, `vm.openVersionHistory(${FILE('a.txt')});`);
+  await expect.poll(() => s.seen.length).toBe(1);
+  await vmEval(page, `vm.closeVersions(); await vm.openVersionHistory(${FILE('b.txt')});`);
+  await s.release();
+  expect(await get(page, '[vm.versionsError, vm.versionsErrorCode, vm.versionEntries.map(v => v.id)]')).toEqual(['', '', ['b1']]);
+});
+
+test('usage: a late failure of the old disk does not show on the reopened dashboard', async ({ page }) => {
+  const s = await slowFirst(page, /\/api\/fm\/usage\?/, (u) => onDisk(u, null) === 'orig'
+    ? { slow: true, res: fail('Old disk failed') } : { slow: false, res: ok(usage(222)) });
+  await start(page);
+  await vmEval(page, "vm.currentDisk = 'orig'; vm.openUsage();");
+  await expect.poll(() => s.seen.length).toBe(1);
+  await vmEval(page, "vm.closeUsage(); vm.currentDisk = 'other'; await vm.openUsage();");
+  await s.release();
+  expect(await get(page, '[vm.usageError, vm.usageInfo.file_count]')).toEqual(['', 222]);
+});
+
+test('usage: a failing reopen shows its error without the previous disk figures', async ({ page }) => {
+  await page.route(/\/api\/fm\/usage\?/, (r) => r.fulfill(onDisk(new URL(r.request().url()), null) === 'orig' ? ok(usage(111)) : fail('Disk failed')));
+  await start(page);
+  await vmEval(page, "vm.currentDisk = 'orig'; await vm.openUsage();");
+  await expect(page.locator('.ff-usage-modal .ff-usage-meter')).toBeVisible();
+  await vmEval(page, "vm.closeUsage(); vm.currentDisk = 'other'; await vm.openUsage();");
+  await expect(page.locator('.ff-usage-modal')).toContainText('Disk failed');
+  await expect(page.locator('.ff-usage-modal .ff-usage-meter')).toHaveCount(0);
+  expect(await get(page, 'vm.usageInfo')).toBeNull();
+});
+
+test('duplicates: a late failure of the old scan does not show on the reopened dashboard', async ({ page }) => {
+  await page.route('**/api/fm/usage*', (r) => r.fulfill(ok(usage(1))));
+  const s = await slowFirst(page, /\/api\/fm\/duplicates\?/, () => ({ slow: true, res: fail('Old scan failed') }));
+  await start(page);
+  await vmEval(page, "vm.currentDisk = 'orig'; await vm.openUsage(); vm.findDuplicates();");
+  await expect.poll(() => s.seen.length).toBe(1);
+  await vmEval(page, "vm.closeUsage(); vm.currentDisk = 'other'; await vm.openUsage();");
+  await s.release();
+  expect(await get(page, '[vm.dupesError, vm.dupesBusy]')).toEqual(['', false]);
+});
+
+test('doctor: a late failure of the old report and AI test is not shown under the new disk', async ({ page }) => {
+  const s = await slowFirst(page, /\/api\/fm\/disk\/doctor\?/, (u) => onDisk(u, null) === 'orig'
+    ? { slow: true, res: fail('Old disk failed') } : { slow: false, res: ok(report('report of other')) });
+  const ai = await slowFirst(page, /\/api\/fm\/ai\/test$/, () => ({ slow: true, res: fail('Old AI failed') }));
+  await start(page);
+  await vmEval(page, "vm.currentDisk = 'orig'; vm.openDoctor();");
+  await expect.poll(() => s.seen.length).toBe(1);
+  await vmEval(page, "vm.runAiTest();");
+  await expect.poll(() => ai.seen.length).toBe(1);
+  await vmEval(page, "vm.closeDoctor(); vm.currentDisk = 'other'; await vm.openDoctor();");
+  await s.release();
+  await ai.release();
+  expect(await get(page, '[vm.doctorError, vm.doctorReport.checks[0].message, vm.aiTestResult, vm.aiTesting]')).toEqual(['', 'report of other', null, false]);
+});
+
+test('audit: a late failure of an older list read does not replace the newer one', async ({ page }) => {
+  const s = await slowFirst(page, /\/api\/fm\/audit\?/, (u) => u.searchParams.get('action') === 'upload'
+    ? { slow: true, res: fail('Old filter failed') }
+    : { slow: false, res: ok([{ action: u.searchParams.get('action') || 'all', file_key: 'a', user_id: 'u', created_at: 1 }]) });
+  await start(page, ADMIN);
+  await vmEval(page, "await vm.openActivity(); vm.activityFilter.action = 'upload'; vm.loadActivity();");
+  await expect.poll(() => s.seen.length).toBe(2);
+  await vmEval(page, "vm.activityFilter.action = 'delete'; await vm.loadActivity();");
+  await s.release();
+  expect(await get(page, '[vm.activityError, vm.activityEntries.map(e => e.action)]')).toEqual(['', ['delete']]);
+});
+
+for (const c of [
+  { name: 'integrity check', url: /\/api\/fm\/fixity\/check$/, run: 'vm.runFixity()', state: '[vm.fixityError, vm.fixityResult, vm.fixityBusy]' },
+  { name: 'log verification', url: /\/api\/fm\/audit\/verify\?/, run: 'vm.verifyChain()', state: '[vm.chainError, vm.chainResult, vm.chainBusy]' },
+]) {
+  test(`audit: a late failure of the ${c.name} of another disk is not painted`, async ({ page }) => {
+    await page.route('**/api/fm/audit?*', (r) => r.fulfill(ok([])));
+    const s = await slowFirst(page, c.url, () => ({ slow: true, res: fail('Old disk failed') }));
+    await start(page, ADMIN);
+    await vmEval(page, `vm.currentDisk = 'orig'; await vm.openActivity(); ${c.run};`);
+    await expect.poll(() => s.seen.length).toBe(1);
+    await vmEval(page, "vm.closeActivity(); vm.currentDisk = 'other'; await vm.openActivity();");
+    await s.release();
+    expect(await get(page, c.state)).toEqual(['', null, false]);
+  });
+}

@@ -104,7 +104,8 @@
     "save_failed": "Salvataggio non riuscito",
     "load_failed": "Impossibile aprire il file",
     "unsaved": "Modifiche non salvate",
-    "discard_confirm": "Ignorare le modifiche non salvate?"
+    "discard_confirm": "Ignorare le modifiche non salvate?",
+    "session_changed": "L’account o il server è cambiato dall’apertura di questo file, quindi non può essere salvato. Copia il testo prima di chiudere."
   },
   "zip": {
     "download": "Scarica ZIP",
@@ -652,6 +653,9 @@
     "col_deleted": "Eliminato",
     "restore": "Ripristina",
     "delete_forever": "Elimina definitivamente",
+    "delete_forever_confirm": "Eliminare definitivamente \"{name}\" dal cestino del disco \"{disk}\"? L'operazione non può essere annullata.",
+    "empty_confirm_one": "Eliminare definitivamente {count} elemento dal cestino del disco \"{disk}\"? L'operazione non può essere annullata.",
+    "empty_confirm_many": "Eliminare definitivamente tutti i {count} elementi dal cestino del disco \"{disk}\"? L'operazione non può essere annullata.",
     "moved": "Spostato nel cestino",
     "restored": "Ripristinato",
     "purged": "Eliminato definitivamente",
@@ -787,6 +791,7 @@
     "copy": "Copia",
     "once_warning": "Questo link viene mostrato una sola volta. Copialo ora: in seguito non è recuperabile, solo revocabile.",
     "close_confirm": "Non hai ancora copiato il link. Chiudere comunque?",
+    "created_closed": "Il link è stato creato dopo la chiusura della finestra. Puoi revocarlo in Link.",
     "no_url": "Nessun indirizzo pubblico configurato, quindi il link non può essere mostrato. Imposta share_base_url o intake_base_url nel token.",
     "link_hidden": "Non mostrato",
     "link_hidden_hint": "Per sicurezza il link viene mostrato solo una volta, alla creazione. Può essere revocato ma non mostrato di nuovo.",

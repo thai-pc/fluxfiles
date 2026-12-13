@@ -104,7 +104,8 @@
     "save_failed": "Kaydetme başarısız",
     "load_failed": "Dosya açılamadı",
     "unsaved": "Kaydedilmemiş değişiklikler",
-    "discard_confirm": "Kaydedilmemiş değişiklikler atılsın mı?"
+    "discard_confirm": "Kaydedilmemiş değişiklikler atılsın mı?",
+    "session_changed": "Bu dosya açıldıktan sonra hesap veya sunucu değişti, bu nedenle kaydedilemiyor. Kapatmadan önce metninizi kopyalayın."
   },
   "zip": {
     "download": "ZIP indir",
@@ -652,6 +653,9 @@
     "col_deleted": "Silindi",
     "restore": "Geri yükle",
     "delete_forever": "Kalıcı olarak sil",
+    "delete_forever_confirm": "\"{disk}\" diskindeki çöp kutusundan \"{name}\" kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
+    "empty_confirm_one": "\"{disk}\" diskindeki çöp kutusunda bulunan {count} öğe kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
+    "empty_confirm_many": "\"{disk}\" diskindeki çöp kutusunda bulunan {count} öğenin tümü kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
     "moved": "Çöp kutusuna taşındı",
     "restored": "Geri yüklendi",
     "purged": "Kalıcı olarak silindi",
@@ -787,6 +791,7 @@
     "copy": "Kopyala",
     "once_warning": "Bu bağlantı yalnızca bir kez gösterilir. Şimdi kopyalayın — sonradan geri alınamaz, yalnızca iptal edilebilir.",
     "close_confirm": "Bağlantıyı henüz kopyalamadınız. Yine de kapatılsın mı?",
+    "created_closed": "Bağlantı, pencereyi kapattıktan sonra oluşturuldu. Bağlantılar bölümünden iptal edebilirsiniz.",
     "no_url": "Herkese açık bir adres yapılandırılmadığı için bağlantı gösterilemiyor. Belirteçte share_base_url veya intake_base_url ayarlayın.",
     "link_hidden": "Gösterilmiyor",
     "link_hidden_hint": "Güvenlik nedeniyle bağlantı yalnızca oluşturulurken bir kez gösterilir. İptal edilebilir ama yeniden gösterilemez.",
