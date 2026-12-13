@@ -8,6 +8,24 @@
 
 ---
 
+## Updating metadata (`PUT /api/fm/metadata`)
+
+The body is `{disk, key, title?, alt_text?, caption?, tags?}`, and it is a
+**partial update** on every backend (JSON sidecar, S3/R2 object metadata, `db`):
+
+| Sent as | Effect |
+|---------|--------|
+| field omitted, or `null` | the stored value is kept |
+| `""` (for `tags` also `[]`) | the field is cleared |
+| a string (for `tags` also a list of strings, stored `", "`-joined) | the field is replaced |
+
+Anything else is `422 invalid_metadata`. To remove the whole record use
+`DELETE /api/fm/metadata`. In core releases up to `core-v1.13.0` the JSON and
+S3/R2 backends blanked an omitted field instead, so a client that has to work
+with those should send all four fields.
+
+---
+
 ## Architecture
 
 ### 1. S3 / R2 / BYOB (S3-compatible) — Metadata in Object Metadata
@@ -27,6 +45,8 @@ BYOB disk configured with the `s3` driver) get true object-metadata storage.
 **Saving metadata:** `CopyObject` (copy to self) with the new Metadata — S3 has no direct metadata-update API.
 
 **Objects over 5 GiB:** a single `CopyObject` is capped at 5 GiB, so a header-backed field (title/alt/caption/tags, owner) of a bigger object cannot be rewritten. The save is refused with `422 metadata_object_too_large` rather than leaving the headers stale (the metadata panel and `owner_only` read only the headers). Saves that change no header (size, modified time, mime) still succeed. Multipart uploads set the owner header at `CreateMultipartUpload`, so a huge upload is owned from the start; in-place rewrites (editor save, module/watermark writes) hand the object's existing headers back on the `PutObject`.
+
+**Long values:** each text field is kept in its header up to 1024 bytes, cut between characters; the search index keeps the whole value. **Known limitation:** AWS and LocalStack return a non-ASCII header as an RFC 2047 encoded word, and `GET /api/fm/metadata` answers with that word; it is written back unchanged on a rewrite, and a save that does not send the field leaves the typed text in the search index. A trash restore rebuilds the index from the headers, so afterwards search holds the encoded word (as on `core-v1.13.0`). It is not decoded, because the stores encode the bytes as if they were Latin-1.
 
 **Reading metadata:** `HeadObject` or `GetObject` — the response contains the Metadata.
 

@@ -1021,6 +1021,40 @@ class FluxFilesController
         }
     }
 
+    /**
+     * The text fields of a metadata write: null = keep the stored value, '' = clear.
+     * Values come from input(), so TrimStrings and the app's exceptions to it apply.
+     * ConvertEmptyStringsToNull also turns a "" (or whitespace-only) value into null,
+     * so the raw JSON body decides whether a null was sent as a string.
+     *
+     * @return array<string,mixed>
+     */
+    private function metadataInput(Request $request): array
+    {
+        $json = \FluxFiles\AuditPolicy::decodeBody((string) $request->getContent());
+        $form = (array) $request->post();
+        $data = [];
+        foreach (['title', 'alt_text', 'caption', 'tags'] as $field) {
+            $value = null;
+            if (array_key_exists($field, $json) || array_key_exists($field, $form)) {
+                $value = $request->input($field);
+                // Only a blank string becomes a clear: what another middleware nulled
+                // is kept. The set is what TrimStrings strips. A form has no null.
+                $blank = array_key_exists($field, $json)
+                    ? is_string($json[$field]) && preg_match('/^[\s\x{FEFF}\x{200B}\x{200E}\x00]*$/u', $json[$field]) === 1
+                    : true;
+                if ($value === null && $blank) {
+                    $value = '';
+                }
+                if (is_array($value)) {
+                    $value = array_map(static fn ($v) => $v ?? '', $value);
+                }
+            }
+            $data[$field] = $value;
+        }
+        return $data;
+    }
+
     public function saveMetadata(Request $request): JsonResponse
     {
         try {
@@ -1043,17 +1077,15 @@ class FluxFilesController
             $key = $claims->scopePath((string) $key);
             $key = $fm->assertCanModifyScopedPath($disk, $key);
 
-            $data = [
-                'title'    => $request->input('title'),
-                'alt_text' => $request->input('alt_text'),
-                'caption'  => $request->input('caption'),
-                'tags'     => $request->input('tags'),
-            ];
+            $data = $this->metadataInput($request);
             // Text or null only (422 invalid_metadata), as core does. Guarded: the
             // check is newer than this package's core floor.
             if (class_exists(\FluxFiles\MetadataFields::class)) {
                 $data = \FluxFiles\MetadataFields::fromInput($data);
             }
+            // Only the fields that were sent: an omitted one keeps its stored value.
+            // Dropped here because an older core's file storage blanks a field on null.
+            $data = array_filter($data, static fn ($v) => $v !== null);
 
             $this->metaRepo->save($disk, $key, $data);
             $this->metaRepo->syncToS3Tags($disk, $key, $data, $this->diskManager);

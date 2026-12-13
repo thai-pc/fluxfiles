@@ -373,14 +373,9 @@ class FluxFilesApi
                 throw new ApiException('File not found', 404, 'not_found');
             }
             // owner_only: an attachment is a delete handle on the storage file (see
-            // onDelete), so it may only be minted by the file's owner. Unowned legacy
-            // files pass, exactly like FileManager::assertOwner().
-            if ($claims->ownerOnly) {
-                $owner = $this->metaRepo->get($disk, $key)['uploaded_by'] ?? null;
-                if ($owner !== null && $owner !== $claims->userId) {
-                    throw new ApiException('You can only modify files you uploaded', 403, 'owner_only');
-                }
-            }
+            // onDelete), so it may only be minted by the file's owner. Core's own
+            // check: a failed metadata read refuses instead of reading as "no owner".
+            $fm->assertCanUseScopedPath($disk, $key);
 
             $config = $this->diskManager->config($disk);
             $url = FluxFilesAttachments::stableUrl($config, $key);
@@ -1630,6 +1625,9 @@ class FluxFilesApi
                     'caption'  => $body['caption'] ?? null,
                     'tags'     => $body['tags'] ?? null,
                 ];
+            // Only the fields that were sent: an omitted one keeps its stored value.
+            // Dropped here because an older core's file storage blanks a field on null.
+            $data = array_filter($data, static fn ($v) => $v !== null);
 
             $this->metaRepo->save($disk, $key, $data);
             $this->metaRepo->syncToS3Tags($disk, $key, $data, $this->diskManager);

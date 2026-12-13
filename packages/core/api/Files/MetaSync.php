@@ -235,8 +235,21 @@ final class MetaSync
         if (($this->ctx->disks->config($disk)['driver'] ?? '') !== 's3') {
             return [];
         }
-        $data = $exists ? ($this->ctx->meta->get($disk, $key) ?: []) : ['uploaded_by' => $this->ctx->claims->userId];
+        $data = $exists ? $this->headersToCarry($disk, $key) : ['uploaded_by' => $this->ctx->claims->userId];
         return $this->s3WriteConfig($disk, $key, $data);
+    }
+
+    /**
+     * The metadata a rewritten or copied S3 object takes over from $key. A failed
+     * read throws, before any byte changes: writing on would blank the owner and
+     * every text field.
+     */
+    public function headersToCarry(string $disk, string $key): array
+    {
+        $meta = $this->ctx->meta instanceof \FluxFiles\Metadata\StrictRead
+            ? $this->ctx->meta->getStrict($disk, $key)
+            : $this->ctx->meta->get($disk, $key);
+        return $meta ?: [];
     }
 
     public function moveMetadata(string $srcDisk, string $srcKey, string $dstDisk, string $dstKey, ?array $srcMeta = null): void

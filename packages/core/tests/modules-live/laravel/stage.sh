@@ -28,6 +28,9 @@ LARAVEL_V="$(git -C "$REPO" tag | grep '^laravel-v' | sort -V | tail -1 | sed 's
 # staged core as that floor so the path repo satisfies the adapter.
 FLOOR="$(php -r '$c=json_decode(file_get_contents($argv[1]),true)["require"]["fluxfiles/fluxfiles"]??""; if(preg_match("/(\d+\.\d+\.\d+)/",$c,$m)) echo $m[1];' "$REPO/packages/laravel/composer.json")"
 if [ -n "$FLOOR" ] && php -r 'exit(version_compare($argv[1],$argv[2],">")?0:1);' "$FLOOR" "$CORE_V"; then CORE_V="$FLOOR"; fi
+# Likewise for core's conflict: the staged adapter is the release that lifts it.
+MIN="$(php -r '$c=json_decode(file_get_contents($argv[1]),true)["conflict"]["fluxfiles/laravel"]??""; if(preg_match("/^<(\d+\.\d+\.\d+)$/",$c,$m)) echo $m[1];' "$REPO/packages/core/composer.json")"
+if [ -n "$MIN" ] && php -r 'exit(version_compare($argv[1],$argv[2],">")?0:1);' "$MIN" "$LARAVEL_V"; then LARAVEL_V="$MIN"; fi
 printf 'CORE_V=%s\nLARAVEL_V=%s\n' "$CORE_V" "$LARAVEL_V" > "$ST/src/versions.env"
 php "$LIVE/mint-license.php" "$REPO" "$ST/license.txt"   # never echoes the key or the license
 SECRET="$(cat "$ST/secret.txt" 2>/dev/null || true)"

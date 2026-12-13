@@ -245,7 +245,7 @@ final class Trash
             try {
                 $fs->move($trashDir . '/' . $basename, $scoped);
                 if ($metaSnapshot !== []) {
-                    $this->ctx->meta->save($disk, $scoped, $metaSnapshot);
+                    $this->putBackMetadata($disk, $scoped, $metaSnapshot);
                 }
             } catch (\Throwable $e2) {
                 \FluxFiles\Log::warn("FluxFiles: trash entry {$id} could not be recorded or undone for '{$scoped}' (payload under _fluxfiles/trash/{$id}; run `fluxfiles trash:reconcile`) — " . $e2->getMessage());
@@ -330,7 +330,7 @@ final class Trash
                 $this->transfer->moveDirectoryTree($disk, $fs, $trashDir . '/payload', $scoped);
                 foreach ($files as $f) {
                     if (!empty($f['meta'])) {
-                        $this->ctx->meta->save($disk, $scoped . '/' . $f['rel'], $f['meta']);
+                        $this->putBackMetadata($disk, $scoped . '/' . $f['rel'], $f['meta']);
                     }
                 }
                 $this->ctx->meta->trackDir($disk, $scoped);
@@ -420,7 +420,7 @@ final class Trash
         }
 
         if (!empty($entry['meta'])) {
-            $this->ctx->meta->save($disk, $target, $entry['meta']);
+            $this->putBackMetadata($disk, $target, $entry['meta']);
         }
         // History travelled into the trash next to the payload — bring it back. An
         // entry trashed before that still has it under the original key: re-key it
@@ -489,7 +489,7 @@ final class Trash
                 }
                 $dst = $target . '/' . $rel;
                 if (!empty($f['meta'])) {
-                    $this->ctx->meta->save($disk, $dst, $f['meta']);
+                    $this->putBackMetadata($disk, $dst, $f['meta']);
                 }
                 // Rebuild the folder tree in the dirs index for real files.
                 if (strpos($rel, '_variants/') === false) {
@@ -744,6 +744,22 @@ final class Trash
             }
         } finally {
             $this->metaSync->bulkClose($disk, $bulk);
+        }
+    }
+
+    /**
+     * Metadata of an object a server-side move just put back. Its S3 headers
+     * travelled with it, so a failed HEAD or header copy must not leave the
+     * restore half done (file back, entry still listed, history not moved, so a
+     * later purge would delete it): the index is all that has to be rebuilt.
+     */
+    private function putBackMetadata(string $disk, string $key, array $meta): void
+    {
+        try {
+            $this->ctx->meta->save($disk, $key, $meta);
+        } catch (\Aws\Exception\AwsException $e) {
+            \FluxFiles\Log::warn("FluxFiles: metadata of restored '{$key}' only reached the index — " . $e->getMessage());
+            $this->ctx->meta->indexFile($disk, $key, $meta, true);
         }
     }
 }

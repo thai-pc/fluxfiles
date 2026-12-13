@@ -2505,6 +2505,28 @@ test('PUT /metadata refuses non-text fields (422 invalid_metadata) and joins a t
     assertEqual('a, b', $r->get_data()['data']['tags'] ?? null, 'tags stored joined with ", "');
 });
 
+test('PUT /metadata is a partial update: an omitted field is kept, "" clears it', function () {
+    $api = new FluxFilesApi();
+    $key = ['disk' => 'local', 'key' => 'docs/meta-partial.txt'];
+    $put = fn (array $fields) => $api->handleSaveMetadata(new WP_REST_Request($key + $fields))->get_status();
+    $stored = fn () => $api->handleGetMetadata(new WP_REST_Request([], $key))->get_data()['data'];
+    $all = ['title' => 'T', 'alt_text' => 'A', 'caption' => 'C', 'tags' => 'x, y'];
+    assertEqual(200, $put($all), 'full save');
+    assertEqual(200, $put(['title' => 'T2']), 'partial save');
+    foreach (['title' => 'T2'] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "partial: {$field}");
+    }
+    assertEqual(200, $put(['caption' => '']), 'clear');
+    foreach (['title' => 'T2', 'caption' => ''] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "clear: {$field}");
+    }
+    $put($all);
+    assertEqual(200, $put(['title' => '']), 'clear the title alone');
+    foreach (['title' => ''] + $all as $field => $value) {
+        assertEqual($value, $stored()[$field] ?? null, "title alone: {$field}");
+    }
+});
+
 test('round 4: a metadata read of a dotfile path needs show_hidden, like listing it', function () use ($ffAsUser) {
     $ffAsUser(7871, ['show_hidden' => false], function () {
         $r = (new FluxFilesApi())->handleGetMetadata(new WP_REST_Request([], ['disk' => 'local', 'key' => '.env']));
@@ -2774,6 +2796,42 @@ test('A-H4: /attach resolves the key through the user\'s token — system path /
         $r = $api->handleAttach(new WP_REST_Request(['key' => $outside, 'disk' => 'local']));
         assertEqual(404, $r->get_status(), 'a key outside the tenant prefix resolves inside it (and is not there)');
         assertEqual(0, count($GLOBALS['WP_POSTS']), 'no attachment created by any refused call');
+    } finally {
+        $GLOBALS['WP_FILTERS'] = [];
+    }
+});
+
+test('/attach under owner_only refuses when the owner cannot be read (strict, not get())', function () use ($ffPut) {
+    // A failed HEAD makes get() answer null, which read as "no owner". Core tells the two apart since 1.14.
+    if (!interface_exists(\FluxFiles\Metadata\StrictRead::class)) {
+        return;
+    }
+    $GLOBALS['WP_OPTIONS']['_test_user_id'] = 9101;
+    $GLOBALS['WP_POSTS'] = [];
+    $key = 'att-' . uniqid() . '/unreadable.jpg';
+    $ffPut($key);
+    $api = new FluxFilesApi();
+    $ref = new ReflectionClass($api);
+    $disks = $ref->getProperty('diskManager');
+    $disks->setAccessible(true);
+    $repo = $ref->getProperty('metaRepo');
+    $repo->setAccessible(true);
+    $repo->setValue($api, new class ($disks->getValue($api)) extends \FluxFiles\StorageMetadataHandler {
+        public function get(string $disk, string $key): ?array
+        {
+            return null;
+        }
+
+        public function getStrict(string $disk, string $key): ?array
+        {
+            throw new \RuntimeException('HeadObject failed');
+        }
+    });
+    try {
+        add_filter('fluxfiles_token_overrides', function ($o) { $o['owner_only'] = true; return $o; });
+        $r = $api->handleAttach(new WP_REST_Request(['key' => $key, 'disk' => 'local']));
+        assertTrue($r->get_status() >= 400, 'refused: ' . json_encode($r->get_data()));
+        assertEqual(0, count($GLOBALS['WP_POSTS']), 'no attachment created');
     } finally {
         $GLOBALS['WP_FILTERS'] = [];
     }
