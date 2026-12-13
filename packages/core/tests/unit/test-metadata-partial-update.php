@@ -66,9 +66,10 @@ $headStatus = null; // set to make HeadObject fail with that status
 $failHead = 0;      // make only the Nth HeadObject from now fail (400: the SDK does not retry it)
 $heads = 0;
 $listDenied = false;
+$listResult = null; // set to answer a listing with exactly this
 $missingStatus = 404; // what HeadObject answers for a key that does not exist
 $s3->s3Client('s3')->getHandlerList()->setHandler(
-    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus, &$failHead, &$heads, &$listDenied, &$missingStatus) {
+    function (CommandInterface $cmd, RequestInterface $req) use (&$bucket, &$headStatus, &$failHead, &$heads, &$listDenied, &$missingStatus, &$listResult) {
         $k = (string) ($cmd['Key'] ?? '');
         $missing = fn () => Create::rejectionFor(new S3Exception('missing', $cmd, ['response' => new Response(404), 'code' => 'NoSuchKey']));
         switch ($cmd->getName()) {
@@ -104,6 +105,9 @@ $s3->s3Client('s3')->getHandlerList()->setHandler(
             case 'ListObjectsV2':
                 if ($listDenied) {
                     return Create::rejectionFor(new S3Exception('denied', $cmd, ['response' => new Response(403), 'code' => 'AccessDenied']));
+                }
+                if ($listResult !== null) {
+                    return Create::promiseFor(new Result($listResult));
                 }
                 $found = array_values(array_filter(array_keys($bucket), fn ($key) => str_starts_with((string) $key, (string) ($cmd['Prefix'] ?? ''))));
                 // No `Contents` key at all when empty, like S3: flysystem tests for it.
@@ -357,6 +361,29 @@ test('s3: a rename keeps the owner and title, or does not happen', function () u
         fn () => fn () => $fm('alice', false)->rename('s3', 'd/a.txt', 'b.txt'),
         fn ($error, $at) => assertEqual(['old', 'T', 'alice'], $object($error ? 'user/d/a.txt' : 'user/d/b.txt'), $at)
     );
+});
+
+test('s3: a listing that cannot prove the key is absent keeps the 403', function () use ($repo, &$headStatus, &$listResult) {
+    $throws = static function (string $key) use ($repo): bool {
+        try {
+            $repo->getStrict('s3', $key);
+            return false;
+        } catch (\Aws\Exception\AwsException $e) {
+            return true;
+        }
+    };
+    try {
+        $headStatus = 403;
+        // The listing XML hands a CR in a key back as LF: not the key, yet it is the object.
+        $listResult = ['Contents' => [['Key' => "a\nb.jpg"]]];
+        assertEqual(true, $throws("a\rb.jpg"), 'a CR in the key');
+        $listResult = ['IsTruncated' => true];
+        assertEqual(true, $throws('a.jpg'), 'an empty page with more to come');
+        $listResult = ['IsTruncated' => false];
+        assertEqual(false, $throws('a.jpg'), 'an empty listing');
+    } finally {
+        [$headStatus, $listResult] = [null, null];
+    }
 });
 
 test('s3: owner_only actions on a folder and a new target work where a missing key answers 403', function () use ($fm, $seed, &$missingStatus) {

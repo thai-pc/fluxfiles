@@ -132,8 +132,13 @@ class StorageMetadataHandler implements
         } catch (\Aws\Exception\AwsException $e) {
             return false;
         }
-        // The key itself sorts before everything else that starts with it.
-        return (string) ($result['Contents'][0]['Key'] ?? '') !== $key;
+        $first = $result['Contents'][0]['Key'] ?? null;
+        if ($first === null) {
+            return empty($result['IsTruncated']); // an empty page with more to come proves nothing
+        }
+        // The key itself sorts before everything else that starts with it. A first key
+        // that does not start with it was altered by the XML (a CR comes back as LF).
+        return (string) $first !== $key && str_starts_with((string) $first, $key);
     }
 
     public function save(string $disk, string $key, array $data): void
