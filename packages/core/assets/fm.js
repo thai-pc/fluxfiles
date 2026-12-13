@@ -66,6 +66,8 @@
       // { dirKey: [{key,name}] } — cached child folders ('' = root)
       treeLoading: {},
       // { dirKey: true } — children being fetched
+      _askedDisks: null,
+      // the disks the host or URL asked for, before the token filtered them
       _treeGen: 0,
       // bumped on leaving the disk: an older answer must not refill the tree
       // Drag-to-move
@@ -419,7 +421,8 @@
             const session = this._sessionScope();
             const listed = (this.config && this.config.disks || []).join();
             if (changed) this.token = p.token || "";
-            const pick = this._resolveDisks(p.disk || "local", Array.isArray(p.disks) ? p.disks : null);
+            this._askedDisks = Array.isArray(p.disks) ? p.disks : null;
+            const pick = this._resolveDisks(p.disk || "local", this._askedDisks);
             if (changed) {
               this.currentDisk = pick.disk;
               this.endpoint = p.endpoint || "";
@@ -451,7 +454,7 @@
             if (moved) {
               this.currentPath = "";
               this._updateUrlPath();
-              const pick = this._resolveDisks(this.currentDisk, this.config && this.config.disks || null);
+              const pick = this._resolveDisks(this.currentDisk, this._askedDisks);
               this.currentDisk = pick.disk;
               if (this.config) this.config = Object.assign({}, this.config, { disks: pick.disks });
               this._leaveSession();
@@ -483,7 +486,8 @@
           this.endpoint = boot2.endpoint || window.location.origin;
           this.token = boot2.token;
           if (boot2.path) this.currentPath = boot2.path;
-          const bootPick = this._resolveDisks(boot2.disk || "", boot2.disks ? boot2.disks.split(",") : boot2.disk ? [boot2.disk] : null);
+          this._askedDisks = boot2.disks ? boot2.disks.split(",") : boot2.disk ? [boot2.disk] : null;
+          const bootPick = this._resolveDisks(boot2.disk || "", this._askedDisks);
           this.currentDisk = bootPick.disk;
           this.config = {
             disks: bootPick.disks,
@@ -532,7 +536,8 @@
             } catch (e) {
             }
           }
-          const urlPick = this._resolveDisks(params.get("disk") || "", params.get("disks") ? params.get("disks").split(",") : null);
+          this._askedDisks = params.get("disks") ? params.get("disks").split(",") : null;
+          const urlPick = this._resolveDisks(params.get("disk") || "", this._askedDisks);
           this.currentDisk = urlPick.disk;
           const urlPath = params.get("path");
           if (urlPath !== null && urlPath !== "") this.currentPath = urlPath;
@@ -1352,7 +1357,22 @@
         this.showVersions = false;
         this.closeNewFolder();
         this.closeUrlImport();
-        for (const k of ["trashEntries", "activityEntries", "versionEntries"]) if (this[k]) this[k] = [];
+        this.closeTerminal();
+        this.closePdfTools();
+        this.closeOffice();
+        this.closeEsign();
+        const loaded = {
+          trashEntries: [],
+          activityEntries: [],
+          versionEntries: [],
+          auditDisk: "",
+          fixityResult: null,
+          chainResult: null,
+          fixityError: "",
+          chainError: "",
+          complianceData: null
+        };
+        for (const [k, empty] of Object.entries(loaded)) if (this[k]) this[k] = empty;
         this._quotaSeq++;
         this.quotaInfo = null;
         this.quotaPercent = 0;
@@ -2561,6 +2581,7 @@
       // Only that request is repeated, so a multipart upload keeps its parts.
       // A rejected request is not counted by the limiter, so waiting is enough.
       async _retryRateLimited(request) {
+        const session = this._sessionScope();
         for (let attempt = 1; ; attempt++) {
           try {
             return await request();
@@ -2571,6 +2592,7 @@
               await new Promise((z) => setTimeout(z, 1e3));
             }
             this.uploadWait = 0;
+            if (this._sessionScope() !== session) throw new Error("Session expired");
           }
         }
       },
@@ -4641,13 +4663,14 @@
       async _openEmbed(method, ...args) {
         if (this._embedOpening[method]) return;
         this._embedOpening[method] = true;
+        const session = this._sessionScope();
         let ok;
         try {
           ok = await this.ensureFeature("embeds", [method]);
         } finally {
           this._embedOpening[method] = false;
         }
-        if (ok) this[method](...args);
+        if (ok && session === this._sessionScope()) this[method](...args);
       },
       openPdfTools() {
         if (this.pdfToolsUrl) return this._openEmbed("_openPdfTools");

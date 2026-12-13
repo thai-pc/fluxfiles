@@ -101,9 +101,10 @@ export function tools() {
         async _openEmbed(method, ...args) {
             if (this._embedOpening[method]) return;
             this._embedOpening[method] = true;
+            const session = this._sessionScope();   // the URL and the document are this account's
             let ok;
             try { ok = await this.ensureFeature('embeds', [method]); } finally { this._embedOpening[method] = false; }
-            if (ok) this[method](...args);
+            if (ok && session === this._sessionScope()) this[method](...args);
         },
         openPdfTools() { if (this.pdfToolsUrl) return this._openEmbed('_openPdfTools'); },
         closePdfTools() { this.showPdfTools = false; },

@@ -31,8 +31,18 @@ export function nav() {
             this.showVersions = false;
             this.closeNewFolder();
             this.closeUrlImport();
-            // Rows a lazy panel has loaded (the key exists only once its chunk did).
-            for (const k of ['trashEntries', 'activityEntries', 'versionEntries']) if (this[k]) this[k] = [];
+            // The embedded tools hold the previous account's session or document.
+            this.closeTerminal();
+            this.closePdfTools();
+            this.closeOffice();
+            this.closeEsign();
+            // What a lazy panel has loaded (a key exists only once its chunk did). auditDisk goes
+            // too, so an integrity check still running cannot fill its result back in.
+            const loaded = {
+                trashEntries: [], activityEntries: [], versionEntries: [], auditDisk: '',
+                fixityResult: null, chainResult: null, fixityError: '', chainError: '', complianceData: null,
+            };
+            for (const [k, empty] of Object.entries(loaded)) if (this[k]) this[k] = empty;
             this._quotaSeq++;
             this.quotaInfo = null;
             this.quotaPercent = 0;

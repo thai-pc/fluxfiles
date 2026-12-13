@@ -203,3 +203,56 @@ for (const next of ['alice', 'bob']) {
     expect(sent).toEqual(next === 'alice' ? ['alice', 'alice'] : ['alice']);
   });
 }
+
+test('an upload waiting out the write limit is not sent once another user signs in', async ({ page }) => {
+  await setup(page);
+  const uploads: string[] = [];
+  await page.route('**/api/fm/upload', async (r) => {
+    uploads.push(subOf(r));
+    await r.fulfill({ status: 429, headers: { 'Retry-After': '3' }, contentType: 'application/json',
+      body: JSON.stringify({ data: null, error: 'Too many requests', error_code: 'rate_limited' }) });
+  });
+  await vm(page, "vm.uploadFiles([new File(['1'], 'one.txt')]);");
+  await expect.poll(() => vm(page, 'return vm.uploadWait > 0;')).toBe(true);
+  await pushToken(page, 'bob');
+  await expect.poll(() => vm(page, 'return vm.uploading;'), { timeout: 10_000 }).toBe(false);
+  expect(uploads).toEqual(['alice']);
+});
+
+test('integrity results of the previous user are dropped, including a late one', async ({ page }) => {
+  await setup(page, { allow_audit_export: true });
+  await page.route('**/api/fm/audit/verify*', (r) => r.fulfill(ok({ ok: true, entries: 12 })));
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let held = false;
+  await page.route('**/api/fm/fixity/check', async (r) => { held = true; await gate; await r.fulfill(ok({ checked: 4 })); });
+  const results = "return [vm.fixityResult, vm.chainResult, vm.complianceData];";
+  await vm(page, 'await vm.openActivity(); await vm.verifyChain(); vm.complianceData = { rows: [] }; vm.runFixity();');
+  await expect.poll(() => held).toBe(true);
+  await pushToken(page, 'alice', { allow_audit_export: true, jti: 'refreshed' });
+  expect(await vm(page, results)).toEqual([null, { ok: true, entries: 12 }, { rows: [] }]);
+  await pushToken(page, 'bob', { allow_audit_export: true });
+  expect(await vm(page, results)).toEqual([null, null, null]);
+  release();
+  await expect.poll(() => vm(page, 'return vm.fixityBusy;')).toBe(false);
+  expect(await vm(page, results)).toEqual([null, null, null]);
+});
+
+test('an embedded tool closes on a user switch and stays through a token refresh', async ({ page }) => {
+  const url = { pdf_tools_url: 'https://pdf.example.com/' };
+  await page.route('https://pdf.example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'pdf' }));
+  await setup(page, url);
+  await vm(page, 'await vm.openPdfTools();');
+  const frame = page.locator('iframe[title="PDF tools"]');
+  await expect(frame).toBeAttached();
+  await pushToken(page, 'alice', { ...url, jti: 'refreshed' });
+  await expect(frame).toBeAttached();
+  await pushToken(page, 'bob', url);
+  await expect(frame).toHaveCount(0);
+});
+
+test('the disks a new user gets come from what the host asked for, not the previous filter', async ({ page }) => {
+  await setup(page, { disks: ['local'] });
+  await pushToken(page, 'bob', { disks: ['local', 's3'] });
+  expect(await vm(page, 'return [vm.currentDisk, vm.config.disks];')).toEqual(['local', ['local', 's3']]);
+});

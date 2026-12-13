@@ -27,6 +27,7 @@ export function state(env) {
         expandedDirs: {},           // { dirKey: true } — which nodes are open
         dirChildren: {},            // { dirKey: [{key,name}] } — cached child folders ('' = root)
         treeLoading: {},            // { dirKey: true } — children being fetched
+        _askedDisks: null,          // the disks the host or URL asked for, before the token filtered them
         _treeGen: 0,                // bumped on leaving the disk: an older answer must not refill the tree
         // Drag-to-move
         dragItem: null,             // the file/folder being dragged (internal move)

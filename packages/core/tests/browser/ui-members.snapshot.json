@@ -310,6 +310,7 @@
   "RENDER_CHUNK",
   "_aboutOpener",
   "_activeSearchId",
+  "_askedDisks",
   "_auditOpening",
   "_chmodOpening",
   "_complianceOpening",

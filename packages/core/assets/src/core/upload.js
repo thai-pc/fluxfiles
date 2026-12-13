@@ -19,6 +19,7 @@ export function upload() {
         // Only that request is repeated, so a multipart upload keeps its parts.
         // A rejected request is not counted by the limiter, so waiting is enough.
         async _retryRateLimited(request) {
+            const session = this._sessionScope();
             for (let attempt = 1; ; attempt++) {
                 try {
                     return await request();
@@ -29,6 +30,8 @@ export function upload() {
                         await new Promise((z) => setTimeout(z, 1000));
                     }
                     this.uploadWait = 0;
+                    // Another user or tenant signed in during the wait: do not send it as them.
+                    if (this._sessionScope() !== session) throw new Error('Session expired');
                 }
             }
         },
