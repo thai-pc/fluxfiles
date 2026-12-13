@@ -195,10 +195,16 @@ $long = str_repeat("\u{1EA2}", 600); // 3 bytes each: 1024 falls inside a charac
 $cut = str_repeat("\u{1EA2}", 341);
 $repo->save('s3', 'a.jpg', ['title' => $long, 'alt_text' => 'A', 'caption' => 'C', 'tags' => 't', 'uploaded_by' => 'alice']);
 
-test('s3: a long value is cut between characters and GET stays valid JSON', function () use ($repo, $cut) {
-    $got = $repo->get('s3', 'a.jpg');
-    assertEqual($cut, $got['title'], 'title');
-    assertEqual(true, json_encode($got) !== false, 'encodes');
+// What a header value stands for.
+$header = static fn (string $v): string => str_starts_with($v, 'fm64:') ? (string) base64_decode(substr($v, 5)) : $v;
+$metaBytes = static fn (array $meta): int => array_sum(array_map(fn ($k, $v) => strlen($k) + strlen($v), array_keys($meta), $meta));
+
+test('s3: a long value is cut between characters, flagged and read whole', function () use ($repo, &$bucket, $long, $header, $metaBytes) {
+    $meta = $bucket['a.jpg']['meta'];
+    assertEqual('title', $meta['fm-cut'] ?? null, 'flag');
+    assertEqual(str_repeat("\u{1EA2}", 341), $header($meta['fm-title']), 'header');
+    assertEqual(true, $metaBytes($meta) <= 2048, 'size');
+    assertEqual($long, $repo->get('s3', 'a.jpg')['title'], 'title');
 });
 
 test('s3: a partial save keeps the full value in the index', function () use ($repo, $long) {
@@ -242,16 +248,133 @@ test('s3: a failed HEAD (not 404) fails the save and writes nothing', function (
 // the bytes read as Latin-1, i.e. double-encoded.
 $word = static fn (string $v): string => '=?UTF-8?B?' . base64_encode(mb_convert_encoding($v, 'UTF-8', 'ISO-8859-1')) . '?=';
 
-test('s3: an encoded word never replaces the indexed text, and is rewritten as it was', function () use ($repo, &$bucket, $word) {
-    $title = "Ti\u{1EBF}ng Vi\u{1EC7}t";
-    $repo->save('s3', 'a.jpg', ['title' => $title, 'alt_text' => 'A', 'caption' => 'C', 'tags' => 't']);
-    $bucket['a.jpg']['meta']['fm-title'] = $word($title);
-    assertEqual($word($title), $repo->get('s3', 'a.jpg')['title'], 'read as stored');
-    foreach (['C2', 'C3', 'C4'] as $caption) {
-        $repo->save('s3', 'a.jpg', ['caption' => $caption]);
-        assertEqual($word($title), $bucket['a.jpg']['meta']['fm-title'], "header after {$caption}");
-        assertEqual($title, $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], "index after {$caption}");
+// The DB of the index is rebuilt from nothing: the header's part is still valid text.
+test('s3: a cut value without an index entry reads as the header holds it', function () use ($s3, $repo, &$bucket, $long) {
+    $repo->save('s3', 'a.jpg', ['title' => $long]);
+    $index = $bucket['_fluxfiles/index.json'];
+    unset($bucket['_fluxfiles/index.json']);
+    try {
+        $got = (new StorageMetadataHandler($s3))->get('s3', 'a.jpg');
+        assertEqual(str_repeat("\u{1EA2}", 341), $got['title'], 'title');
+    } finally {
+        $bucket['_fluxfiles/index.json'] = $index;
     }
+});
+
+test('s3: every field is written as plain ASCII and reads back exactly', function () use ($repo, &$bucket, $metaBytes) {
+    foreach ([
+        "Ti\u{1EBF}ng Vi\u{1EC7}t", "a \u{1F600} b", '=?UTF-8?Q?abc?=', 'x =?UTF-8?B?aGVsbG8=?= y',
+        'fm64:aGVsbG8=', 'b64:x', '  padded  ', "line\nbreak", "tab\there", '100% %41 +', 'plain',
+    ] as $value) {
+        $fields = ['title' => $value, 'alt_text' => $value, 'caption' => $value, 'tags' => $value];
+        $repo->save('s3', 'a.jpg', $fields);
+        foreach ($bucket['a.jpg']['meta'] as $name => $sent) {
+            assertEqual(1, preg_match('/^[\x20-\x7E]*$/D', $sent), "{$name} ASCII for " . json_encode($value));
+            assertEqual(false, str_contains($sent, '=?'), "{$name} has no encoded word for " . json_encode($value));
+        }
+        foreach ([$repo->get('s3', 'a.jpg'), $repo->getBulk('s3', ['a.jpg'])['a.jpg']] as $got) {
+            assertEqual($fields, array_intersect_key($got, $fields), json_encode($value));
+        }
+    }
+    assertEqual('plain', $bucket['a.jpg']['meta']['fm-title'], 'printable ASCII travels as it is');
+});
+
+test('s3: long fields share the 2 KB, short ones stay whole', function () use ($repo, &$bucket, $header, $metaBytes) {
+    $fields = [
+        'title' => str_repeat("\u{1EBF}", 1000), 'alt_text' => str_repeat('a', 3000),
+        'caption' => str_repeat('word ', 600), 'tags' => "ng\u{1EAF}n",
+    ];
+    $repo->save('s3', 'a.jpg', $fields + ['uploaded_by' => str_repeat('u', 1000)]);
+    $meta = $bucket['a.jpg']['meta'];
+    assertEqual(true, $metaBytes($meta) <= 2048, 'size ' . $metaBytes($meta));
+    assertEqual('title,alt,caption', $meta['fm-cut'], 'flag');
+    assertEqual("ng\u{1EAF}n", $header($meta['fm-tags']), 'short field');
+    foreach (['title' => 'fm-title', 'alt_text' => 'fm-alt', 'caption' => 'fm-caption'] as $field => $name) {
+        assertEqual(true, str_starts_with($fields[$field], $header($meta[$name])), "{$name} is a prefix");
+    }
+    foreach ([$repo->get('s3', 'a.jpg'), $repo->getBulk('s3', ['a.jpg'])['a.jpg']] as $got) {
+        assertEqual($fields, array_intersect_key($got, $fields), 'read whole');
+    }
+    $repo->save('s3', 'a.jpg', ['uploaded_by' => 'alice', 'alt_text' => 'A', 'caption' => 'C', 'title' => 'T', 'tags' => 't']);
+    assertEqual(false, isset($bucket['a.jpg']['meta']['fm-cut']), 'flag removed');
+});
+
+test('s3: an owner that a store would decode is stored as b64', function () {
+    assertEqual('b64:' . base64_encode('=?UTF-8?Q?bob?='), StorageMetadataHandler::encodeOwnerHeader('=?UTF-8?Q?bob?='));
+    assertEqual('b64:' . base64_encode("bob\n"), StorageMetadataHandler::encodeOwnerHeader("bob\n"));
+});
+
+// --- Objects written by older versions ---
+// AWS and LocalStack hand a non-ASCII header back as an RFC 2047 encoded word of
+// the bytes read as Latin-1, i.e. double-encoded.
+$word = static fn (string $v): string => '=?UTF-8?B?' . base64_encode(mb_convert_encoding($v, 'UTF-8', 'ISO-8859-1')) . '?=';
+$vi = "Ti\u{1EBF}ng Vi\u{1EC7}t";
+
+test('s3: encoded words from old writes are decoded', function () use ($repo, &$bucket, $word, $vi) {
+    foreach ([
+        'double B' => [$word($vi), $vi],
+        'double Q' => ['=?UTF-8?Q?caf=C3=83=C2=A9?=', "caf\u{E9}"],
+        'single (browser POST, R2)' => ['=?UTF-8?Q?Ti=E1=BA=BFng_Vi=E1=BB=87t?=', $vi],
+        'single Latin-1' => ['=?utf-8?q?caf=C3=A9?=', "caf\u{E9}"],
+        'two words' => [$word("Ti\u{1EBF}ng ") . ' ' . $word("Vi\u{1EC7}t"), $vi],
+        'cut at 1024 bytes' => [$word(substr(str_repeat("\u{1EA2}", 400), 0, 1024)), str_repeat("\u{1EA2}", 341)],
+        // Never produced by a store: left alone.
+        'ASCII word' => ['=?UTF-8?Q?abc?=', '=?UTF-8?Q?abc?='],
+        'word in text' => ['x ' . $word($vi), 'x ' . $word($vi)],
+        'broken word' => ['=?UTF-8?B?VGn', '=?UTF-8?B?VGn'],
+    ] as $case => [$stored, $expected]) {
+        $bucket['a.jpg']['meta'] = ['fm-title' => $stored, 'fm-uploaded-by' => 'alice'];
+        assertEqual($expected, $repo->get('s3', 'a.jpg')['title'], $case);
+    }
+});
+
+// An old client saved a long word back: the header holds its first 1024 bytes,
+// which is no longer a word, and the index (or a trash snapshot) all of it.
+test('s3: an encoded word cut by an old write is completed, then decoded', function () use ($repo, &$bucket, $word, $vi, $header) {
+    $long = str_repeat("{$vi} ", 60);
+    $broken = ['fm-title' => substr($word($long), 0, 1024), 'fm-uploaded-by' => 'alice'];
+    $bucket['a.jpg']['meta'] = $broken;
+    $repo->indexFile('s3', 'a.jpg', ['title' => $word($long)], true);
+    assertEqual($long, $repo->get('s3', 'a.jpg')['title'], 'get');
+    assertEqual($long, $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'list');
+    $repo->save('s3', 'a.jpg', ['caption' => 'c']); // the index now holds text: the header must too
+    assertEqual($long, $repo->get('s3', 'a.jpg')['title'], 'after a save');
+    $bucket['a.jpg']['meta'] = $broken;
+    $repo->delete('s3', 'a.jpg'); // trashed: the entry is gone, the snapshot is saved back
+    $repo->save('s3', 'a.jpg', ['title' => $word($long)]);
+    assertEqual($long, $repo->get('s3', 'a.jpg')['title'], 'restored');
+    assertEqual(true, str_starts_with($long, $header($bucket['a.jpg']['meta']['fm-title'])), 'header');
+});
+
+test('s3: a polluted index entry reads as the header text and is fixed by the next save', function () use ($repo, &$bucket, $word, $vi) {
+    $bucket['a.jpg']['meta'] = ['fm-title' => $word($vi), 'fm-uploaded-by' => 'alice'];
+    $repo->indexFile('s3', 'a.jpg', ['title' => $word($vi)], true);
+    assertEqual($vi, $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'list');
+    $hits = $repo->search('s3', $vi);
+    assertEqual([$vi], array_column($hits, 'title'), 'search');
+    assertEqual($word($vi), json_decode($bucket['_fluxfiles/index.json']['body'], true)['a.jpg']['title'], 'reads write nothing');
+    $repo->save('s3', 'a.jpg', ['caption' => 'C2']);
+    assertEqual($vi, json_decode($bucket['_fluxfiles/index.json']['body'], true)['a.jpg']['title'], 'index');
+});
+
+test('s3: an encoded word saved back by an old client is stored as text', function () use ($repo, &$bucket, $word, $vi, $header) {
+    $bucket['a.jpg']['meta'] = ['fm-title' => $word($vi), 'fm-uploaded-by' => 'alice'];
+    $repo->save('s3', 'a.jpg', ['title' => $word($vi), 'alt_text' => 'A']);
+    assertEqual($vi, $header($bucket['a.jpg']['meta']['fm-title']), 'header');
+    assertEqual($vi, $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'index');
+    // Likewise the `fm64:` text an older core hands out after a downgrade.
+    $repo->save('s3', 'a.jpg', ['title' => $bucket['a.jpg']['meta']['fm-title']]);
+    assertEqual($vi, $repo->get('s3', 'a.jpg')['title'], 'fm64 echo');
+});
+
+test('s3: typed text that looks encoded is never taken for a polluted entry', function () use ($repo, $word, $vi) {
+    // Over another title: the encoded form of the CURRENT title is what an old client sends back.
+    $repo->save('s3', 'a.jpg', ['title' => 'other']);
+    $repo->save('s3', 'a.jpg', ['title' => $word($vi)]);
+    assertEqual($word($vi), $repo->get('s3', 'a.jpg')['title'], 'get');
+    assertEqual($word($vi), $repo->getBulk('s3', ['a.jpg'])['a.jpg']['title'], 'list');
+    $repo->save('s3', 'a.jpg', ['title' => $word($vi)]);
+    assertEqual($word($vi), $repo->get('s3', 'a.jpg')['title'], 'second save');
 });
 
 // HeadObject under a prefix-conditioned ListBucket: 403, not 404, for a missing key.
