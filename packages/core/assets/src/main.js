@@ -68,7 +68,7 @@ const FM_VENDOR_VER = { codemirror: 'c85a77bda6' }; // vendor-ver
 // Content hashes of the lazy UI chunks (assets/ui/<name>.min.js), the ?v= of their URL and
 // the allow-list of chunk names. Rewritten by scripts/build-ui.sh (stamp-ver.mjs);
 // tests/unit/test-vendor-ver.php fails when they no longer match the files.
-const FM_CHUNK_VER = { 'about': '1229efea91', 'audit': '383fbf87d0', 'chmod': 'f0429a752b', 'doctor': '7af607f52b', 'editor': '8840bbd89f', 'embeds': '378ab87ad4', 'mod-ocr': '5840f14c7f', 'trash': '1feb690645', 'usage': '9696cc19b7', 'versions': '7064e47433' }; // chunk-ver
+const FM_CHUNK_VER = { 'about': '1229efea91', 'audit': '383fbf87d0', 'chmod': 'f0429a752b', 'doctor': '7af607f52b', 'editor': '8840bbd89f', 'embeds': '378ab87ad4', 'mod-ocr': '37359f2d17', 'trash': '1feb690645', 'usage': '9696cc19b7', 'versions': '7064e47433' }; // chunk-ver
 const FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
 // window.FluxFilesUI.register(), then FluxFiles' own module UIs through it.
 const FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);

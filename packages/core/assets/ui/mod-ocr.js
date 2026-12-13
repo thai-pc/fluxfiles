@@ -141,6 +141,11 @@
     },
     // Called by openModule() with what was read at click time.
     open(item, disk) {
+      if (this.ocrBusy && this.ocrDisk === disk && this.ocrTarget && this.ocrTarget.key === item.key) {
+        this.ocrTarget = item;
+        this.showOcr = true;
+        return;
+      }
       this._ocrSeq++;
       this.ocrDisk = disk;
       this.ocrTarget = item;

@@ -2306,6 +2306,7 @@
   }
 
   // src/core/modules.js
+  var openDialogs = () => [...document.querySelectorAll('[aria-modal="true"]')].filter((el) => el.getClientRects().length > 0);
   function registerBuiltinModules() {
     window.FluxFilesUI.register({
       id: "ocr",
@@ -2330,15 +2331,18 @@
         return this.proGate(action.claim, action.module) === "on" && this._hasPerm(action.perm) && !!item && item.type !== "dir" && (!action.extensions || action.extensions.includes(this._fileExt(item)));
       },
       // The file and the disk are read at click time, not after the chunk loaded, and the panel
-      // is bound to them. A later click or a disk switch in the meantime cancels this one.
+      // is bound to them. A later click or a disk switch in the meantime cancels this one, and so
+      // does a dialog opened meanwhile or a token that no longer offers the action.
       async openModule(id, item) {
         const action = modules.get(id);
         if (!action || !this.moduleCan(action, item)) return;
         const disk = this.currentDisk;
         const seq = ++env._moduleSeq;
+        const before = new Set(openDialogs());
         if (!await this.ensureFeature(action.chunk)) return;
         const chunk = await loader.load(action.chunk);
         if (seq !== env._moduleSeq || typeof chunk.open !== "function") return;
+        if (!this.moduleCan(action, item) || openDialogs().some((el) => !before.has(el))) return;
         env._moduleChunks.add(chunk);
         chunk.open.call(this, item, disk, id);
       },
@@ -2436,35 +2440,50 @@
   // src/lib/modules.js
   var NAME = /^[a-z][a-z0-9-]*$/;
   var PERMS = ["read", "write", "delete"];
+  var DEF_KEYS = ["id", "module", "claim", "chunk", "actions"];
+  var ACTION_KEYS = ["id", "label", "icon", "perm", "extensions"];
   var is = (re, v) => typeof v === "string" && re.test(v);
+  var only = (o, keys) => !!o && typeof o === "object" && Object.keys(o).every((k) => keys.includes(k));
   function createModules(chunkVers, reserved) {
     const modules = /* @__PURE__ */ new Set();
     const actions2 = [];
-    function register(def) {
+    function accept(def) {
+      if (!only(def, DEF_KEYS)) return null;
+      const { id, module, claim, chunk, actions: list2 } = def;
+      if (!is(NAME, id) || modules.has(id) || !is(NAME, module) || !is(/^allow_[a-z0-9_]+$/, claim) || typeof chunk !== "string" || !known(chunkVers, chunk) || !Array.isArray(list2) || list2.length === 0) return null;
       const taken = new Set(actions2.map((a) => a.id));
-      const ok = def && is(NAME, def.id) && !modules.has(def.id) && is(NAME, def.module) && is(/^allow_[a-z0-9_]+$/, def.claim) && typeof def.chunk === "string" && known(chunkVers, def.chunk) && Array.isArray(def.actions) && def.actions.length > 0 && def.actions.every((a) => {
-        const ext = a && a.extensions;
-        const fine = a && is(NAME, a.id) && !reserved.has(a.id) && !taken.has(a.id) && typeof a.label === "string" && a.label !== "" && PERMS.includes(a.perm) && (ext === void 0 || Array.isArray(ext) && ext.length > 0 && ext.every((e) => is(/^[a-z0-9]+$/, e)));
-        if (fine) taken.add(a.id);
-        return fine;
-      });
-      if (!ok) {
+      const copies = [];
+      for (const a of Array.from(list2)) {
+        if (!only(a, ACTION_KEYS)) return null;
+        const { id: actionId, label, icon = "", perm, extensions } = a;
+        const exts = Array.isArray(extensions) ? Array.from(extensions) : extensions;
+        if (!is(NAME, actionId) || reserved.has(actionId) || taken.has(actionId) || typeof label !== "string" || label === "" || typeof icon !== "string" || !PERMS.includes(perm) || exts !== void 0 && !(Array.isArray(exts) && exts.length > 0 && exts.every((e) => is(/^[a-z0-9]+$/, e)))) return null;
+        taken.add(actionId);
+        copies.push(Object.freeze({
+          id: actionId,
+          label,
+          icon,
+          perm,
+          extensions: exts && Object.freeze(exts),
+          module,
+          claim,
+          chunk
+        }));
+      }
+      return { id, actions: copies };
+    }
+    function register(def) {
+      let accepted = null;
+      try {
+        accepted = accept(def);
+      } catch (_) {
+      }
+      if (!accepted) {
         console.warn("[FluxFiles] register(): refused", def);
         return false;
       }
-      modules.add(def.id);
-      for (const a of def.actions) {
-        actions2.push(Object.freeze({
-          id: a.id,
-          label: a.label,
-          icon: String(a.icon || ""),
-          perm: a.perm,
-          extensions: a.extensions && Object.freeze(a.extensions.slice()),
-          module: def.module,
-          claim: def.claim,
-          chunk: def.chunk
-        }));
-      }
+      modules.add(accepted.id);
+      actions2.push(...accepted.actions);
       return true;
     }
     const ui = window.FluxFilesUI || (window.FluxFilesUI = {});
@@ -5877,7 +5896,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "mod-ocr": "5840f14c7f", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "mod-ocr": "37359f2d17", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

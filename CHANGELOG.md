@@ -9,7 +9,7 @@ entry's `> Released:` line names the exact tags it shipped.
 ## [Unreleased]
 
 ### Added
-- **UI modules: `window.FluxFilesUI.register()`** in the manager UI. A module UI is now declared as data (id, module, claim, the name of a UI chunk FluxFiles ships, and per-file actions) and its panel is loaded on first use; the three-state module gate decides whether the actions are offered. It accepts no URL, markup or function, so it cannot load anything from outside the build. Third-party module UIs are not supported yet. See [Integration contract: UI modules](docs/reference/INTEGRATION-CONTRACT.md#ui-modules).
+- **UI modules (experimental): `window.FluxFilesUI.register()`** in the manager UI. The definition may still change and is not part of the stable contract. A module UI is now declared as data (id, module, claim, the name of a UI chunk FluxFiles ships, and per-file actions) and its panel is loaded on first use; the three-state module gate decides whether the actions are offered. It accepts no URL, markup or function, so it cannot load anything from outside the build. Third-party module UIs are not supported yet. See [Integration contract: UI modules](docs/reference/INTEGRATION-CONTRACT.md#ui-modules).
 
 ### Changed
 - The OCR panel is the first such module: it moved out of the first-load bundle into `assets/ui/mod-ocr.min.js`. It looks and behaves as before; a second file opened while a text extraction is still running can now be run at once, and switching disks while the panel is loading cancels the opening.

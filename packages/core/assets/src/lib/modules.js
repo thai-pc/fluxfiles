@@ -1,5 +1,6 @@
-// Public UI module registration: window.FluxFilesUI.register(def). The contract (what is
-// accepted, what is stable) is docs/reference/INTEGRATION-CONTRACT.md, "UI modules".
+// UI module registration: window.FluxFilesUI.register(def). Experimental: the definition may
+// change while the remaining module UIs move onto it. What is accepted is described in
+// docs/reference/INTEGRATION-CONTRACT.md, "UI modules".
 //
 // A definition is data only: ids, a translation key, a claim, file extensions and the NAME
 // of a chunk this build ships (FM_CHUNK_VER, the loader's allow-list). No URL, markup or
@@ -9,37 +10,51 @@ import { known } from './loader.js';
 
 const NAME = /^[a-z][a-z0-9-]*$/;
 const PERMS = ['read', 'write', 'delete'];
+const DEF_KEYS = ['id', 'module', 'claim', 'chunk', 'actions'];
+const ACTION_KEYS = ['id', 'label', 'icon', 'perm', 'extensions'];
 const is = (re, v) => typeof v === 'string' && re.test(v);
+// An unknown field is refused, not ignored: a `types: ['dir']` this version does not know would
+// otherwise offer the action on files.
+const only = (o, keys) => !!o && typeof o === 'object' && Object.keys(o).every((k) => keys.includes(k));
 
 // `chunkVers` is FM_CHUNK_VER, `reserved` the action ids of the built-in tables.
 export function createModules(chunkVers, reserved) {
     const modules = new Set();
     const actions = [];          // accepted, in registration order; frozen copies
 
-    // All of a definition is accepted or none of it. Never throws: a bad one must not stop the boot.
-    function register(def) {
+    // The checked copy of a definition, or null. Each field is read once, so what was checked is
+    // what gets stored. Array.from() turns holes into entries, which every() would skip.
+    function accept(def) {
+        if (!only(def, DEF_KEYS)) return null;
+        const { id, module, claim, chunk, actions: list } = def;
+        if (!is(NAME, id) || modules.has(id) || !is(NAME, module) || !is(/^allow_[a-z0-9_]+$/, claim)
+            || typeof chunk !== 'string' || !known(chunkVers, chunk)             // never a URL
+            || !Array.isArray(list) || list.length === 0) return null;
+
         const taken = new Set(actions.map((a) => a.id));
-        const ok = def && is(NAME, def.id) && !modules.has(def.id) && is(NAME, def.module)
-            && is(/^allow_[a-z0-9_]+$/, def.claim)
-            && typeof def.chunk === 'string' && known(chunkVers, def.chunk)      // never a URL
-            && Array.isArray(def.actions) && def.actions.length > 0
-            && def.actions.every((a) => {
-                const ext = a && a.extensions;
-                const fine = a && is(NAME, a.id) && !reserved.has(a.id) && !taken.has(a.id)
-                    && typeof a.label === 'string' && a.label !== '' && PERMS.includes(a.perm)
-                    && (ext === undefined || (Array.isArray(ext) && ext.length > 0 && ext.every((e) => is(/^[a-z0-9]+$/, e))));
-                if (fine) taken.add(a.id);
-                return fine;
-            });
-        if (!ok) { console.warn('[FluxFiles] register(): refused', def); return false; }
-        modules.add(def.id);
-        for (const a of def.actions) {
-            actions.push(Object.freeze({
-                id: a.id, label: a.label, icon: String(a.icon || ''), perm: a.perm,
-                extensions: a.extensions && Object.freeze(a.extensions.slice()),
-                module: def.module, claim: def.claim, chunk: def.chunk,
+        const copies = [];
+        for (const a of Array.from(list)) {
+            if (!only(a, ACTION_KEYS)) return null;
+            const { id: actionId, label, icon = '', perm, extensions } = a;
+            const exts = Array.isArray(extensions) ? Array.from(extensions) : extensions;
+            if (!is(NAME, actionId) || reserved.has(actionId) || taken.has(actionId)
+                || typeof label !== 'string' || label === '' || typeof icon !== 'string' || !PERMS.includes(perm)
+                || (exts !== undefined && !(Array.isArray(exts) && exts.length > 0 && exts.every((e) => is(/^[a-z0-9]+$/, e))))) return null;
+            taken.add(actionId);
+            copies.push(Object.freeze({
+                id: actionId, label, icon, perm, extensions: exts && Object.freeze(exts), module, claim, chunk,
             }));
         }
+        return { id, actions: copies };
+    }
+
+    // All of a definition is accepted or none of it. Never throws: a bad one must not stop the boot.
+    function register(def) {
+        let accepted = null;
+        try { accepted = accept(def); } catch (_) { /* a throwing getter or proxy: refused */ }
+        if (!accepted) { console.warn('[FluxFiles] register(): refused', def); return false; }
+        modules.add(accepted.id);
+        actions.push(...accepted.actions);
         return true;
     }
 

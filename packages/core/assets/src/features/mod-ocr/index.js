@@ -92,6 +92,12 @@ window.FluxFilesUI.__define('mod-ocr', {
     },
     // Called by openModule() with what was read at click time.
     open(item, disk) {
+        // The same file again while its text is still being extracted: show that run, keep it.
+        if (this.ocrBusy && this.ocrDisk === disk && this.ocrTarget && this.ocrTarget.key === item.key) {
+            this.ocrTarget = item;
+            this.showOcr = true;
+            return;
+        }
         this._ocrSeq++;
         this.ocrDisk = disk;
         this.ocrTarget = item;

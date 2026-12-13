@@ -2,6 +2,9 @@
 // gate their menu entries read and the opener that loads the chunk on first use.
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
+// The dialogs on screen (all of them carry aria-modal, built-in and chunk ones alike).
+const openDialogs = () => [...document.querySelectorAll('[aria-modal="true"]')].filter((el) => el.getClientRects().length > 0);
+
 // The module UIs FluxFiles ships, registered through the public API at boot.
 export function registerBuiltinModules() {
     // Paid `ocr` module: extract text from an image. tesseract reads raster images only.
@@ -27,15 +30,18 @@ export function moduleUi(env, loader, modules) {
         },
 
         // The file and the disk are read at click time, not after the chunk loaded, and the panel
-        // is bound to them. A later click or a disk switch in the meantime cancels this one.
+        // is bound to them. A later click or a disk switch in the meantime cancels this one, and so
+        // does a dialog opened meanwhile or a token that no longer offers the action.
         async openModule(id, item) {
             const action = modules.get(id);
             if (!action || !this.moduleCan(action, item)) return;
             const disk = this.currentDisk;
             const seq = ++env._moduleSeq;
+            const before = new Set(openDialogs());
             if (!await this.ensureFeature(action.chunk)) return;
             const chunk = await loader.load(action.chunk);      // already loaded: its definition
             if (seq !== env._moduleSeq || typeof chunk.open !== 'function') return;
+            if (!this.moduleCan(action, item) || openDialogs().some((el) => !before.has(el))) return;
             env._moduleChunks.add(chunk);
             chunk.open.call(this, item, disk, id);
         },

@@ -140,6 +140,47 @@ test('while the chunk loads: leaving the disk cancels the opening', async ({ pag
   await expect(dialog(page)).toBeHidden();
 });
 
+test('while the chunk loads: a dialog opened meanwhile is not covered', async ({ page }) => {
+  await setup(page, { allow_ocr: true });
+  const chunk = await holdChunk(page);
+  await vm(page, "vm.openModule('ocr', vm.files[0]); vm.showNewFolder = true;");
+  chunk.release();
+  await vm(page, "await vm.ensureFeature('mod-ocr');");
+  await expect(page.locator('.ff-new-folder-modal[role="dialog"]').first()).toBeVisible();
+  await expect(dialog(page)).toBeHidden();
+});
+
+test('while the chunk loads: a token that lost the claim opens nothing', async ({ page }) => {
+  await setup(page, { allow_ocr: true });
+  const chunk = await holdChunk(page);
+  await vm(page, "vm.openModule('ocr', vm.files[0]);");
+  await page.evaluate((t) => { window.Alpine.$data(document.querySelector('.ff-app')).token = t; }, mintTokenWithClaims({}));
+  chunk.release();
+  await vm(page, "await vm.ensureFeature('mod-ocr');");
+  await expect(dialog(page)).toBeHidden();
+});
+
+test('closing and reopening the same file keeps the running extraction', async ({ page }) => {
+  await setup(page, { allow_ocr: true });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let calls = 0;
+  await page.route('**/api/fm/ocr', async (r) => { calls++; await gate; await r.fulfill(ok({ text: 'Late' })); });
+
+  await vm(page, "await vm.openModule('ocr', vm.files[0]);");
+  await dialog(page).getByRole('button', { name: 'Extract text' }).click();
+  await expect.poll(() => calls).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toBeHidden();
+
+  await vm(page, "await vm.openModule('ocr', vm.files[0]);");
+  await expect(dialog(page)).toBeVisible();
+  expect(await vm(page, 'return vm.ocrBusy;')).toBe(true);
+  release();
+  await expect(dialog(page).locator('textarea')).toHaveValue('Late');
+  expect(calls).toBe(1);
+});
+
 test('leaving the disk closes an open panel', async ({ page }) => {
   await setup(page, { allow_ocr: true, disks: ['local', 's3'] });
   await vm(page, "await vm.openModule('ocr', vm.files[0]);");
@@ -181,6 +222,13 @@ test('register(): accepts data naming a shipped chunk, refuses everything else',
       ['repeated action id', { ...def, actions: [action, action] }],
       ['no actions', { ...def, actions: [] }],
       ['bad extensions', { ...def, actions: [{ ...action, extensions: ['.png'] }] }],
+      ['unknown field', { ...def, teaser: true }],
+      ['unknown action field', { ...def, actions: [{ ...action, types: ['dir'] }] }],
+      ['actions all holes', { ...def, actions: new Array(1) }],
+      ['hole after a good action', { ...def, actions: Object.assign(new Array(2), { 0: action }) }],
+      ['hole in extensions', { ...def, actions: [{ ...action, extensions: Object.assign(new Array(2), { 1: 'png' }) }] }],
+      ['non-string icon', { ...def, actions: [{ ...action, icon: { toString() { throw new Error('icon'); } } }] }],
+      ['throwing getter', { ...def, actions: [action, { id: 'y', perm: 'read', get label(): string { throw new Error('label'); } }] }],
     ];
     const accepted = bad.filter(([, d]) => ui.register(d) !== false).map(([n]) => n);
     const good = ui.register({ ...def, actions: [{ ...action, label: '<img src=x onerror="window.__pwned=1">', icon: '<script>window.__pwned=1</script>' }] });
