@@ -438,11 +438,17 @@
             this.loadModulesUnavailable();
           }
           if (msg.type === "FM_TOKEN_UPDATED" && msg.payload?.token) {
+            const was = this.token ? this._sessionScope() : null;
             this.token = msg.payload.token;
             this.authRequired = false;
             this.authState = "ok";
             this._refreshAttempts = 0;
-            if (this.loadError) {
+            const moved = was !== null && this._sessionScope() !== was;
+            if (moved) {
+              this._leaveDisk();
+              this.loadModulesUnavailable();
+            }
+            if (moved || this.loadError) {
               this.loadError = null;
               this.loadFiles();
               this.loadQuota();
@@ -4468,7 +4474,12 @@
       // read at click time, not after the chunk loaded.
       openLinkModal(kind) {
         const item = this.detailFile;
-        return this._openPanel("link-create", () => this._canLink(kind, item), item, kind);
+        return this._openPanel(
+          "link-create",
+          () => this._canLink(kind, item) && !!this.detailFile && this.detailFile.key === item.key,
+          item,
+          kind
+        );
       },
       // Recipients the operator vouched for in the token (`notify_to`, array or comma string).
       get notifyAddrs() {
@@ -4482,134 +4493,10 @@
       _isInstallError(code) {
         return ["module_not_installed", "license_required", "license_expired", "module_not_in_plan"].includes(code);
       },
-      get linksErrorIsInstall() {
-        return this._isInstallError(this.linksErrorCode);
-      },
       // ── Links panel (list + revoke) ──────────────────────────────────────
-      showLinks: false,
-      linksTab: "share",
-      linksLoading: false,
-      linksError: "",
-      linksErrorCode: "",
-      // kept apart from the create modal's own error state
-      shareList: [],
-      intakeList: [],
-      async openLinks() {
-        this.showLinks = true;
-        this.linksTab = this.shareGate === "on" ? "share" : "intake";
-        await this.loadLinks();
-      },
-      closeLinks() {
-        this.showLinks = false;
-      },
-      async setLinksTab(tab) {
-        this.linksTab = tab;
-        await this.loadLinks();
-      },
-      async loadLinks() {
-        this.linksLoading = true;
-        this.linksError = "";
-        this.linksErrorCode = "";
-        const isShare = this.linksTab === "share";
-        if (isShare ? this.shareGate !== "on" : this.intakeGate !== "on") {
-          this.linksLoading = false;
-          return;
-        }
-        const path = (isShare ? "/api/fm/share/list?disk=" : "/api/fm/intake/list?disk=") + encodeURIComponent(this.currentDisk);
-        try {
-          const data = await this.api("GET", path);
-          const rows = Array.isArray(data) ? data : [];
-          if (isShare) {
-            this.shareList = rows;
-          } else {
-            this.intakeList = rows;
-          }
-        } catch (e) {
-          this.linksError = e.message || this.t("links.load_error");
-          this.linksErrorCode = e.code || "";
-          if (isShare) {
-            this.shareList = [];
-          } else {
-            this.intakeList = [];
-          }
-        } finally {
-          this.linksLoading = false;
-        }
-      },
-      async revokeLink(jti) {
-        const isShare = this.linksTab === "share";
-        if (!window.confirm(this.t(isShare ? "share.revoke_confirm" : "intake.revoke_confirm"))) return;
-        try {
-          await this.api(
-            "POST",
-            isShare ? "/api/fm/share/revoke" : "/api/fm/intake/revoke",
-            { disk: this.currentDisk, jti }
-          );
-          this.showToast(this.t("links.revoked"), "success");
-          await this.loadLinks();
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        }
-      },
-      // Bell badge: stop / resume e-mails about one record. The server writes the flag
-      // outside the sealed block; the row is updated from its answer.
-      // Bell tooltip: owner recipients, the client of a document request, or both.
-      notifyTip(row) {
-        if (row.notify_muted) return this.t("notify.ui.muted_tip");
-        const n = row.notify_recipients ?? 0;
-        if (!row.notify_client) return this.t("notify.ui.on_tip", { n });
-        return n > 0 ? this.t("notify.ui.both_tip", { n }) : this.t("notify.ui.client_tip");
-      },
-      async toggleNotifyMute(row) {
-        if (!row || row._muteBusy) return;
-        const want = !row.notify_muted;
-        if (want && row.notify_client && !window.confirm(this.t("notify.ui.mute_client_confirm"))) return;
-        row._muteBusy = true;
-        try {
-          const res = await this.api(
-            "POST",
-            "/api/fm/notify/mute",
-            { module: this.linksTab, disk: this.currentDisk, jti: row.jti, muted: want }
-          );
-          row.notify_muted = res && typeof res.muted === "boolean" ? res.muted : want;
-          this.showToast(this.t(row.notify_muted ? row.notify_client ? "notify.ui.muted_client" : "notify.ui.muted" : "notify.ui.unmuted"), "success");
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        } finally {
-          row._muteBusy = false;
-        }
-      },
-      get canNotifyTest() {
-        return this.notifyAddrs.length > 0;
-      },
-      notifyTestBusy: false,
-      async sendNotifyTest() {
-        if (this.notifyTestBusy) return;
-        this.notifyTestBusy = true;
-        try {
-          const res = await this.api("POST", "/api/fm/notify/test", {}) || {};
-          if (res.sent) {
-            this.showToast(this.t("notify.ui.test_sent", { transport: res.transport || "" }), "success", 4e3);
-          } else {
-            this.showToast(this.t("notify.ui.test_failed", { transport: res.transport || "", error: res.error || "" }), "error", 6e3);
-          }
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 5e3);
-        } finally {
-          this.notifyTestBusy = false;
-        }
-      },
-      // Intake request column: "2/3 documents" + due date + overdue / complete badges.
-      requestProgress(r) {
-        const q = r && r.request;
-        if (!q) return "";
-        const total = q.items_required > 0 ? q.items_required : q.items_total;
-        const done = q.items_required > 0 ? q.items_done_required : 0;
-        return this.t("intake.request.progress", { done, total });
-      },
-      // An entry past its expiry still lists (revoking it is harmless and clears it).
-      isLinkExpired(row) {
-        return !!(row && row.expires && row.expires * 1e3 < Date.now());
+      // The panel is the lazy chunk assets/src/features/links. The disk is read at click time.
+      openLinks() {
+        return this._openPanel("links", () => this.linksToolbarState === "on", null);
       }
     };
   }
@@ -5313,7 +5200,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "legal-hold": "807de94dcc", "link-create": "59d17981bc", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "usage": "9696cc19b7", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

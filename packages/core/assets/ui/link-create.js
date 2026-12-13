@@ -214,6 +214,19 @@
         const i = String(v).indexOf("@");
         return i < 1 ? "" : String(v).charAt(0) + "***" + String(v).slice(i);
       },
+      _blankLinkForm() {
+        return {
+          label: "",
+          password: "",
+          max_downloads: "",
+          max_files: "",
+          max_mb: "",
+          allowed_ext: "",
+          ttl: 604800,
+          // 7d — offered by both choice lists, so the <select> always matches
+          ...this._notifyFormDefaults()
+        };
+      },
       _notifyFormDefaults() {
         return {
           notifyOn: this.notifyAddrs.length > 0,
@@ -297,7 +310,7 @@
         this.linkModal = null;
         this.linkResult = null;
         this.linkTarget = null;
-        this.linkForm.password = "";
+        this.linkForm = this._blankLinkForm();
         this.linkSentTo = "";
       },
       async submitLink() {
@@ -339,6 +352,7 @@
         try {
           const res = await this.api("POST", kind === "share" ? "/api/fm/share" : "/api/fm/intake", body);
           if (seq === this._linkSeq) {
+            this.linkForm.password = "";
             this.linkResult = res || {};
             this.linkSentTo = rq.request && rq.request.send_now && res && res.request && res.request.sent ? this._maskEmail(rq.request.requestee) : "";
             this.linkSendFailed = !!(rq.request && rq.request.send_now && !this.linkSentTo);
@@ -395,17 +409,7 @@
       this.linkErrorCode = "";
       this.linkResult = null;
       this.linkCopied = false;
-      this.linkForm = {
-        label: "",
-        password: "",
-        max_downloads: "",
-        max_files: "",
-        max_mb: "",
-        allowed_ext: "",
-        ttl: 604800,
-        // 7d — offered by both choice lists, so the <select> always matches
-        ...this._notifyFormDefaults()
-      };
+      this.linkForm = this._blankLinkForm();
       this.linkFormError = "";
       this.linkSentTo = "";
       this.linkSendFailed = false;

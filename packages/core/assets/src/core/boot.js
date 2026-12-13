@@ -143,12 +143,21 @@ export function boot(env) {
                 // Host proactively pushed a new token (e.g. background refresh,
                 // or in response to the expired screen's Retry).
                 if (msg.type === 'FM_TOKEN_UPDATED' && msg.payload?.token) {
+                    // Without a token before, nothing on screen belongs to anyone yet.
+                    const was = this.token ? this._sessionScope() : null;
                     this.token = msg.payload.token;
                     this.authRequired = false;
                     this.authState = 'ok';
                     this._refreshAttempts = 0;
-                    // A fresh token arrived while a load was broken → recover the view.
-                    if (this.loadError) {
+                    // Another user or tenant: what is on screen is no longer theirs. A refresh
+                    // for the same one changes nothing.
+                    const moved = was !== null && this._sessionScope() !== was;
+                    if (moved) {
+                        this._leaveDisk();
+                        this.loadModulesUnavailable();
+                    }
+                    // Load the new view, or recover one that a failed load left broken.
+                    if (moved || this.loadError) {
                         this.loadError = null;
                         this.loadFiles();
                         this.loadQuota();
