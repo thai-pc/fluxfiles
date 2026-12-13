@@ -790,6 +790,7 @@
     "copy": "Sao chép",
     "once_warning": "Liên kết chỉ hiển thị một lần. Hãy sao chép ngay — sau này không lấy lại được, chỉ có thể thu hồi.",
     "close_confirm": "Bạn chưa sao chép liên kết. Vẫn đóng chứ?",
+    "created_closed": "Liên kết đã được tạo sau khi bạn đóng cửa sổ. Bạn có thể thu hồi trong mục Liên kết.",
     "no_url": "Chưa cấu hình địa chỉ công khai nên không hiển thị được liên kết. Hãy đặt share_base_url hoặc intake_base_url trong token.",
     "link_hidden": "Không hiển thị",
     "link_hidden_hint": "Vì lý do bảo mật, liên kết chỉ hiện một lần lúc tạo. Có thể thu hồi nhưng không hiện lại được.",

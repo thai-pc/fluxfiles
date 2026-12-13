@@ -222,14 +222,19 @@ export function moduleDialogs() {
                 const result = await this.api('POST', '/api/fm/virus/scan', {
                     disk: this.currentDisk, path: target.key,
                 });
-                // Another file's "clean" must never show under this one.
+                // Another file's "clean" must never show under this one. A threat found after the
+                // dialog moved on or closed is still said.
                 if (seq === this._virusSeq) this.virusResult = result;
+                if ((seq !== this._virusSeq || !this.showVirusScan) && result && !result.clean) {
+                    this.showToast(target.name + ': ' + this.t('virus.infected', { threat: result.threat || '' }), 'error', 10000);
+                }
                 this.postMessage('FM_EVENT', {
                     event: 'virus:scanned', key: target.key, clean: !!(result && result.clean),
                 });
             } catch (e) {
                 const message = e.message || this.t('error.generic');
-                if (seq !== this._virusSeq) { this.showToast(message, 'error', 4000); return; }
+                if (seq !== this._virusSeq || !this.showVirusScan) this.showToast(message, 'error', 4000);
+                if (seq !== this._virusSeq) return;
                 this.virusError = message;
                 this.virusErrorCode = e.code || '';
             } finally {
@@ -289,10 +294,16 @@ export function moduleDialogs() {
                     path: target.key || '', overwrite: this.backupOverwrite,
                 });
                 if (this.backupTarget === target) this.backupResult = result;
+                if (this.backupTarget !== target || !this.showBackup) {
+                    this.showToast(this.t('backup.title') + ': ' + (target.key || '/') + ' \u2192 ' + to + '. ' + this.t('backup.result', {
+                        copied: result.copied, skipped: result.skipped, errors: result.errors, size: this.formatSize(result.bytes || 0),
+                    }), result.errors > 0 ? 'error' : 'success', 8000);
+                }
                 this.postMessage('FM_EVENT', { event: 'backup:done', key: target.key, to, result });
             } catch (e) {
                 const message = e.message || this.t('error.generic');
-                if (this.backupTarget !== target) { this.showToast(message, 'error', 4000); return; }
+                if (this.backupTarget !== target || !this.showBackup) this.showToast(message, 'error', 4000);
+                if (this.backupTarget !== target) return;
                 this.backupError = message;
                 this.backupErrorCode = e.code || '';
             } finally {
@@ -369,7 +380,8 @@ export function moduleDialogs() {
                 this.loadFiles();
             } catch (e) {
                 const message = e.message || this.t('error.generic');
-                if (this.legalHoldTarget !== target) { this.showToast(message, 'error', 4000); return; }
+                if (this.legalHoldTarget !== target || !this.showLegalHold) this.showToast(message, 'error', 4000);
+                if (this.legalHoldTarget !== target) return;
                 this.legalHoldError = message;
                 this.legalHoldErrorCode = e.code || '';
             } finally {
@@ -396,7 +408,8 @@ export function moduleDialogs() {
                 this.loadFiles();
             } catch (e) {
                 const message = e.message || this.t('error.generic');
-                if (this.legalHoldTarget !== target) { this.showToast(message, 'error', 4000); return; }
+                if (this.legalHoldTarget !== target || !this.showLegalHold) this.showToast(message, 'error', 4000);
+                if (this.legalHoldTarget !== target) return;
                 this.legalHoldError = message;
                 this.legalHoldErrorCode = e.code || '';
             } finally {

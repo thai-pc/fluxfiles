@@ -790,6 +790,7 @@
     "copy": "Kopieren",
     "once_warning": "Dieser Link wird nur einmal angezeigt. Kopieren Sie ihn jetzt — später lässt er sich nicht wiederherstellen, nur widerrufen.",
     "close_confirm": "Sie haben den Link noch nicht kopiert. Trotzdem schließen?",
+    "created_closed": "Der Link wurde erstellt, nachdem Sie das Fenster geschlossen hatten. Sie können ihn unter „Links“ widerrufen.",
     "no_url": "Es ist keine öffentliche Adresse konfiguriert, daher kann der Link nicht angezeigt werden. Setzen Sie share_base_url oder intake_base_url im Token.",
     "link_hidden": "Nicht angezeigt",
     "link_hidden_hint": "Aus Sicherheitsgründen wird der Link nur einmal bei der Erstellung angezeigt. Er kann widerrufen, aber nicht erneut angezeigt werden.",

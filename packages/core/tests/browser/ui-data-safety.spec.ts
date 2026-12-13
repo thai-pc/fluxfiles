@@ -444,7 +444,7 @@ test('metadata: an edit is saved to the file it was typed in, even when another 
   await typeTitle(page, 'edited A');
   await cardByName(page, 'b.txt').click();
   await expect.poll(() => puts.length).toBe(1);
-  expect(puts[0]).toEqual({ disk: 'local', key: 'a.txt', title: 'edited A', alt_text: '', caption: '' });
+  expect(puts[0]).toEqual({ disk: 'local', key: 'a.txt', title: 'edited A', alt_text: '', caption: '', tags: 'ta' });
   expect(await get(page, '[vm.metaForm.title, vm.files[0].meta.title, vm.files[0].meta.tags, vm.files[1].meta.title]'))
     .toEqual(['Title B', 'edited A', 'ta', 'Title B']);
   await select(page, 0);
@@ -462,9 +462,10 @@ test('metadata: going back to the file at once shows the edit, not the old text'
 test('metadata: a save flushed after a disk switch goes to the original disk and leaves the new list alone', async ({ page }) => {
   const puts = await metadata(page);
   await typeTitle(page, 'edited A');
-  await vmEval(page, "vm.currentDisk = 'other';");
+  // the other disk lists a file with the same key
+  await vmEval(page, "vm.currentDisk = 'other'; vm.files = [{ key: 'a.txt', name: 'a.txt', type: 'file', meta: { title: 'Other disk' } }];");
   await expect.poll(() => puts.map((p) => [p.disk, p.key])).toEqual([['local', 'a.txt']]);
-  expect(await get(page, 'vm.files[0].meta.title')).toBe('Title A');
+  expect(await get(page, 'vm.files[0].meta.title')).toBe('Other disk');
 });
 
 test('metadata: selecting a folder does not keep the previous file\'s form', async ({ page }) => {
@@ -617,3 +618,280 @@ for (const failing of [false, true]) {
     if (failing) await expect(toast(page, 'A failed')).toBeVisible();
   });
 }
+
+// ── Line endings ────────────────────────────────────────────────────────────
+
+const EOL = {
+  CRLF: { stored: 'one\r\ntwo\r\n', saved: 'ONE\r\ntwo\r\n' },
+  LF: { stored: 'one\ntwo\n', saved: 'ONE\ntwo\n' },
+  // mixed: saved with the dominant ending
+  'mixed, mostly CRLF': { stored: 'one\r\ntwo\r\nthree\n', saved: 'ONE\r\ntwo\r\nthree\r\n' },
+  'mixed, mostly LF': { stored: 'one\ntwo\nthree\r\n', saved: 'ONE\ntwo\nthree\n' },
+  CR: { stored: 'one\rtwo\r', saved: 'ONE\rtwo\r' },
+};
+for (const [name, c] of Object.entries(EOL)) {
+  for (const cm of [true, false]) {
+    test(`editor (${cm ? 'CodeMirror' : 'textarea'}): a ${name} file opens clean, first and second time, and an edit keeps its line ending`, async ({ page }) => {
+      await setup(page, { blockCodeMirror: !cm });
+      const puts: any[] = [];
+      await page.route('**/api/fm/content*', (r) => {
+        if (r.request().method() === 'PUT') { puts.push(r.request().postDataJSON()); return r.fulfill(ok({ size: 1 })); }
+        return r.fulfill(content(c.stored));
+      });
+      for (const open of [1, 2]) {
+        await openFile(page, 'a.txt');
+        // a reused CodeMirror is visible while it loads: wait until it holds the file and takes input
+        if (cm) await expect.poll(() => page.evaluate(() => {
+          const c = (document.querySelector('.ff-editor-modal .CodeMirror') as any)?.CodeMirror;
+          return c ? [c.getValue().slice(0, 3), c.getOption('readOnly')] : null;
+        })).toEqual(['one', false]);
+        else await expect(textarea(page)).toBeEditable();
+        await page.waitForTimeout(200);
+        expect(await get(page, `[vm.editorDirty, ${open}]`)).toEqual([false, open]);
+        await expect(saveBtn(page)).toBeDisabled();
+        if (open === 1) await vmEval(page, 'vm.closeEditor();');
+      }
+      // an ordinary edit, typed
+      if (cm) {
+        await page.evaluate(() => { const c = (document.querySelector('.ff-editor-modal .CodeMirror') as any).CodeMirror; c.focus(); c.setSelection({ line: 0, ch: 0 }, { line: 0, ch: 3 }); });
+        await page.keyboard.type('ONE');
+      } else {
+        await textarea(page).evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(0, 3); });
+        await page.keyboard.type('ONE');
+      }
+      await saveBtn(page).click();
+      await expect.poll(() => puts.length).toBe(1);
+      expect(puts[0].content).toBe(c.saved);
+      await expect.poll(() => get(page, 'vm.editorDirty')).toBe(false);
+    });
+  }
+}
+
+test('editor: CodeMirror failing to load is not reported as a failure to open the file', async ({ page }) => {
+  await setup(page, { blockCodeMirror: true });
+  await page.route('**/api/fm/content*', (r) => r.fulfill(content('text')));
+  for (let i = 0; i < 2; i++) {
+    await openFile(page, 'a.txt');
+    await expect(textarea(page)).toHaveValue('text');
+    await page.waitForTimeout(200);
+    expect(await get(page, 'vm.editorError')).toBe('');
+    await vmEval(page, 'vm.closeEditor();');
+  }
+});
+
+// ── Disk changes ────────────────────────────────────────────────────────────
+
+for (const c of [
+  { name: 'the disk button, new list failing', go: "vm.switchDisk('other')" },
+  { name: 'the host setDisk command', go: "vm.handleCommand({ action: 'setDisk', disk: 'other' })" },
+  { name: 'a host FM_CONFIG with another disk', go: "vm._leaveDisk && window.postMessage({ source: 'fluxfiles', v: 1, type: 'FM_CONFIG', payload: { token: vm.token, disk: 'other', disks: ['local', 'other'], endpoint: location.origin } }, '*')" },
+]) {
+  test(`${c.name}: nothing of the old disk stays selected, open or deletable`, async ({ page }) => {
+    await setup(page);
+    await cardByName(page, 'a.txt').click();
+    await vmEval(page, 'vm.selected = [vm.files[0]]; vm.openRename(vm.files[0]); vm.confirmDelete();');
+    await page.route('**/api/fm/list*', (r) => r.fulfill(fail('Disk is down')));
+    await vmEval(page, `${c.go};`);
+    await expect.poll(() => get(page, 'vm.currentDisk')).toBe('other');
+    expect(await get(page, '[vm.selected.length, vm.detailFile, vm.files.length, vm.folders.length, vm.showRename, vm.showConfirm]'))
+      .toEqual([0, null, 0, 0, false, false]);
+  });
+}
+
+test('switching disk empties the listing before the new one arrives', async ({ page }) => {
+  await setup(page);
+  await vmEval(page, "vm.folders = [{ key: 'd', name: 'd', type: 'dir' }];");
+  const list = await hold(page, /\/api\/fm\/list/);      // the new disk is slow to answer
+  await vmEval(page, "vm.switchDisk('other');");
+  await list.at(0);
+  await vmEval(page, 'vm.selectAll();');                   // nothing of the old disk left to select
+  expect(await get(page, '[vm.files.length, vm.folders.length, vm.selected.length]')).toEqual([0, 0, 0]);
+});
+
+test('switching disk closes the dialogs that act on a file of the old one', async ({ page }) => {
+  await setup(page);
+  const flags = '[vm.showAiVision, vm.showOcr, vm.showVirusScan, vm.showBackup, vm.showLegalHold, vm.showBulkMove, vm.showCrossDisk, vm.linkModal, vm.desktopContextMenu, vm.mobileActionSheet]';
+  await vmEval(page, "vm.showAiVision = vm.showOcr = vm.showVirusScan = vm.showBackup = vm.showLegalHold = vm.showBulkMove = vm.showCrossDisk = true; vm.linkModal = 'share'; vm.linkStage = 'form'; vm.desktopContextMenu = { item: vm.files[0], x: 1, y: 1 }; vm.mobileActionSheet = vm.files[0];");
+  await vmEval(page, "vm.switchDisk('other');");
+  expect(await get(page, flags)).toEqual([false, false, false, false, false, false, false, null, null, null]);
+});
+
+test('switching disk keeps a link that was just created on screen', async ({ page }) => {
+  await setup(page);
+  page.on('dialog', (d) => d.accept());        // closing would ask first: the link is not copied yet
+  await vmEval(page, "vm.linkModal = 'share'; vm.linkStage = 'done'; vm.linkResult = { url: 'https://x/a' }; vm.switchDisk('other');");
+  expect(await get(page, '[vm.linkModal, vm.linkResult.url]')).toEqual(['share', 'https://x/a']);
+});
+
+// ── Metadata: nothing erased, nothing orphaned ──────────────────────────────
+
+test('metadata: a title edit sends the tags, so the server does not blank them', async ({ page }) => {
+  const puts = await metadata(page);
+  await typeTitle(page, 'new title');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ disk: 'local', key: 'a.txt', title: 'new title', alt_text: '', caption: '', tags: 'ta' });
+});
+
+test('metadata: tags removed while an edit waits stay removed', async ({ page }) => {
+  const puts = await metadata(page);
+  await typeTitle(page, 'new title');
+  await vmEval(page, "vm.files = vm.files.map(f => ({ ...f })); vm.detailFile = vm.files[0]; vm.aiTags = ['ta']; vm.removeTag(0);");
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts.map((p) => p.tags)).toEqual(['', '']);
+});
+
+test('metadata: a failed save does not leave the list looking saved', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/fm/metadata', (r) => r.fulfill(fail('Disk full')));
+  await select(page, 0);
+  await typeTitle(page, 'never stored');
+  await expect(toast(page, 'Disk full')).toBeVisible();
+  expect(await get(page, '[vm.files[0].meta.title, vm.files[0].meta.tags]')).toEqual(['Title A', 'ta']);
+  await select(page, 1);
+  await select(page, 0);
+  expect(await get(page, 'vm.metaForm.title')).toBe('Title A');
+});
+
+// Each of these moves the file: the metadata save must have ANSWERED before the request goes out.
+const MOVES = [
+  { name: 'move to trash', url: /\/api\/fm\/trash$/, go: 'vm.selected = [vm.files[0]]; vm.deleteSelected()' },
+  { name: 'rename', url: /\/api\/fm\/rename$/, go: "vm.openRename(vm.files[0]); vm.renameValue = 'z'; vm.submitRename()" },
+  { name: 'bulk move', url: /\/api\/fm\/move$/, go: "vm.selected = [vm.files[0]]; vm.bulkMoveTarget = 'dir'; vm.executeBulkMove()" },
+  { name: 'drag and drop move', url: /\/api\/fm\/move$/, go: "vm.moveItemsTo([vm.files[0]], 'dir')" },
+  { name: 'move across disks', url: /\/api\/fm\/cross-move$/, go: "vm.selected = [vm.files[0]]; vm.crossDiskMode = 'move'; vm.crossDiskTarget = 'other'; vm.executeCrossDisk()" },
+  { name: 'duplicate to trash', url: /\/api\/fm\/trash$/, go: "await vm.openUsage(); vm.trashDuplicate({ size: 1, files: [vm.files[0], vm.files[1]] }, vm.files[0])" },
+  { name: 'optimize', url: /\/api\/fm\/optimize$/, go: "vm.optimizeFiles(['a.txt'])" },
+];
+for (const m of MOVES) {
+  test(`metadata: ${m.name} within the delay waits for the save to be answered`, async ({ page }) => {
+    await setup(page);
+    await page.route('**/api/fm/usage*', (r) => r.fulfill(ok({ quota: { used_bytes: 1, limit_bytes: 0, percent: 0, status: 'ok' }, file_count: 1, by_type: [], top_folders: [] })));
+    const save = await hold(page, /\/api\/fm\/metadata$/);
+    const move = await hold(page, m.url);
+    await select(page, 0);
+    await vmEval(page, "vm.metaForm.title = 't'; vm.watchMeta();");
+    await vmEval(page, `vm.loadFiles = () => {}; ${m.go.replace(/^await (vm\.openUsage\(\));/, 'await $1;')};`);
+    const put = await save.at(0);
+    await page.waitForTimeout(300);
+    expect(move.reqs.length).toBe(0);
+    await vmEval(page, "vm.switchDisk('other');");     // the move still goes to the disk it was asked on
+    await put.release(ok({}));
+    const sent = await move.at(0);
+    expect(sent.body.disk ?? sent.body.src_disk).toBe('local');
+    await sent.release(ok({ key: 'z.txt' }));
+  });
+}
+
+// The timer already fired: the save is out, not waiting.
+test('metadata: a move also waits for a save that is already on its way', async ({ page }) => {
+  await setup(page);
+  const save = await hold(page, /\/api\/fm\/metadata$/);
+  const move = await hold(page, /\/api\/fm\/trash$/);
+  await select(page, 0);
+  await vmEval(page, "vm.metaForm.title = 't'; vm.watchMeta();");
+  const put = await save.at(0);
+  await vmEval(page, 'vm.loadFiles = () => {}; vm.selected = [vm.files[0]]; vm.deleteSelected();');
+  await page.waitForTimeout(300);
+  expect(move.reqs.length).toBe(0);
+  await put.release(ok({}));
+  await (await move.at(0)).release(ok({}));
+});
+
+// A disk switch in the middle of a batch must not send the rest to the other disk.
+const BATCHES = [
+  { name: 'trash', url: /\/api\/fm\/trash$/, go: 'vm.deleteSelected()', disk: (b: any) => b.disk },
+  { name: 'bulk move', url: /\/api\/fm\/move$/, go: "vm.bulkMoveTarget = 'dir'; vm.executeBulkMove()", disk: (b: any) => b.disk },
+  { name: 'drag and drop move', url: /\/api\/fm\/move$/, go: "vm.moveItemsTo([...vm.selected], 'dir')", disk: (b: any) => b.disk },
+  { name: 'cross-disk move', url: /\/api\/fm\/cross-move$/, go: "vm.crossDiskMode = 'move'; vm.crossDiskTarget = 'third'; vm.crossDiskPath = ''; vm.executeCrossDisk()", disk: (b: any) => b.src_disk },
+];
+for (const b of BATCHES) {
+  test(`${b.name}: a disk switch mid-batch keeps every request on the disk it started on`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, b.url);
+    await vmEval(page, `vm.loadFiles = () => {}; vm.selected = [vm.files[0], vm.files[1]]; ${b.go};`);
+    const first = await api.at(0);
+    await vmEval(page, "vm.switchDisk('other');");
+    await first.release(ok({}));
+    const second = await api.at(1);
+    await second.release(ok({}));
+    expect([b.disk(first.body), b.disk(second.body)]).toEqual(['local', 'local']);
+  });
+}
+
+// ── Late results that matter are not silent ─────────────────────────────────
+
+const PNG = (n: string) => item(n + '.png');
+for (const c of [
+  { name: 'reopened on another file', then: `vm.openVirusScan(${PNG('b')});`, scans: 2 },
+  { name: 'closed', then: '', scans: 1 },
+]) {
+  test(`virus scan: a threat found after the dialog was ${c.name} is a toast naming the file`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/virus\/scan/);
+    await vmEval(page, `vm.openVirusScan(${PNG('a')});`);
+    const a = await api.at(0);
+    await vmEval(page, `vm.closeVirusScan(); ${c.then}`);
+    if (c.scans === 2) await api.at(1);
+    await a.release(ok({ clean: false, threat: 'Eicar' }));
+    await expect(toast(page, 'a.png: Threat found: Eicar')).toBeVisible();
+  });
+}
+
+for (const d of [
+  { name: 'virus scan', url: /\/api\/fm\/virus\/scan/, open: `vm.openVirusScan(${PNG('a')})`, close: 'vm.closeVirusScan()' },
+  { name: 'backup', url: /\/api\/fm\/backup/, open: "vm.openBackup({ key: 'a', name: 'a', type: 'dir' }); vm.runBackup()", close: 'vm.closeBackup()' },
+  { name: 'legal hold place', url: /\/api\/fm\/hold$/, open: "vm.openLegalHold({ key: 'a', type: 'file' }); vm.startPlaceLegalHold(); vm.legalHoldReason = 'r'; vm.placeLegalHold()", close: 'vm.closeLegalHold()' },
+  { name: 'legal hold release', url: /\/api\/fm\/hold\/release$/, open: "vm.openLegalHold({ key: 'a', type: 'file', on_hold: true, hold_id: 'h' }); vm.startReleaseLegalHold(); vm.legalHoldReason = 'r'; vm.releaseLegalHold()", close: 'vm.closeLegalHold()' },
+  { name: 'retention', url: /\/api\/fm\/retention\/run/, open: 'vm.openRetention(); vm.runRetention(true)', close: 'vm.closeRetention()' },
+]) {
+  test(`${d.name}: a failure arriving after the dialog was closed is a toast`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, d.url);
+    await vmEval(page, `${d.open};`);
+    const a = await api.at(0);
+    await vmEval(page, `${d.close};`);
+    await a.release(fail('It did not happen'));
+    await expect(toast(page, 'It did not happen')).toBeVisible();
+  });
+}
+
+for (const c of [
+  { name: 'closed', then: '' },
+  { name: 'reopened for another folder', then: "vm.openBackup({ key: 'b', name: 'b', type: 'dir' });" },
+]) {
+  test(`backup: a result arriving after the dialog was ${c.name} is a toast`, async ({ page }) => {
+    await setup(page);
+    const api = await hold(page, /\/api\/fm\/backup/);
+    await vmEval(page, "vm.openBackup({ key: 'a', name: 'a', type: 'dir' }); vm.runBackup();");
+    const a = await api.at(0);
+    await vmEval(page, `vm.closeBackup(); ${c.then}`);
+    await a.release(ok({ copied: 3, skipped: 0, errors: 0, bytes: 10 }));
+    await expect(toast(page, 'Back up folder: a → other. Copied 3, skipped 0, errors 0')).toBeVisible();
+  });
+}
+
+for (const c of [
+  { name: 'closed', then: '' },
+  { name: 'reopened', then: 'vm.openRetention();' },
+]) {
+  test(`retention: an Apply answering after the dialog was ${c.name} is a toast`, async ({ page }) => {
+    await setup(page);
+    page.on('dialog', (d) => d.accept());
+    const api = await hold(page, /\/api\/fm\/retention\/run/);
+    await vmEval(page, 'vm.loadFiles = () => {}; vm.openRetention(); vm.runRetention(false);');
+    const a = await api.at(0);
+    await vmEval(page, `vm.closeRetention(); ${c.then}`);
+    await a.release(ok({ acted: 4, held: 1, errors: 0, items: [] }));
+    await expect(toast(page, 'Done: 4 file(s) processed, 1 on legal hold skipped, 0 error(s).')).toBeVisible();
+  });
+}
+
+test('share: a link created after the modal was closed points to the Links list', async ({ page }) => {
+  await setup(page);
+  const api = await hold(page, /\/api\/fm\/share$/);
+  await vmEval(page, "vm.selectFile(vm.files[0]); vm.openLinkModal('share'); vm.submitLink();");
+  const a = await api.at(0);
+  await vmEval(page, 'vm.closeLinkModal();');
+  await a.release(ok({ jti: 'ja', url: 'https://x/a' }));
+  await expect(toast(page, 'You can revoke it under Links.')).toBeVisible();
+});

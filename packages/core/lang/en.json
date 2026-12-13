@@ -790,6 +790,7 @@
     "copy": "Copy",
     "once_warning": "This link is shown once. Copy it now — it can't be recovered later, only revoked.",
     "close_confirm": "You haven't copied the link yet. Close anyway?",
+    "created_closed": "The link was created after you closed the window. You can revoke it under Links.",
     "no_url": "No public address is configured, so the link cannot be shown. Set share_base_url or intake_base_url on the token.",
     "link_hidden": "Not shown",
     "link_hidden_hint": "For security the link is shown only once, when it is created. It can be revoked but not shown again.",

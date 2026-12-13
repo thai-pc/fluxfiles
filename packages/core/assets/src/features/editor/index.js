@@ -18,6 +18,7 @@ ui.__define('editor', {
         editorDisk: '',   // the disk the file was opened on; the save goes back to it
         editorContent: '',
         editorOriginal: '',
+        editorEol: '\n',   // the file's line ending: both editors work in \n, the save puts it back
         editorLoading: false,
         editorSaving: false,
         editorError: '',
@@ -132,6 +133,15 @@ ui.__define('editor', {
             return this._cmLoading;
         },
 
+        // The dominant line ending; a mixed file is saved with that one throughout.
+        _eolOf(text) {
+            const crlf = (text.match(/\r\n/g) || []).length;
+            const lf = (text.match(/\n/g) || []).length - crlf;
+            const cr = (text.match(/\r/g) || []).length - crlf;
+            if (crlf && crlf >= lf && crlf >= cr) return '\r\n';
+            return cr > lf ? '\r' : '\n';
+        },
+
         _cmGet() {
             const ta = document.getElementById('ff-editor-ta');
             return (ta && cmStore.get(ta)) || null;
@@ -180,11 +190,15 @@ ui.__define('editor', {
                     '/api/fm/content?disk=' + encodeURIComponent(disk) +
                     '&path=' + encodeURIComponent(file.key));
                 if (seq !== this._editorSeq) return;
-                this.editorContent = data.content || '';
+                const raw = data.content || '';
+                this.editorEol = this._eolOf(raw);
+                // CodeMirror and a textarea both hand back \n: compare like with like.
+                this.editorContent = raw.replace(/\r\n?/g, '\n');
                 this.editorOriginal = this.editorContent;
                 this.editorReady = true;
                 this.editorLoading = false;
-                await this._ensureCodeMirror();
+                // Without CodeMirror the textarea is the editor: not an error to show.
+                try { await this._ensureCodeMirror(); } catch (e) { return; }
                 this.$nextTick(() => { if (seq === this._editorSeq) this._mountCM(); });
             } catch (e) {
                 if (seq !== this._editorSeq) return;
@@ -212,10 +226,12 @@ ui.__define('editor', {
             const key = this.editorFile.key;
             const disk = this.editorDisk;
             const content = this.editorContent;
+            const eol = this.editorEol;
             this.editorSaving = true;
             this.editorError = '';
             try {
-                const data = await this.api('PUT', '/api/fm/content', { disk, path: key, content });
+                const data = await this.api('PUT', '/api/fm/content',
+                    { disk, path: key, content: content.replace(/\n/g, eol) });
                 if (seq === this._editorSeq) this.editorOriginal = content;
                 if (this.detailFile && this.detailFile.key === key && this.currentDisk === disk
                     && data && typeof data.size === 'number') {

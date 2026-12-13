@@ -62,13 +62,18 @@ export function usageAdmin() {
             try {
                 const result = await this.api('POST', '/api/fm/retention/run', { disk: this.currentDisk, dry_run: dryRun });
                 if (seq === this._retentionSeq) this.retentionResult = result;
+                if (!dryRun && (seq !== this._retentionSeq || !this.showRetention)) {
+                    this.showToast(this.t('retention.applied_summary', { count: result.acted, held: result.held, errors: result.errors }),
+                        result.errors > 0 ? 'error' : 'success', 8000);
+                }
                 if (!dryRun) {
                     this.loadFiles();
                     this.postMessage('FM_EVENT', { event: 'retention:applied', acted: result.acted });
                 }
             } catch (e) {
                 const message = e.message || this.t('error.generic');
-                if (seq !== this._retentionSeq) { this.showToast(message, 'error', 4000); return; }
+                if (seq !== this._retentionSeq || !this.showRetention) this.showToast(message, 'error', 4000);
+                if (seq !== this._retentionSeq) return;
                 this.retentionError = message;
                 this.retentionErrorCode = e.code || '';
             } finally {

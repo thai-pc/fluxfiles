@@ -790,6 +790,7 @@
     "copy": "Kopiëren",
     "once_warning": "Deze link wordt één keer getoond. Kopieer hem nu — later is hij niet te herstellen, alleen in te trekken.",
     "close_confirm": "Je hebt de link nog niet gekopieerd. Toch sluiten?",
+    "created_closed": "De link is aangemaakt nadat u het venster had gesloten. U kunt hem onder Links intrekken.",
     "no_url": "Er is geen openbaar adres geconfigureerd, dus de link kan niet worden getoond. Stel share_base_url of intake_base_url in op het token.",
     "link_hidden": "Niet getoond",
     "link_hidden_hint": "Uit veiligheidsoverwegingen wordt de link slechts één keer getoond, bij het aanmaken. Hij kan worden ingetrokken maar niet opnieuw getoond.",

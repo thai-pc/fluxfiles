@@ -104,10 +104,17 @@ export function boot(env) {
                     const changed = sig !== this._lastConfigSig;
                     this._lastConfigSig = sig;
 
+                    // Disk, server, user and tenant: when one changes, what is selected is no longer theirs.
+                    const scopeOf = () => {
+                        const claims = this._tokenPayload();
+                        return [this.currentDisk, this.endpoint, claims.sub, claims.prefix].join('|');
+                    };
+                    const was = scopeOf();
                     this.token = p.token || '';
                     const pick = this._resolveDisks(p.disk || 'local', Array.isArray(p.disks) ? p.disks : null);
                     this.currentDisk = pick.disk;
                     this.endpoint = p.endpoint || '';
+                    if (scopeOf() !== was) this._leaveDisk();
                     this.config = Object.assign({}, p, { disks: pick.disks });
                     if (p.path !== undefined) this.currentPath = p.path || '';
                     this.authRequired = false;

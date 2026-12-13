@@ -315,7 +315,8 @@ export function sharing() {
                     this.linkSendFailed = !!(rq.request && rq.request.send_now && !this.linkSentTo);
                     this.linkStage = 'done';
                 }
-                this.showToast(this.t(kind === 'share' ? 'share.created' : 'intake.created'), 'success');
+                if (seq === this._linkSeq) this.showToast(this.t(kind === 'share' ? 'share.created' : 'intake.created'), 'success');
+                else this.showToast(this.t('links.created_closed'), 'success', 8000);
                 // Never emit the token or the url — a host that wants the link asks the API.
                 this.postMessage('FM_EVENT', {
                     event: kind === 'share' ? 'share:created' : 'intake:created',

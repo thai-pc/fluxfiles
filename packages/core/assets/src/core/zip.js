@@ -28,10 +28,12 @@ export function zipOptimize() {
             paths = (paths || []).filter(Boolean);
             if (!paths.length || this.optimizeBusy) return;
             this.optimizeBusy = true;
+            const disk = this.currentDisk;
+            await this.flushMeta();      // optimizing can rename the file (to .webp)
             try {
                 const body = paths.length === 1
-                    ? { disk: this.currentDisk, path: paths[0] }
-                    : { disk: this.currentDisk, paths };
+                    ? { disk, path: paths[0] }
+                    : { disk, paths };
                 // The optimize module recompresses to WebP. (AVIF is delivered free
                 // on-the-fly by /api/fm/img, so there's no at-rest format choice.)
                 let data = await this.api('POST', '/api/fm/optimize', body);
@@ -41,8 +43,8 @@ export function zipOptimize() {
                     const rest = data.remaining;
                     try {
                         data = await this.api('POST', '/api/fm/optimize', rest.length === 1
-                            ? { disk: this.currentDisk, path: rest[0] }
-                            : { disk: this.currentDisk, paths: rest });
+                            ? { disk, path: rest[0] }
+                            : { disk, paths: rest });
                     } catch (e) {
                         break; // one bad leftover file must not turn the batch's savings into an error
                     }
