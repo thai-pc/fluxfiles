@@ -10,7 +10,7 @@ export function fileops() {
             const disk = this.currentDisk;
             const items = [...this.selected];
             this.startBulk('Deleting', items.length);
-            await this.flushMeta();
+            if (!await this._metaSettled()) return this.endBulk();
 
             var errors = 0;
             for (const file of items) {
@@ -86,7 +86,7 @@ export function fileops() {
             const dstDir = this.crossDiskPath;
             const items = [...this.selected];
             this.startBulk(label, items.length);
-            await this.flushMeta();
+            if (!await this._metaSettled()) return this.endBulk();
 
             var errors = 0;
             for (const file of items) {
@@ -236,6 +236,7 @@ export function fileops() {
             const disk = this.currentDisk;
             this.renameSubmitting = true;
             await this.flushMeta();
+            if (seq !== this._renameSeq) return;     // cancelled while it waited
             try {
                 const result = await this.api('POST', '/api/fm/rename', {
                     disk,
@@ -328,8 +329,17 @@ export function fileops() {
             clearTimeout(this.metaSaveTimer);
             const pending = this._metaPending;
             this._metaPending = null;
-            if (pending) this._metaInFlight = Promise.all([this._metaInFlight, this.saveMeta(pending)]);
+            // A hung save must not hold a move for ever: each one is waited for 10 s at most.
+            if (pending) this._metaInFlight = Promise.all([this._metaInFlight,
+                Promise.race([this.saveMeta(pending), new Promise(done => setTimeout(done, 10000))])]);
             return this._metaInFlight || Promise.resolve();
+        },
+
+        // flushMeta() for a move: false when the account or server changed while it waited.
+        async _metaSettled() {
+            const session = this._sessionScope();
+            await this.flushMeta();
+            return session === this._sessionScope();
         },
 
         async saveMeta({ file, disk }) {

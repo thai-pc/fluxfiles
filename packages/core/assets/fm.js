@@ -409,20 +409,22 @@
             const sig = [p.token || "", p.disk || "local", p.path || "", p.locale || "", p.endpoint || ""].join("|");
             const changed = sig !== this._lastConfigSig;
             this._lastConfigSig = sig;
-            const scopeOf = () => {
-              const claims = this._tokenPayload();
-              return [this.currentDisk, this.endpoint, claims.sub, claims.prefix].join("|");
-            };
-            const was = scopeOf();
-            this.token = p.token || "";
+            const was = [this.currentDisk, this._sessionScope()].join("|");
+            const listed = (this.config && this.config.disks || []).join();
+            if (changed) this.token = p.token || "";
             const pick = this._resolveDisks(p.disk || "local", Array.isArray(p.disks) ? p.disks : null);
-            this.currentDisk = pick.disk;
-            this.endpoint = p.endpoint || "";
-            if (scopeOf() !== was) this._leaveDisk();
+            if (changed) {
+              this.currentDisk = pick.disk;
+              this.endpoint = p.endpoint || "";
+              if (p.path !== void 0) this.currentPath = p.path || "";
+              if ([this.currentDisk, this._sessionScope()].join("|") !== was) this._leaveDisk();
+            }
             this.config = Object.assign({}, p, { disks: pick.disks });
-            if (p.path !== void 0) this.currentPath = p.path || "";
             this.authRequired = false;
             this._initTheme();
+            if (!changed && listed !== pick.disks.join() && !pick.disks.includes(this.currentDisk)) {
+              this.switchDisk(pick.disk);
+            }
             if (!changed) return;
             if (p.locale && p.locale !== "auto") {
               this.switchLocale(p.locale);
@@ -1273,7 +1275,7 @@
         if (moves.length === 0) return;
         const disk = this.currentDisk;
         this.startBulk("Moving", moves.length);
-        await this.flushMeta();
+        if (!await this._metaSettled()) return this.endBulk();
         let errors = 0;
         for (const it of moves) {
           try {
@@ -1310,6 +1312,11 @@
         }
         return crumbs;
       },
+      // Server, user and tenant the manager acts for right now.
+      _sessionScope() {
+        const claims = this._tokenPayload();
+        return [this.endpoint, claims.sub, claims.prefix].join("|");
+      },
       // Disk switching
       switchDisk(disk) {
         if (disk !== this.currentDisk) this._leaveDisk();
@@ -1339,6 +1346,10 @@
         this.closeVirusScan();
         this.closeBackup();
         this.closeLegalHold();
+        if (this.showChmod) this.closeChmod();
+        this.searchQuery = "";
+        this.searchResults = null;
+        this._scheduleSearch();
         if (this.linkModal && this.linkStage !== "done") this.closeLinkModal();
       }
     };
@@ -1799,7 +1810,7 @@
         const dir = this.bulkMoveTarget;
         const items = [...this.selected];
         this.startBulk("Moving", items.length);
-        await this.flushMeta();
+        if (!await this._metaSettled()) return this.endBulk();
         var errors = 0;
         for (const file of items) {
           try {
@@ -2613,7 +2624,7 @@
         const disk = this.currentDisk;
         const items = [...this.selected];
         this.startBulk("Deleting", items.length);
-        await this.flushMeta();
+        if (!await this._metaSettled()) return this.endBulk();
         var errors = 0;
         for (const file of items) {
           try {
@@ -2677,7 +2688,7 @@
         const dstDir = this.crossDiskPath;
         const items = [...this.selected];
         this.startBulk(label, items.length);
-        await this.flushMeta();
+        if (!await this._metaSettled()) return this.endBulk();
         var errors = 0;
         for (const file of items) {
           try {
@@ -2810,6 +2821,7 @@
         const disk = this.currentDisk;
         this.renameSubmitting = true;
         await this.flushMeta();
+        if (seq !== this._renameSeq) return;
         try {
           const result = await this.api("POST", "/api/fm/rename", {
             disk,
@@ -2896,8 +2908,17 @@
         clearTimeout(this.metaSaveTimer);
         const pending = this._metaPending;
         this._metaPending = null;
-        if (pending) this._metaInFlight = Promise.all([this._metaInFlight, this.saveMeta(pending)]);
+        if (pending) this._metaInFlight = Promise.all([
+          this._metaInFlight,
+          Promise.race([this.saveMeta(pending), new Promise((done) => setTimeout(done, 1e4))])
+        ]);
         return this._metaInFlight || Promise.resolve();
+      },
+      // flushMeta() for a move: false when the account or server changed while it waited.
+      async _metaSettled() {
+        const session = this._sessionScope();
+        await this.flushMeta();
+        return session === this._sessionScope();
       },
       async saveMeta({ file, disk }) {
         const fields = { ...this.metaForm };
@@ -5591,7 +5612,10 @@
         if (!paths.length || this.optimizeBusy) return;
         this.optimizeBusy = true;
         const disk = this.currentDisk;
-        await this.flushMeta();
+        if (!await this._metaSettled()) {
+          this.optimizeBusy = false;
+          return;
+        }
         try {
           const body = paths.length === 1 ? { disk, path: paths[0] } : { disk, paths };
           let data = await this.api("POST", "/api/fm/optimize", body);
@@ -5841,7 +5865,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "4d00906671", "embeds": "378ab87ad4", "trash": "1feb690645", "usage": "bed9a19a5e", "versions": "7064e47433" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "trash": "1feb690645", "usage": "4c055ea9aa", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

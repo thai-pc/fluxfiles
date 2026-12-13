@@ -104,7 +104,8 @@
     "save_failed": "保存に失敗しました",
     "load_failed": "ファイルを開けません",
     "unsaved": "未保存の変更",
-    "discard_confirm": "未保存の変更を破棄しますか？"
+    "discard_confirm": "未保存の変更を破棄しますか？",
+    "session_changed": "このファイルを開いた後にアカウントまたはサーバーが変わったため、保存できません。閉じる前にテキストをコピーしてください。"
   },
   "zip": {
     "download": "ZIPをダウンロード",

@@ -29,7 +29,8 @@ export function zipOptimize() {
             if (!paths.length || this.optimizeBusy) return;
             this.optimizeBusy = true;
             const disk = this.currentDisk;
-            await this.flushMeta();      // optimizing can rename the file (to .webp)
+            // Optimizing can rename the file (to .webp).
+            if (!await this._metaSettled()) { this.optimizeBusy = false; return; }
             try {
                 const body = paths.length === 1
                     ? { disk, path: paths[0] }

@@ -18,6 +18,7 @@ ui.__define('editor', {
         editorDisk: '',   // the disk the file was opened on; the save goes back to it
         editorContent: '',
         editorOriginal: '',
+        editorSession: '',   // server, user and tenant it was opened for (_sessionScope)
         editorEol: '\n',   // the file's line ending: both editors work in \n, the save puts it back
         editorLoading: false,
         editorSaving: false,
@@ -178,6 +179,7 @@ ui.__define('editor', {
             this.editorSaving = false;   // a save of the previous file may still be out
             this.editorFile = file;
             this.editorDisk = disk;
+            this.editorSession = this._sessionScope();
             this.showEditor = true;
             this.editorError = '';
             this.editorContent = '';
@@ -221,6 +223,12 @@ ui.__define('editor', {
 
         async saveEditor() {
             if (!this.editorFile || !this.editorReady || this.editorSaving || !this.editorDirty) return;
+            // Another account or server since it was opened: this path is not ours to write any
+            // more. The text stays, to be copied.
+            if (this.editorSession !== this._sessionScope()) {
+                this.editorError = this.t('editor.session_changed');
+                return;
+            }
             // The editor may move to another file, or get more typing, while the request is out.
             const seq = this._editorSeq;
             const key = this.editorFile.key;

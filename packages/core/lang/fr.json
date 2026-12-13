@@ -104,7 +104,8 @@
     "save_failed": "Échec de l'enregistrement",
     "load_failed": "Impossible d'ouvrir le fichier",
     "unsaved": "Modifications non enregistrées",
-    "discard_confirm": "Abandonner les modifications non enregistrées ?"
+    "discard_confirm": "Abandonner les modifications non enregistrées ?",
+    "session_changed": "Le compte ou le serveur a changé depuis l’ouverture de ce fichier, il ne peut donc pas être enregistré. Copiez votre texte avant de fermer."
   },
   "zip": {
     "download": "Télécharger le ZIP",

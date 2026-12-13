@@ -104,7 +104,8 @@
     "save_failed": "Save failed",
     "load_failed": "Failed to open file",
     "unsaved": "Unsaved changes",
-    "discard_confirm": "Discard unsaved changes?"
+    "discard_confirm": "Discard unsaved changes?",
+    "session_changed": "The account or server changed since this file was opened, so it cannot be saved. Copy your text before closing."
   },
   "zip": {
     "download": "Download ZIP",

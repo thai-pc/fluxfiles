@@ -104,7 +104,8 @@
     "save_failed": "Salvataggio non riuscito",
     "load_failed": "Impossibile aprire il file",
     "unsaved": "Modifiche non salvate",
-    "discard_confirm": "Ignorare le modifiche non salvate?"
+    "discard_confirm": "Ignorare le modifiche non salvate?",
+    "session_changed": "L’account o il server è cambiato dall’apertura di questo file, quindi non può essere salvato. Copia il testo prima di chiudere."
   },
   "zip": {
     "download": "Scarica ZIP",

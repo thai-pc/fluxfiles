@@ -64,7 +64,7 @@ export function menu() {
             const dir = this.bulkMoveTarget;
             const items = [...this.selected];
             this.startBulk('Moving', items.length);
-            await this.flushMeta();
+            if (!await this._metaSettled()) return this.endBulk();
 
             var errors = 0;
             for (const file of items) {

@@ -104,7 +104,8 @@
     "save_failed": "Error al guardar",
     "load_failed": "No se pudo abrir el archivo",
     "unsaved": "Cambios sin guardar",
-    "discard_confirm": "¿Descartar los cambios sin guardar?"
+    "discard_confirm": "¿Descartar los cambios sin guardar?",
+    "session_changed": "La cuenta o el servidor cambió desde que se abrió este archivo, por lo que no se puede guardar. Copie su texto antes de cerrar."
   },
   "zip": {
     "download": "Descargar ZIP",

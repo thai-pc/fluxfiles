@@ -39,6 +39,8 @@
       // the disk the file was opened on; the save goes back to it
       editorContent: "",
       editorOriginal: "",
+      editorSession: "",
+      // server, user and tenant it was opened for (_sessionScope)
       editorEol: "\n",
       // the file's line ending: both editors work in \n, the save puts it back
       editorLoading: false,
@@ -277,6 +279,7 @@
         this.editorSaving = false;
         this.editorFile = file;
         this.editorDisk = disk;
+        this.editorSession = this._sessionScope();
         this.showEditor = true;
         this.editorError = "";
         this.editorContent = "";
@@ -322,6 +325,10 @@
       },
       async saveEditor() {
         if (!this.editorFile || !this.editorReady || this.editorSaving || !this.editorDirty) return;
+        if (this.editorSession !== this._sessionScope()) {
+          this.editorError = this.t("editor.session_changed");
+          return;
+        }
         const seq = this._editorSeq;
         const key = this.editorFile.key;
         const disk = this.editorDisk;

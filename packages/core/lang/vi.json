@@ -104,7 +104,8 @@
     "save_failed": "Lưu thất bại",
     "load_failed": "Không mở được tệp",
     "unsaved": "Thay đổi chưa lưu",
-    "discard_confirm": "Bỏ các thay đổi chưa lưu?"
+    "discard_confirm": "Bỏ các thay đổi chưa lưu?",
+    "session_changed": "Tài khoản hoặc máy chủ đã thay đổi kể từ khi mở tệp này nên không thể lưu. Hãy sao chép nội dung trước khi đóng."
   },
   "zip": {
     "download": "Tải ZIP",

@@ -51,7 +51,7 @@ export function dnd() {
 
             const disk = this.currentDisk;
             this.startBulk('Moving', moves.length);
-            await this.flushMeta();
+            if (!await this._metaSettled()) return this.endBulk();
             let errors = 0;
             for (const it of moves) {
                 try {

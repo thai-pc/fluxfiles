@@ -14,6 +14,12 @@ export function nav() {
             return crumbs;
         },
 
+        // Server, user and tenant the manager acts for right now.
+        _sessionScope() {
+            const claims = this._tokenPayload();
+            return [this.endpoint, claims.sub, claims.prefix].join('|');
+        },
+
         // Disk switching
         switchDisk(disk) {
             if (disk !== this.currentDisk) this._leaveDisk();
@@ -44,6 +50,11 @@ export function nav() {
             this.closeVirusScan();
             this.closeBackup();
             this.closeLegalHold();
+            if (this.showChmod) this.closeChmod();
+            // Search results are keys of the old disk too.
+            this.searchQuery = '';
+            this.searchResults = null;
+            this._scheduleSearch();
             if (this.linkModal && this.linkStage !== 'done') this.closeLinkModal();
         },
     };

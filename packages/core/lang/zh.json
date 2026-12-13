@@ -104,7 +104,8 @@
     "save_failed": "保存失败",
     "load_failed": "无法打开文件",
     "unsaved": "未保存的更改",
-    "discard_confirm": "放弃未保存的更改？"
+    "discard_confirm": "放弃未保存的更改？",
+    "session_changed": "打开此文件后账户或服务器已更改，因此无法保存。关闭前请复制您的文本。"
   },
   "zip": {
     "download": "下载 ZIP",

@@ -189,7 +189,7 @@ test('editor: typing while a save is out stays unsaved', async ({ page }) => {
   const put = await api.at(1);
   await textarea(page).fill('three');
   await put.release(ok({ size: 3 }));
-  expect(await get(page, '[vm.editorOriginal, vm.editorDirty, vm.editorSaving]')).toEqual(['two', true, false]);
+  await expect.poll(() => get(page, '[vm.editorOriginal, vm.editorDirty, vm.editorSaving]')).toEqual(['two', true, false]);
 });
 
 for (const c of [
@@ -410,7 +410,7 @@ for (const c of [
     await a.release(c.res);
     expect(await get(page, '[vm.showRename, vm.renameValue, vm.renameError, vm.renameSubmitting]')).toEqual([true, 'typing', '', true]);
     if (c.name === 'success') {
-      expect(await page.evaluate(() => (window as any).__ev)).toEqual([{ event: 'rename:done', key: 'a2.txt', oldKey: 'a.txt', name: 'a2.txt' }]);
+      await expect.poll(() => page.evaluate(() => (window as any).__ev)).toEqual([{ event: 'rename:done', key: 'a2.txt', oldKey: 'a.txt', name: 'a2.txt' }]);
     } else await expect(toast(page, 'Rename of A failed')).toBeVisible();
   });
 }
@@ -513,7 +513,7 @@ test('AI tags of the previous file never reach the form of the one now open', as
   await select(page, 1);
   await a.release(ok({ tags: ['cat'], title: 'A cat', alt_text: 'alt', caption: 'cap' }));
   expect(await get(page, '[vm.metaForm, vm.aiTags, vm.detailFile.meta]')).toEqual([{ title: '', alt_text: '', caption: '' }, [], null]);
-  expect(await get(page, '[vm.files[0].meta.title, vm.files[0].meta.tags]')).toEqual(['A cat', 'cat']);
+  await expect.poll(() => get(page, '[vm.files[0].meta.title, vm.files[0].meta.tags]')).toEqual(['A cat', 'cat']);
   expect(await page.evaluate(() => (window as any).__ev.filter((e: any) => e && e.event === 'ai_tag:done'))).toEqual([{ event: 'ai_tag:done', key: 'a.txt', tags: ['cat'] }]);
   expect(puts).toEqual([]);
 });
@@ -566,7 +566,7 @@ test('OCR: "Save as caption" answering late captions the file it was run on only
   const a = await api.at(0);
   await vmEval(page, 'vm.closeOcr(); vm.openOcr(window.__b);');
   await a.release(ok({}));
-  expect(await page.evaluate(() => [(window as any).__a.meta?.caption, (window as any).__b.meta?.caption])).toEqual(['TEXT OF A', undefined]);
+  await expect.poll(() => page.evaluate(() => [(window as any).__a.meta?.caption, (window as any).__b.meta?.caption])).toEqual(['TEXT OF A', undefined]);
 });
 
 const HELD = "{ key: 'b', name: 'b', type: 'file', on_hold: true, hold_id: 'h-b' }";
@@ -580,7 +580,7 @@ for (const failing of [false, true]) {
     await vmEval(page, 'vm.closeLegalHold(); vm.openLegalHold(window.__b); vm.startPlaceLegalHold();');
     await a.release(failing ? fail('A failed') : ok({ hold_id: 'h-a' }));
     expect(await get(page, '[vm.legalHoldMode, vm.legalHoldError, vm.legalHoldTarget.hold_id ?? null]')).toEqual(['place', '', null]);
-    expect(await page.evaluate(() => (window as any).__a.hold_id ?? null)).toBe(failing ? null : 'h-a');
+    await expect.poll(() => page.evaluate(() => (window as any).__a.hold_id ?? null)).toBe(failing ? null : 'h-a');
     if (failing) await expect(toast(page, 'A failed')).toBeVisible();
   });
 
@@ -774,7 +774,8 @@ for (const m of MOVES) {
     const put = await save.at(0);
     await page.waitForTimeout(300);
     expect(move.reqs.length).toBe(0);
-    await vmEval(page, "vm.switchDisk('other');");     // the move still goes to the disk it was asked on
+    // the move still goes to the disk it was asked on (a rename is cancelled with its dialog instead)
+    if (m.name !== 'rename') await vmEval(page, "vm.switchDisk('other');");
     await put.release(ok({}));
     const sent = await move.at(0);
     expect(sent.body.disk ?? sent.body.src_disk).toBe('local');
@@ -895,3 +896,175 @@ test('share: a link created after the modal was closed points to the Links list'
   await a.release(ok({ jti: 'ja', url: 'https://x/a' }));
   await expect(toast(page, 'You can revoke it under Links.')).toBeVisible();
 });
+
+// ── Host config re-sends ────────────────────────────────────────────────────
+
+/** What a React/Vue host posts: the whole config again on any prop change. */
+const BASE_CONFIG = { disk: 'local', disks: ['local', 'other'], path: '', mode: 'picker', multiple: false, theme: null, locale: null };
+async function hostConfig(page: Page, over: Record<string, unknown> = {}, token?: string) {
+  await page.evaluate(([cfg, t]) => {
+    const vm = (window as any).Alpine.$data(document.querySelector('.ff-app'));
+    (window as any).__token ??= vm.token;
+    window.postMessage({ source: 'fluxfiles', v: 1, type: 'FM_CONFIG',
+      payload: { ...(cfg as object), token: t || (window as any).__token, endpoint: location.origin } }, '*');
+  }, [{ ...BASE_CONFIG, ...over }, token ?? null] as const);
+  await page.waitForTimeout(300);
+}
+const view = (page: Page) => get(page, '[vm.currentDisk, vm.currentPath, vm.files.length, vm.selected.length]');
+
+/** Embedded: config applied once, then the user moves to another disk and folder and selects a file. */
+async function userMovedAway(page: Page) {
+  await setup(page);
+  await hostConfig(page);
+  await vmEval(page, "vm.switchDisk('other');");
+  await vmEval(page, "vm.navigate('sub');");
+  await expect.poll(() => view(page)).toEqual(['other', 'sub', 2, 0]);
+  await vmEval(page, 'vm.selected = [vm.files[0]];');
+}
+
+for (const c of [
+  { name: 'the same config', over: {} },
+  { name: 'only another theme', over: { theme: 'dark' } },
+  { name: 'only multiple changed', over: { multiple: true } },
+  { name: 'only the disk list changed, current disk still on it', over: { disks: ['other', 'local'] } },
+]) {
+  test(`config re-send, ${c.name}: the disk, folder, files and selection stay`, async ({ page }) => {
+    await userMovedAway(page);
+    let lists = 0;
+    page.on('request', (r) => { if (r.url().includes('/api/fm/list')) lists++; });
+    await hostConfig(page, c.over);
+    expect(await view(page)).toEqual(['other', 'sub', 2, 1]);
+    expect(lists).toBe(0);
+    if (c.over.multiple) expect(await get(page, 'vm.config.multiple')).toBe(true);
+  });
+}
+
+test('config re-send that removes the current disk: moves to an offered one and lists it', async ({ page }) => {
+  await userMovedAway(page);
+  const lists: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/api/fm/list')) lists.push(new URL(r.url()).searchParams.get('disk')!); });
+  await hostConfig(page, { disks: ['local'] });
+  await expect.poll(() => view(page)).toEqual(['local', '', 2, 0]);
+  expect(lists).toContain('local');
+  expect(lists).not.toContain('other');
+});
+
+test('switching disk drops the search results of the old one', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/fm/search?*', (r) => r.fulfill(ok([{ file_key: 'found.txt', title: 'found' }])));
+  await page.route('**/api/fm/search-folders*', (r) => r.fulfill(ok([])));
+  await vmEval(page, "vm.searchQuery = 'found'; await vm.runSearch('found');");
+  await expect.poll(() => get(page, 'vm.searchResults?.length ?? null')).toBe(1);
+  await vmEval(page, "vm.switchDisk('other');");
+  await page.waitForTimeout(400);
+  expect(await get(page, '[vm.searchQuery, vm.searchResults, vm.searchFolderResults]')).toEqual(['', null, null]);
+});
+
+test('switching disk closes the permissions dialog', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/fm/chmod*', (r) => r.fulfill(mode('0644')));
+  await openChmod(page, 'a.txt');
+  await expect(chmod(page).locator('.ff-chmod-octal')).toHaveValue('644');
+  await vmEval(page, "vm.switchDisk('other');");
+  await expect(chmod(page)).toBeHidden();
+});
+
+// ── The editor and another account ──────────────────────────────────────────
+
+for (const c of [
+  { name: 'another user', token: () => mintTokenWithClaims({ ...CLAIMS, sub: 'someone-else' }), over: {} },
+  { name: 'another tenant prefix', token: () => mintTokenWithClaims({ ...CLAIMS, prefix: 'tenant-b' }), over: {} },
+]) {
+  test(`editor: after a config for ${c.name}, the text stays but cannot be saved there`, async ({ page }) => {
+    await setup(page, { blockCodeMirror: true });
+    await hostConfig(page);
+    const puts: any[] = [];
+    await page.route('**/api/fm/content*', (r) => {
+      if (r.request().method() === 'PUT') { puts.push(1); return r.fulfill(ok({ size: 1 })); }
+      return r.fulfill(content('old text'));
+    });
+    await openFile(page, 'a.txt');
+    await textarea(page).fill('edited by the first account');
+    await hostConfig(page, c.over, c.token());
+    await saveBtn(page).click();
+    await expect(editor(page)).toContainText('cannot be saved');
+    await textarea(page).press('Control+s');
+    await page.waitForTimeout(300);
+    expect(puts).toEqual([]);
+    await expect(textarea(page)).toHaveValue('edited by the first account');
+  });
+}
+
+test('editor: a new token for the same user still saves', async ({ page }) => {
+  await setup(page, { blockCodeMirror: true });
+  await hostConfig(page);
+  const puts: any[] = [];
+  await page.route('**/api/fm/content*', (r) => {
+    if (r.request().method() === 'PUT') { puts.push(1); return r.fulfill(ok({ size: 1 })); }
+    return r.fulfill(content('old text'));
+  });
+  await openFile(page, 'a.txt');
+  await textarea(page).fill('new text');
+  await hostConfig(page, {}, mintTokenWithClaims({ ...CLAIMS, iat: 1 }));
+  await saveBtn(page).click();
+  await expect.poll(() => puts.length).toBe(1);
+});
+
+test('config re-send: a token refreshed since the last config is not replaced by the old one', async ({ page }) => {
+  await setup(page);
+  await hostConfig(page);
+  const fresh = mintTokenWithClaims({ ...CLAIMS, iat: 1 });
+  await page.evaluate((t) => window.postMessage({ source: 'fluxfiles', v: 1, type: 'FM_TOKEN_UPDATED', payload: { token: t } }, '*'), fresh);
+  await expect.poll(() => get(page, 'vm.token')).toBe(fresh);
+  await hostConfig(page, { theme: 'dark' });
+  expect(await get(page, 'vm.token')).toBe(fresh);
+});
+
+// ── A metadata save that hangs ──────────────────────────────────────────────
+
+test('metadata: a hung save holds a move for 10 seconds, not for ever', async ({ page }) => {
+  await setup(page);
+  const save = await hold(page, /\/api\/fm\/metadata$/);
+  const move = await hold(page, /\/api\/fm\/trash$/);
+  await select(page, 0);
+  await typeTitle(page, 't');
+  await save.at(0);
+  await vmEval(page, 'vm.loadFiles = () => {}; vm.selected = [vm.files[0]]; vm.deleteSelected();');
+  await page.waitForTimeout(6000);
+  expect(move.reqs.length).toBe(0);
+  await expect.poll(() => move.reqs.length, { timeout: 8000 }).toBe(1);
+});
+
+test('rename: cancelled while it waits for the metadata save, it is not sent', async ({ page }) => {
+  await setup(page);
+  const save = await hold(page, /\/api\/fm\/metadata$/);
+  const api = await hold(page, /\/api\/fm\/rename$/);
+  await select(page, 0);
+  await typeTitle(page, 't');
+  await vmEval(page, "vm.openRename(vm.files[0]); vm.renameValue = 'z'; vm.submitRename();");
+  const put = await save.at(0);
+  await vmEval(page, 'vm.closeRename();');
+  await put.release(ok({}));
+  await page.waitForTimeout(300);
+  expect(api.reqs.length).toBe(0);
+});
+
+// The account changed while the save was out: the paths picked before are not sent with the new token.
+for (const m of MOVES.filter((x) => x.name !== 'rename')) {
+  test(`${m.name}: dropped when the account changes while it waits for the metadata save`, async ({ page }) => {
+    await setup(page);
+    await page.route('**/api/fm/usage*', (r) => r.fulfill(ok({ quota: { used_bytes: 1, limit_bytes: 0, percent: 0, status: 'ok' }, file_count: 1, by_type: [], top_folders: [] })));
+    const save = await hold(page, /\/api\/fm\/metadata$/);
+    const move = await hold(page, m.url);
+    await select(page, 0);
+    await typeTitle(page, 't');
+    await vmEval(page, `vm.loadFiles = () => {}; ${m.go};`);
+    const put = await save.at(0);
+    await vmEval(page, `vm.token = '${mintTokenWithClaims({ ...CLAIMS, sub: 'someone-else' })}';`);
+    await put.release(ok({}));
+    await page.waitForTimeout(300);
+    expect(move.reqs.length).toBe(0);
+    expect(await get(page, '[vm.bulkBusy, vm.optimizeBusy]')).toEqual([false, false]);
+  });
+}
+

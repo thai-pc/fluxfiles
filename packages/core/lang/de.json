@@ -104,7 +104,8 @@
     "save_failed": "Speichern fehlgeschlagen",
     "load_failed": "Datei konnte nicht geöffnet werden",
     "unsaved": "Nicht gespeicherte Änderungen",
-    "discard_confirm": "Nicht gespeicherte Änderungen verwerfen?"
+    "discard_confirm": "Nicht gespeicherte Änderungen verwerfen?",
+    "session_changed": "Konto oder Server haben sich seit dem Öffnen dieser Datei geändert, daher kann sie nicht gespeichert werden. Kopieren Sie Ihren Text vor dem Schließen."
   },
   "zip": {
     "download": "ZIP herunterladen",

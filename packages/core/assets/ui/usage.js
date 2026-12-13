@@ -263,7 +263,7 @@
         if (this._dupeTrashing[file.key]) return;
         this._dupeTrashing[file.key] = true;
         try {
-          await this.flushMeta();
+          if (!await this._metaSettled()) return;
           await this.api("POST", "/api/fm/trash", { disk: this.usageDisk, path: file.key });
           group.files = group.files.filter((f) => f.key !== file.key);
           group.count = group.files.length;

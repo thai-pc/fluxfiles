@@ -104,7 +104,8 @@
     "save_failed": "Opslaan mislukt",
     "load_failed": "Bestand kon niet worden geopend",
     "unsaved": "Niet-opgeslagen wijzigingen",
-    "discard_confirm": "Niet-opgeslagen wijzigingen verwerpen?"
+    "discard_confirm": "Niet-opgeslagen wijzigingen verwerpen?",
+    "session_changed": "Het account of de server is gewijzigd sinds dit bestand werd geopend, dus het kan niet worden opgeslagen. Kopieer uw tekst voordat u sluit."
   },
   "zip": {
     "download": "ZIP downloaden",

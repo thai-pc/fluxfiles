@@ -104,7 +104,8 @@
     "save_failed": "Kaydetme başarısız",
     "load_failed": "Dosya açılamadı",
     "unsaved": "Kaydedilmemiş değişiklikler",
-    "discard_confirm": "Kaydedilmemiş değişiklikler atılsın mı?"
+    "discard_confirm": "Kaydedilmemiş değişiklikler atılsın mı?",
+    "session_changed": "Bu dosya açıldıktan sonra hesap veya sunucu değişti, bu nedenle kaydedilemiyor. Kapatmadan önce metninizi kopyalayın."
   },
   "zip": {
     "download": "ZIP indir",
