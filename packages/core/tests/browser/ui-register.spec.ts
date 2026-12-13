@@ -144,9 +144,10 @@ test('while the chunk loads: a dialog opened meanwhile is not covered', async ({
   await setup(page, { allow_ocr: true });
   const chunk = await holdChunk(page);
   await vm(page, "vm.openModule('ocr', vm.files[0]); vm.showNewFolder = true;");
+  // The other dialog is on screen before the chunk arrives (x-show paints a frame later).
+  await expect(page.locator('.ff-new-folder-modal[role="dialog"]').first()).toBeVisible();
   chunk.release();
   await vm(page, "await vm.ensureFeature('mod-ocr');");
-  await expect(page.locator('.ff-new-folder-modal[role="dialog"]').first()).toBeVisible();
   await expect(dialog(page)).toBeHidden();
 });
 
