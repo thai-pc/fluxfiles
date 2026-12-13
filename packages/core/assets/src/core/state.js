@@ -134,11 +134,9 @@ export function state(env) {
         showDoctor: false,
         _doctorOpening: false,   // a chunk load is in flight: a second click must not open twice
 
-        // Trash panel
+        // Trash panel (the list and its actions are the lazy chunk features/trash)
         showTrash: false,
-        trashEntries: [],
-        trashLoading: false,
-        trashError: '',
+        _trashOpening: false,    // a chunk load is in flight: a second click must not open twice
 
         // Import from URL
         showUrlImport: false,

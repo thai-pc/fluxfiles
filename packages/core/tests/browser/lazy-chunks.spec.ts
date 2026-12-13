@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mintToken, mintTokenWithClaims, openManager } from './helpers';
+import { mintToken, mintTokenWithClaims, openManager, createFolder, enterFolder, uploadFile, pngFile, cardByName } from './helpers';
 
 // The lazy UI chunks (assets/ui/<name>.min.js, loader in assets/src/lib/loader.js). The
 // first chunk is "about"; later chunks reuse the same loader, so the contract is checked
@@ -425,6 +425,9 @@ const DOCTOR_BODY = { data: { summary: 'ok', checks: [{ id: 'write', status: 'ok
 const AUDIT_BODY = { data: [{ action: 'upload', file_key: 'a.txt', user_id: 'u', created_at: 1700000000 }], error: null };
 const SCORE_BODY = { data: { summary: { enabled_count: 1, total_count: 2 }, items: [{ id: 'virus_scan', status: 'on' }, { id: 'c2pa', status: 'off', why_not: 'claim_off', claim_snippet: "'allow_c2pa'=>true" }] }, error: null };
 const AUDIT_ADMIN = { perms: ['read', 'write', 'delete', 'audit'], allow_audit_export: true };
+const TRASH_BODY = { data: [{ trash_id: 't1', name: 'old.txt', original_key: 'docs/old.txt', deleted_at: 1700000000 }, { trash_id: 't2', name: 'older.txt', original_key: 'older.txt', deleted_at: 1690000000 }], error: null };
+const VERSIONS_BODY = { data: { versions: [{ id: 'v1', ts: 1700000000, size: 12, saved_by: 'alice' }, { id: 'v2', ts: 1690000000, size: 7 }] }, error: null };
+const VERSION_FILE = "{ key: 'docs/a.txt', name: 'a.txt', type: 'file' }";
 const json = (b: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
 const vmEval = (page: Page, js: string) => page.evaluate(`(async () => { const vm = window.Alpine.$data(document.querySelector('.ff-app')); ${js} })()`);
 
@@ -493,6 +496,8 @@ for (const c of [
   { name: 'doctor', open: 'openDoctor', modal: '.ff-doctor-modal', flag: 'showDoctor', api: 'disk/doctor', body: DOCTOR_BODY, stale: "methods: { closeDoctor() {} }" },
   { name: 'audit', title: 'audit (activity)', open: 'openActivity', modal: '.ff-activity-modal', flag: 'showActivity', api: 'audit', body: AUDIT_BODY, stale: "methods: { closeActivity() {} }" },
   { name: 'audit', title: 'audit (compliance)', open: 'openComplianceScorecard', modal: '.ff-compliance-modal', flag: 'showComplianceScorecard', api: 'compliance/scorecard', body: SCORE_BODY, stale: "methods: { closeComplianceScorecard() {} }" },
+  { name: 'trash', open: 'openTrash', modal: '.ff-trash-modal', flag: 'showTrash', api: 'trash/list', body: TRASH_BODY, stale: "methods: { closeTrash() {} }" },
+  { name: 'versions', open: 'openVersionHistory', arg: VERSION_FILE, modal: '.ff-versions-modal', flag: 'showVersions', api: 'versions', body: VERSIONS_BODY, stale: "methods: { closeVersions() {} }" },
 ]) {
   test(`${c.title ?? c.name}: a 404 chunk toasts and fetches nothing; the next open loads it`, async ({ page }) => {
     let hits = 0;
@@ -500,12 +505,12 @@ for (const c of [
     await openManager(page, mintToken());
     await page.waitForLoadState('networkidle');
     await page.route(`**/ui/${c.name}.min.js*`, (r) => r.fulfill({ status: 404, body: 'nope' }));
-    await vmEval(page, `await vm.${c.open}();`);
+    await vmEval(page, `await vm.${c.open}(${c.arg ?? ''});`);
     await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
     await expect(page.locator(c.modal)).toHaveCount(0);
     expect(hits).toBe(0);
     await page.unroute(`**/ui/${c.name}.min.js*`);
-    await vmEval(page, `await vm.${c.open}();`);
+    await vmEval(page, `await vm.${c.open}(${c.arg ?? ''});`);
     await expect(page.locator(c.modal)).toBeVisible();
     expect(hits).toBe(1);
   });
@@ -516,7 +521,7 @@ for (const c of [
     await openManager(page, mintToken());
     await page.route(`**/ui/${c.name}.min.js*`, (r) =>
       r.fulfill({ status: 200, contentType: 'application/javascript', body: `window.FluxFilesUI.__define('${c.name}', { ${c.stale}, template: '<i></i>' });` }));
-    await vmEval(page, `await vm.${c.open}();`);
+    await vmEval(page, `await vm.${c.open}(${c.arg ?? ''});`);
     await expect(page.locator('.ff-toast')).toContainText('Could not load this part of the interface');
     expect(await page.evaluate(`window.Alpine.$data(document.querySelector('.ff-app')).${c.flag}`)).toBe(false);
     expect(hits).toBe(0);
@@ -810,6 +815,211 @@ test.describe('phone: the More menu, audit', () => {
     await page.locator('.ff-more-menu').getByRole('button', { name: 'Compliance', exact: true }).click();
     await expect(page.locator('.ff-compliance-modal')).toBeVisible();
     expect(await page.locator('.ff-mobile-more .ff-activity-modal, .ff-mobile-more .ff-compliance-modal').count()).toBe(0);
+    await expect(page.locator('.ff-toast', { hasText: 'Could not load' })).toHaveCount(0);
+  });
+});
+
+// ── trash + versions ─────────────────────────────────────────────────────────────────────────────
+// Deleting a file is a soft-delete (POST /trash) and lives in core: it must never fetch the panel.
+test('trash: deleting a file does not load the chunk; the panel loads once for a double open and is reused', async ({ page }) => {
+  const chunks = trackChunks(page);
+  const lists = countReq(page, /\/api\/fm\/trash\/list\?/);
+  const trashes = countReq(page, /\/api\/fm\/trash$/, 'POST');
+  await page.route('**/api/fm/trash/list*', (r) => r.fulfill(json(TRASH_BODY)));
+  await page.route('**/api/fm/trash', (r) => r.fulfill(json({ data: { ok: true }, error: null })));
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  expect(chunks).toEqual([]);
+  expect(await page.locator('[data-ff-host="trash"]').evaluate((e) => e.children.length)).toBe(0);
+  expect(await page.locator('[data-ff-host="versions"]').evaluate((e) => e.children.length)).toBe(0);
+
+  // the real delete path (toolbar / confirm), through the first file card
+  const folder = `pw-lz-trash-${Date.now()}`;
+  await createFolder(page, page, folder);
+  await enterFolder(page, folder);
+  const fname = `lz-${Date.now()}.png`;
+  await uploadFile(page, pngFile(fname));
+  const card = cardByName(page, fname);
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await card.click();
+  await page.locator('.ff-toolbar-context .tb-btn.danger').click();
+  await page.locator('.ff-confirm-box .ff-btn-danger').click();
+  await expect(card).toHaveCount(0, { timeout: 15_000 });
+  expect(trashes.length).toBeGreaterThanOrEqual(1);
+  expect(chunks).toEqual([]);   // soft-delete must not load the panel
+  expect(lists).toHaveLength(0);
+
+  await vmEval(page, 'window.__ensure = 0; const o = vm.ensureFeature; vm.ensureFeature = function (...a) { window.__ensure++; return o.apply(this, a); };');
+  await page.route('**/ui/trash.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+  const trigger = page.getByRole('button', { name: 'Trash', exact: true });
+  await trigger.click();
+  await trigger.click({ noWaitAfter: true, force: true });
+  const modal = page.locator('.ff-trash-modal');
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('.ff-activity-table tbody tr')).toHaveCount(2);
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatch(/\/assets\/ui\/trash\.min\.js\?v=[0-9a-f]{10}$/);
+  expect(lists).toHaveLength(1);
+  expect(await page.evaluate(() => (window as any).__ensure)).toBe(1);
+  expect(await page.locator('.ff-trash-modal').count()).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await trigger.click();
+  await expect(modal).toBeVisible();
+  expect(chunks).toHaveLength(1);
+  await expect.poll(() => lists.length).toBe(2);   // each open re-reads, as before
+  expect(await page.locator('.ff-trash-modal').count()).toBe(1);
+});
+
+test('versions: no chunk at boot, one chunk + one list fetch for a double open, a later open reuses the chunk', async ({ page }) => {
+  const chunks = trackChunks(page);
+  const lists = countReq(page, /\/api\/fm\/versions\?/);
+  await page.route('**/api/fm/versions?*', (r) => r.fulfill(json(VERSIONS_BODY)));
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  expect(chunks).toEqual([]);
+  await vmEval(page, 'window.__ensure = 0; const o = vm.ensureFeature; vm.ensureFeature = function (...a) { window.__ensure++; return o.apply(this, a); };');
+  await page.route('**/ui/versions.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+  await vmEval(page, `const f = ${VERSION_FILE}; vm.openVersionHistory(f); await vm.openVersionHistory(f);`);
+  const modal = page.locator('.ff-versions-modal');
+  await expect(modal.locator('.ff-activity-table tbody tr')).toHaveCount(2);
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatch(/\/assets\/ui\/versions\.min\.js\?v=[0-9a-f]{10}$/);
+  expect(lists).toHaveLength(1);
+  expect(await page.evaluate(() => (window as any).__ensure)).toBe(1);
+  expect(await page.locator('.ff-versions-modal').count()).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await vmEval(page, `await vm.openVersionHistory(${VERSION_FILE});`);
+  await expect(modal).toBeVisible();
+  expect(chunks).toHaveLength(1);
+  await expect.poll(() => lists.length).toBe(2);
+});
+
+test('versions: the stub is a no-op for a folder or nothing (no chunk, no request, no panel)', async ({ page }) => {
+  const chunks = trackChunks(page);
+  const lists = countReq(page, /\/api\/fm\/versions\?/);
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  await vmEval(page, "await vm.openVersionHistory(null); await vm.openVersionHistory(undefined); await vm.openVersionHistory({ key: 'docs', name: 'docs', type: 'dir' });");
+  await page.waitForTimeout(200);
+  expect(chunks).toEqual([]);
+  expect(lists).toHaveLength(0);
+  expect(await vmEval(page, 'return vm.showVersions;')).toBe(false);
+});
+
+// The disk (and the file) are read at click time: neither a disk switch nor another selection while the
+// chunk loads may redirect the list, a restore, a purge or "Empty trash".
+test('trash: a disk switch while the chunk loads keeps the list, Restore, Delete forever and Empty on the original disk', async ({ page }) => {
+  const calls: { method: string; url: string; disk: string | null; body: any }[] = [];
+  await page.route(/\/api\/fm\/trash\/(list|restore|purge|empty)(\?|$)/, async (r) => {
+    const req = r.request();
+    const u = new URL(req.url());
+    calls.push({ method: req.method(), url: u.pathname, disk: u.searchParams.get('disk'), body: req.method() === 'POST' ? req.postDataJSON() : null });
+    await r.fulfill(json(u.pathname.endsWith('/list') ? TRASH_BODY : { data: { key: 'docs/old.txt' }, error: null }));
+  });
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  await page.route('**/ui/trash.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
+  await vmEval(page, "vm.currentDisk = 'orig'; vm.openTrash(); setTimeout(() => { vm.currentDisk = 'other'; }, 100);");
+  const modal = page.locator('.ff-trash-modal');
+  await expect(modal.locator('.ff-activity-table tbody tr')).toHaveCount(2);
+  expect(calls.find((c) => c.url.endsWith('/list'))!.disk).toBe('orig');
+  const rows = modal.locator('.ff-activity-table tbody tr');
+  await rows.nth(0).getByRole('button', { name: 'Restore' }).click();
+  await expect.poll(() => calls.some((c) => c.url.endsWith('/restore'))).toBe(true);
+  await rows.nth(1).getByRole('button', { name: 'Delete forever' }).click();
+  await expect.poll(() => calls.some((c) => c.url.endsWith('/purge'))).toBe(true);
+  await modal.getByRole('button', { name: 'Empty trash' }).click();
+  await expect.poll(() => calls.some((c) => c.url.endsWith('/empty'))).toBe(true);
+  expect(calls.find((c) => c.url.endsWith('/restore'))!.body).toEqual({ disk: 'orig', trash_id: 't1' });
+  expect(calls.find((c) => c.url.endsWith('/purge'))!.body).toEqual({ disk: 'orig', trash_id: 't2' });
+  expect(calls.find((c) => c.url.endsWith('/empty'))!.body).toEqual({ disk: 'orig' });
+  // every re-read after an action stays on the panel's disk too
+  expect(calls.filter((c) => c.url.endsWith('/list')).every((c) => c.disk === 'orig')).toBe(true);
+  // a re-open after the switch binds the panel to the disk it is opened on NOW
+  await page.keyboard.press('Escape');
+  await vmEval(page, 'await vm.openTrash();');
+  expect(calls.filter((c) => c.url.endsWith('/list')).pop()!.disk).toBe('other');
+});
+
+test('versions: a disk switch or another selection while the chunk loads keeps the list and Restore on the original disk and file', async ({ page }) => {
+  const calls: { method: string; url: string; disk: string | null; path: string | null; body: any }[] = [];
+  await page.route(/\/api\/fm\/versions(\/restore)?(\?|$)/, async (r) => {
+    const req = r.request();
+    const u = new URL(req.url());
+    calls.push({ method: req.method(), url: u.pathname, disk: u.searchParams.get('disk'), path: u.searchParams.get('path'), body: req.method() === 'POST' ? req.postDataJSON() : null });
+    await r.fulfill(json(u.pathname.endsWith('/restore') ? { data: { restored: true }, error: null } : VERSIONS_BODY));
+  });
+  await openManager(page, mintToken());
+  await page.waitForLoadState('networkidle');
+  page.on('dialog', (d) => d.accept());
+  await page.route('**/ui/versions.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 500)); await r.continue(); });
+  await vmEval(page, `vm.currentDisk = 'orig'; vm.openVersionHistory(${VERSION_FILE});
+    setTimeout(() => { vm.currentDisk = 'other'; vm.detailFile = { key: 'zzz.txt', name: 'zzz.txt', type: 'file' }; vm.selected = ['zzz.txt']; }, 100);`);
+  const modal = page.locator('.ff-versions-modal');
+  await expect(modal.locator('.ff-activity-table tbody tr')).toHaveCount(2);
+  const list = calls.find((c) => c.url.endsWith('/versions'))!;
+  expect([list.disk, list.path]).toEqual(['orig', 'docs/a.txt']);
+  await modal.locator('.ff-activity-table tbody tr').first().getByRole('button', { name: 'Restore' }).click();
+  await expect.poll(() => calls.some((c) => c.url.endsWith('/restore'))).toBe(true);
+  expect(calls.find((c) => c.url.endsWith('/restore'))!.body).toEqual({ disk: 'orig', path: 'docs/a.txt', version_id: 'v1' });
+  await expect.poll(() => calls.filter((c) => c.url.endsWith('/versions')).length).toBe(2);
+  const reread = calls.filter((c) => c.url.endsWith('/versions'))[1];
+  expect([reread.disk, reread.path]).toEqual(['orig', 'docs/a.txt']);
+});
+
+test('trash / versions: a second click while the chunk loads opens once; Restore, Delete forever, Empty and version Restore ignore a second click in flight', async ({ page }) => {
+  const posts = { restore: countReq(page, /\/api\/fm\/trash\/restore$/, 'POST'), purge: countReq(page, /\/api\/fm\/trash\/purge$/, 'POST'),
+    empty: countReq(page, /\/api\/fm\/trash\/empty$/, 'POST'), vrestore: countReq(page, /\/api\/fm\/versions\/restore$/, 'POST') };
+  const lists = countReq(page, /\/api\/fm\/trash\/list\?/);
+  await page.route('**/api/fm/trash/list*', (r) => r.fulfill(json(TRASH_BODY)));
+  await page.route('**/api/fm/trash/restore', delayed({ data: { key: 'x' }, error: null }));
+  await page.route('**/api/fm/trash/purge', delayed({ data: { ok: true }, error: null }));
+  await page.route('**/api/fm/trash/empty', delayed({ data: { ok: true }, error: null }));
+  await page.route('**/api/fm/versions?*', (r) => r.fulfill(json(VERSIONS_BODY)));
+  await page.route('**/api/fm/versions/restore', delayed({ data: { restored: true }, error: null }));
+  await openManager(page, mintToken());
+  page.on('dialog', (d) => d.accept());
+  await page.route('**/ui/trash.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
+  await vmEval(page, 'vm.openTrash(); vm.openTrash(); await vm.openTrash();');
+  const modal = page.locator('.ff-trash-modal');
+  await expect(modal.locator('.ff-activity-table tbody tr')).toHaveCount(2);
+  expect(await page.locator('.ff-trash-modal').count()).toBe(1);
+  expect(lists).toHaveLength(1);
+  const rows = modal.locator('.ff-activity-table tbody tr');
+  await rows.nth(0).getByRole('button', { name: 'Restore' }).dblclick();
+  await rows.nth(1).getByRole('button', { name: 'Delete forever' }).dblclick();
+  await modal.getByRole('button', { name: 'Empty trash' }).dblclick();
+  await expect.poll(() => posts.empty.length).toBe(1);
+  await page.waitForTimeout(900);
+  expect([posts.restore.length, posts.purge.length, posts.empty.length]).toEqual([1, 1, 1]);
+  await page.keyboard.press('Escape');
+
+  await vmEval(page, `await vm.openVersionHistory(${VERSION_FILE});`);
+  const vrow = page.locator('.ff-versions-modal .ff-activity-table tbody tr').first();
+  await expect(vrow).toBeVisible();
+  await vrow.getByRole('button', { name: 'Restore' }).dblclick();
+  await page.waitForTimeout(900);
+  expect(posts.vrestore).toHaveLength(1);
+});
+
+test.describe('phone: the More menu, trash', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('opens the Trash panel through the chunk (host of the app root, not the More menu scope)', async ({ page }) => {
+    await page.route('**/api/fm/trash/list*', (r) => r.fulfill(json(TRASH_BODY)));
+    const chunks = trackChunks(page);
+    await openManager(page, mintToken());
+    await page.locator('.ff-mobile-more .ff-more-btn').click();
+    await page.locator('.ff-more-menu').getByRole('button', { name: 'Trash', exact: true }).click();
+    await expect(page.locator('.ff-trash-modal')).toBeVisible();
+    await expect(page.locator('.ff-trash-modal .ff-activity-table tbody tr')).toHaveCount(2);
+    expect(chunks).toHaveLength(1);
+    expect(await page.locator('.ff-mobile-more .ff-trash-modal').count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.ff-trash-modal')).toBeHidden();
     await expect(page.locator('.ff-toast', { hasText: 'Could not load' })).toHaveCount(0);
   });
 });

@@ -182,11 +182,10 @@
       showDoctor: false,
       _doctorOpening: false,
       // a chunk load is in flight: a second click must not open twice
-      // Trash panel
+      // Trash panel (the list and its actions are the lazy chunk features/trash)
       showTrash: false,
-      trashEntries: [],
-      trashLoading: false,
-      trashError: "",
+      _trashOpening: false,
+      // a chunk load is in flight: a second click must not open twice
       // Import from URL
       showUrlImport: false,
       urlImportUrl: "",
@@ -3505,58 +3504,19 @@
           this.urlImportError = err.message || this.t("error.import_failed");
         }
       },
+      // The panel (list, restore, delete forever, empty) is the lazy chunk assets/src/features/trash;
+      // this stub loads it on first use. The disk is read at click time, not after the load.
       async openTrash() {
-        this.showTrash = true;
-        this.trashError = "";
-        await this.loadTrash();
-      },
-      async loadTrash() {
-        this.trashLoading = true;
-        this.trashError = "";
+        if (this._trashOpening) return;
+        const disk = this.currentDisk;
+        this._trashOpening = true;
+        let ok;
         try {
-          const data = await this.api("GET", "/api/fm/trash/list?disk=" + encodeURIComponent(this.currentDisk));
-          this.trashEntries = Array.isArray(data) ? data : [];
-        } catch (e) {
-          this.trashError = e.message || this.t("error.generic");
-          this.trashEntries = [];
+          ok = await this.ensureFeature("trash", ["_openTrash", "restoreItem", "purgeItem", "emptyTrashAll"]);
         } finally {
-          this.trashLoading = false;
+          this._trashOpening = false;
         }
-      },
-      closeTrash() {
-        this.showTrash = false;
-      },
-      async restoreItem(id) {
-        try {
-          const r = await this.api("POST", "/api/fm/trash/restore", { disk: this.currentDisk, trash_id: id });
-          this.showToast(this.t("trash.restored"), "success");
-          this.postMessage("FM_EVENT", { event: "restore:done", key: r && r.key });
-          await this.loadTrash();
-          this.loadFiles();
-          this.loadQuota();
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        }
-      },
-      async purgeItem(id) {
-        try {
-          await this.api("POST", "/api/fm/trash/purge", { disk: this.currentDisk, trash_id: id });
-          this.showToast(this.t("trash.purged"), "success");
-          await this.loadTrash();
-          this.loadQuota();
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        }
-      },
-      async emptyTrashAll() {
-        try {
-          await this.api("POST", "/api/fm/trash/empty", { disk: this.currentDisk });
-          this.showToast(this.t("trash.emptied"), "success");
-          await this.loadTrash();
-          this.loadQuota();
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        }
+        if (ok) await this._openTrash(disk);
       }
     };
   }
@@ -3565,59 +3525,22 @@
   function moduleDialogs() {
     return {
       // ── Version history (paid `versioning` module) ────────────────────────
+      // The panel (list, restore) is the lazy chunk assets/src/features/versions.
       showVersions: false,
-      versionTarget: null,
-      // the file the panel was opened for
-      versionEntries: [],
-      versionsLoading: false,
-      versionsError: "",
-      versionsErrorCode: "",
-      openVersionHistory(item) {
-        if (!item || item.type === "dir") return;
-        this.versionTarget = item;
-        this.showVersions = true;
-        this.versionsError = "";
-        this.versionsErrorCode = "";
-        this.loadVersions();
-      },
-      closeVersions() {
-        this.showVersions = false;
-      },
-      async loadVersions() {
-        if (!this.versionTarget) return;
-        this.versionsLoading = true;
-        this.versionsError = "";
-        this.versionsErrorCode = "";
+      _versionsOpening: false,
+      // a chunk load is in flight: a second click must not open twice
+      // The file and the disk are read at click time, not after the chunk loaded.
+      async openVersionHistory(item) {
+        if (!item || item.type === "dir" || this._versionsOpening) return;
+        const disk = this.currentDisk;
+        this._versionsOpening = true;
+        let ok;
         try {
-          const data = await this.api("GET", "/api/fm/versions?disk=" + encodeURIComponent(this.currentDisk) + "&path=" + encodeURIComponent(this.versionTarget.key));
-          this.versionEntries = Array.isArray(data.versions) ? data.versions : [];
-        } catch (e) {
-          this.versionEntries = [];
-          this.versionsError = e.message || this.t("error.generic");
-          this.versionsErrorCode = e.code || "";
+          ok = await this.ensureFeature("versions", ["_openVersionHistory", "restoreVersion"]);
         } finally {
-          this.versionsLoading = false;
+          this._versionsOpening = false;
         }
-      },
-      async restoreVersion(id) {
-        if (!this.versionTarget) return;
-        if (!window.confirm(this.t("versions.restore_confirm"))) return;
-        try {
-          await this.api("POST", "/api/fm/versions/restore", {
-            disk: this.currentDisk,
-            path: this.versionTarget.key,
-            version_id: id
-          });
-          this.showToast(this.t("versions.restored"), "success");
-          this.postMessage("FM_EVENT", { event: "version:restored", key: this.versionTarget.key, version_id: id });
-          await this.loadVersions();
-          this.loadFiles();
-        } catch (e) {
-          this.showToast(e.message || this.t("error.generic"), "error", 4e3);
-        }
-      },
-      get versionsErrorIsInstall() {
-        return this._isInstallError(this.versionsErrorCode);
+        if (ok) this._openVersionHistory(item, disk);
       },
       // ── AI Vision (paid `ai` module: bg-remove / upscale / smart-crop) ────
       // Paid `ai` module; gated the same way as every other paid module.
@@ -5772,7 +5695,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "92dd296e16", "chmod": "9642b29ace", "doctor": "350c1e8045", "editor": "9c693519b9", "embeds": "378ab87ad4", "usage": "5c4a70fe2d" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "92dd296e16", "chmod": "9642b29ace", "doctor": "350c1e8045", "editor": "9c693519b9", "embeds": "378ab87ad4", "trash": "340e708d67", "usage": "5c4a70fe2d", "versions": "e957721c53" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

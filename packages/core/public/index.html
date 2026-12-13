@@ -1738,86 +1738,11 @@
     <!-- ═══ Bucket Doctor panel — a lazy chunk (assets/src/features/doctor): rendered here the first time it opens ═══ -->
     <div data-ff-host="doctor"></div>
 
-    <!-- ═══ Trash panel ═══ -->
-    <div class="ff-modal-overlay" x-show="showTrash" x-transition @click.self="closeTrash()" style="z-index:60;" x-cloak>
-        <div class="ff-trash-modal" role="dialog" aria-modal="true" :aria-label="t('trash.title')" @keydown.escape.window="showTrash && closeTrash()">
-            <div class="ff-activity-head">
-                <h3 x-text="t('trash.title')"></h3>
-                <div style="display:flex;align-items:center;gap:8px;">
-                    <button class="ff-btn ff-btn-ghost" @click="emptyTrashAll()" :disabled="trashLoading || trashEntries.length === 0" x-text="t('trash.empty')"></button>
-                    <button class="ff-activity-close" @click="closeTrash()" :aria-label="t('common.close')">&times;</button>
-                </div>
-            </div>
-            <p class="ff-activity-note" x-text="t('trash.note')"></p>
-            <div class="ff-activity-body">
-                <p class="ff-new-folder-error" x-show="trashError" x-text="trashError"></p>
-                <div x-show="trashLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
-                <div x-show="!trashLoading && !trashError && trashEntries.length === 0" class="ff-activity-state" x-text="t('trash.empty_state')"></div>
-                <table class="ff-activity-table" x-show="!trashLoading && trashEntries.length > 0">
-                    <thead>
-                        <tr>
-                            <th x-text="t('trash.col_name')"></th>
-                            <th x-text="t('trash.col_deleted')"></th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <template x-for="(e, i) in trashEntries" :key="e.trash_id">
-                            <tr>
-                                <td class="ff-activity-file" :title="e.original_key" x-text="e.name"></td>
-                                <td x-text="formatDate(e.deleted_at)"></td>
-                                <td style="text-align:end;white-space:nowrap;">
-                                    <button class="ff-btn ff-btn-ghost" @click="restoreItem(e.trash_id)" x-text="t('trash.restore')"></button>
-                                    <button class="ff-btn ff-btn-ghost ff-trash-purge" @click="purgeItem(e.trash_id)" x-text="t('trash.delete_forever')"></button>
-                                </td>
-                            </tr>
-                        </template>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
+    <!-- ═══ Trash panel — a lazy chunk (assets/src/features/trash): rendered here the first time it opens ═══ -->
+    <div data-ff-host="trash"></div>
 
-    <!-- ═══ Version history panel (paid `versioning` module) ═══ -->
-    <div class="ff-modal-overlay" x-show="showVersions" x-transition @click.self="closeVersions()" style="z-index:60;" x-cloak>
-        <div class="ff-versions-modal" role="dialog" aria-modal="true" :aria-label="t('versions.title')" @keydown.escape.window="showVersions && closeVersions()">
-            <div class="ff-activity-head">
-                <h3 x-text="t('versions.title')"></h3>
-                <button class="ff-activity-close" @click="closeVersions()" :aria-label="t('common.close')">&times;</button>
-            </div>
-            <p class="ff-activity-note" x-text="t('versions.note')"></p>
-            <div class="ff-activity-body">
-                <p class="ff-new-folder-error" x-show="versionsError" x-text="versionsError"></p>
-                <p x-show="versionsError && versionsErrorIsInstall">
-                    <a class="ff-links-docs" href="https://fluxfiles.thai-pc.com/docs/" target="_blank" rel="noopener noreferrer" x-text="t('links.pro_learn')"></a>
-                </p>
-                <div x-show="versionsLoading" class="ff-activity-state" x-text="t('common.loading')"></div>
-                <div x-show="!versionsLoading && !versionsError && versionEntries.length === 0" class="ff-activity-state" x-text="t('versions.empty_state')"></div>
-                <table class="ff-activity-table" x-show="!versionsLoading && versionEntries.length > 0">
-                    <thead>
-                        <tr>
-                            <th x-text="t('versions.col_date')"></th>
-                            <th x-text="t('versions.col_size')"></th>
-                            <th x-text="t('versions.col_saved_by')"></th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <template x-for="v in versionEntries" :key="v.id">
-                            <tr>
-                                <td x-text="formatDate(v.ts)"></td>
-                                <td x-text="formatSize(v.size)"></td>
-                                <td x-text="v.saved_by || '—'"></td>
-                                <td style="text-align:end;white-space:nowrap;">
-                                    <button class="ff-btn ff-btn-ghost" @click="restoreVersion(v.id)" x-text="t('versions.restore')"></button>
-                                </td>
-                            </tr>
-                        </template>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
+    <!-- ═══ Version history panel (paid `versioning` module) — a lazy chunk (assets/src/features/versions): rendered here the first time it opens ═══ -->
+    <div data-ff-host="versions"></div>
 
     <!-- ═══ AI Vision panel (paid `ai` module: bg-remove / upscale / smart-crop) ═══ -->
     <div class="ff-modal-overlay" x-show="showAiVision" x-transition @click.self="closeAiVision()" style="z-index:60;" x-cloak>
