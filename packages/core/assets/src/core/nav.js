@@ -17,7 +17,27 @@ export function nav() {
         // Server, user and tenant the manager acts for right now.
         _sessionScope() {
             const claims = this._tokenPayload();
-            return [this.endpoint, claims.sub, claims.prefix].join('|');
+            // "a" and "a/" are the same tenant root.
+            return [this.endpoint, claims.sub, String(claims.prefix || '').replace(/^\/+|\/+$/g, '')].join('|');
+        },
+
+        // Another server, user or tenant. A disk switch keeps the panels that are bound to their
+        // disk; this closes them too and drops their rows and the storage figures.
+        _leaveSession() {
+            this.showTrash = false;
+            this.showActivity = false;
+            this.showComplianceScorecard = false;
+            this.showUsage = false;
+            this.showVersions = false;
+            this.closeNewFolder();
+            this.closeUrlImport();
+            // Rows a lazy panel has loaded (the key exists only once its chunk did).
+            for (const k of ['trashEntries', 'activityEntries', 'versionEntries']) if (this[k]) this[k] = [];
+            this._quotaSeq++;
+            this.quotaInfo = null;
+            this.quotaPercent = 0;
+            this.quotaLabel = '';
+            this.modulesUnavailable = [];
         },
 
         // Disk switching
@@ -39,6 +59,11 @@ export function nav() {
             this.detailFile = null;
             this.files = [];
             this.folders = [];
+            // The sidebar tree holds folder names of the old disk; late answers are dropped.
+            this._treeGen++;
+            this.dirChildren = {};
+            this.expandedDirs = {};
+            this.treeLoading = {};
             this.desktopContextMenu = null;
             this.mobileActionSheet = null;
             this.showConfirm = false;

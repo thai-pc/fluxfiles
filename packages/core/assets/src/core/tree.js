@@ -8,19 +8,21 @@ export function tree() {
         async loadDirChildren(key) {
             if (this.dirChildren[key] !== undefined || this.treeLoading[key]) return;
             this.treeLoading[key] = true;
+            const gen = this._treeGen;
             try {
                 const res = await this.api('GET',
                     '/api/fm/list?disk=' + encodeURIComponent(this.currentDisk) +
                     '&path=' + encodeURIComponent(key) +
                     '&limit=' + encodeURIComponent(this.listLimit) + '&dirs_only=1');
+                if (gen !== this._treeGen) return;
                 const items = Array.isArray(res) ? res : (res?.items || []);
                 this.dirChildren[key] = items
                     .filter(i => i.type === 'dir')
                     .map(d => ({ key: d.key, name: d.name }));
             } catch (e) {
-                this.dirChildren[key] = []; // best-effort: one bad node shouldn't break the tree
+                if (gen === this._treeGen) this.dirChildren[key] = []; // best-effort: one bad node shouldn't break the tree
             } finally {
-                delete this.treeLoading[key];
+                if (gen === this._treeGen) delete this.treeLoading[key];
             }
         },
 
@@ -37,10 +39,12 @@ export function tree() {
         // shows where you are (the breadcrumb's vertical twin) while still
         // letting you open sibling branches.
         async syncTreeToPath() {
+            const gen = this._treeGen;
             await this.loadDirChildren('');
             const parts = this.currentPath.split('/').filter(Boolean);
             let cum = '';
             for (const p of parts) {
+                if (gen !== this._treeGen) return;   // left the disk or account meanwhile
                 cum = cum ? cum + '/' + p : p;
                 this.expandedDirs[cum] = true;
                 await this.loadDirChildren(cum);

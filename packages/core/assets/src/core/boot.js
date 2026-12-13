@@ -105,6 +105,7 @@ export function boot(env) {
                     this._lastConfigSig = sig;
 
                     const was = [this.currentDisk, this._sessionScope()].join('|');
+                    const session = this._sessionScope();
                     const listed = ((this.config && this.config.disks) || []).join();
                     // Only a config that differs says where to be. A re-send (theme, mode,
                     // multiple) must not undo a disk or folder the user switched to since.
@@ -115,6 +116,7 @@ export function boot(env) {
                         this.endpoint = p.endpoint || '';
                         if (p.path !== undefined) this.currentPath = p.path || '';
                         // Disk, server, user and tenant: when one changes, what is selected is no longer theirs.
+                        if (this._sessionScope() !== session) this._leaveSession();
                         if ([this.currentDisk, this._sessionScope()].join('|') !== was) this._leaveDisk();
                     }
                     this.config = Object.assign({}, p, { disks: pick.disks });
@@ -153,6 +155,14 @@ export function boot(env) {
                     // for the same one changes nothing.
                     const moved = was !== null && this._sessionScope() !== was;
                     if (moved) {
+                        // The folder is the previous account's (FM_CONFIG brings its own path).
+                        this.currentPath = '';
+                        this._updateUrlPath();
+                        // And the new token may not grant the disk that is open.
+                        const pick = this._resolveDisks(this.currentDisk, (this.config && this.config.disks) || null);
+                        this.currentDisk = pick.disk;
+                        if (this.config) this.config = Object.assign({}, this.config, { disks: pick.disks });
+                        this._leaveSession();
                         this._leaveDisk();
                         this.loadModulesUnavailable();
                     }

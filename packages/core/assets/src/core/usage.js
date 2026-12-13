@@ -9,6 +9,7 @@ export function usageAdmin() {
         quotaPercent: 0,
         quotaLabel: '',
         quotaSupported: true, // false on SFTP (no cheap recursive usage scan)
+        _quotaSeq: 0,
 
         // Usage dashboard (template, data, duplicate finder: the lazy chunk features/usage; this
         // flag and the stub below stay here so the toolbar and menu can open it)

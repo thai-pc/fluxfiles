@@ -66,6 +66,8 @@
       // { dirKey: [{key,name}] } — cached child folders ('' = root)
       treeLoading: {},
       // { dirKey: true } — children being fetched
+      _treeGen: 0,
+      // bumped on leaving the disk: an older answer must not refill the tree
       // Drag-to-move
       dragItem: null,
       // the file/folder being dragged (internal move)
@@ -414,6 +416,7 @@
             const changed = sig !== this._lastConfigSig;
             this._lastConfigSig = sig;
             const was = [this.currentDisk, this._sessionScope()].join("|");
+            const session = this._sessionScope();
             const listed = (this.config && this.config.disks || []).join();
             if (changed) this.token = p.token || "";
             const pick = this._resolveDisks(p.disk || "local", Array.isArray(p.disks) ? p.disks : null);
@@ -421,6 +424,7 @@
               this.currentDisk = pick.disk;
               this.endpoint = p.endpoint || "";
               if (p.path !== void 0) this.currentPath = p.path || "";
+              if (this._sessionScope() !== session) this._leaveSession();
               if ([this.currentDisk, this._sessionScope()].join("|") !== was) this._leaveDisk();
             }
             this.config = Object.assign({}, p, { disks: pick.disks });
@@ -445,6 +449,12 @@
             this._refreshAttempts = 0;
             const moved = was !== null && this._sessionScope() !== was;
             if (moved) {
+              this.currentPath = "";
+              this._updateUrlPath();
+              const pick = this._resolveDisks(this.currentDisk, this.config && this.config.disks || null);
+              this.currentDisk = pick.disk;
+              if (this.config) this.config = Object.assign({}, this.config, { disks: pick.disks });
+              this._leaveSession();
               this._leaveDisk();
               this.loadModulesUnavailable();
             }
@@ -760,6 +770,7 @@
           return false;
         }
         this.authState = "refreshing";
+        const session = this._sessionScope();
         this._refreshPromise = new Promise((resolve) => {
           this.postMessage("FM_TOKEN_REFRESH", {
             reason: "expired",
@@ -782,7 +793,7 @@
               this.authRequired = false;
               this.authState = "ok";
               this.postMessage("FM_EVENT", { event: "auth:refreshed" });
-              resolve(true);
+              resolve(this._sessionScope() === session);
             }
             if (msg.type === "FM_TOKEN_FAILED") {
               cleanup();
@@ -1173,17 +1184,19 @@
       async loadDirChildren(key) {
         if (this.dirChildren[key] !== void 0 || this.treeLoading[key]) return;
         this.treeLoading[key] = true;
+        const gen = this._treeGen;
         try {
           const res = await this.api(
             "GET",
             "/api/fm/list?disk=" + encodeURIComponent(this.currentDisk) + "&path=" + encodeURIComponent(key) + "&limit=" + encodeURIComponent(this.listLimit) + "&dirs_only=1"
           );
+          if (gen !== this._treeGen) return;
           const items = Array.isArray(res) ? res : res?.items || [];
           this.dirChildren[key] = items.filter((i) => i.type === "dir").map((d) => ({ key: d.key, name: d.name }));
         } catch (e) {
-          this.dirChildren[key] = [];
+          if (gen === this._treeGen) this.dirChildren[key] = [];
         } finally {
-          delete this.treeLoading[key];
+          if (gen === this._treeGen) delete this.treeLoading[key];
         }
       },
       async toggleDir(key) {
@@ -1198,10 +1211,12 @@
       // shows where you are (the breadcrumb's vertical twin) while still
       // letting you open sibling branches.
       async syncTreeToPath() {
+        const gen = this._treeGen;
         await this.loadDirChildren("");
         const parts = this.currentPath.split("/").filter(Boolean);
         let cum = "";
         for (const p of parts) {
+          if (gen !== this._treeGen) return;
           cum = cum ? cum + "/" + p : p;
           this.expandedDirs[cum] = true;
           await this.loadDirChildren(cum);
@@ -1325,7 +1340,24 @@
       // Server, user and tenant the manager acts for right now.
       _sessionScope() {
         const claims = this._tokenPayload();
-        return [this.endpoint, claims.sub, claims.prefix].join("|");
+        return [this.endpoint, claims.sub, String(claims.prefix || "").replace(/^\/+|\/+$/g, "")].join("|");
+      },
+      // Another server, user or tenant. A disk switch keeps the panels that are bound to their
+      // disk; this closes them too and drops their rows and the storage figures.
+      _leaveSession() {
+        this.showTrash = false;
+        this.showActivity = false;
+        this.showComplianceScorecard = false;
+        this.showUsage = false;
+        this.showVersions = false;
+        this.closeNewFolder();
+        this.closeUrlImport();
+        for (const k of ["trashEntries", "activityEntries", "versionEntries"]) if (this[k]) this[k] = [];
+        this._quotaSeq++;
+        this.quotaInfo = null;
+        this.quotaPercent = 0;
+        this.quotaLabel = "";
+        this.modulesUnavailable = [];
       },
       // Disk switching
       switchDisk(disk) {
@@ -1345,6 +1377,10 @@
         this.detailFile = null;
         this.files = [];
         this.folders = [];
+        this._treeGen++;
+        this.dirChildren = {};
+        this.expandedDirs = {};
+        this.treeLoading = {};
         this.desktopContextMenu = null;
         this.mobileActionSheet = null;
         this.showConfirm = false;
@@ -2565,6 +2601,7 @@
         const disk = this.currentDisk;
         const path = this.currentPath;
         const driver = this.diskDriver;
+        const session = this._sessionScope();
         this.uploading = true;
         this.uploadProgress = 0;
         this.uploadTotal = total;
@@ -2576,6 +2613,7 @@
         let scannedClean = 0;
         let aiFailCode = "";
         for (let i = 0; i < total; i++) {
+          if (this._sessionScope() !== session) break;
           const file = files[i];
           this.uploadCurrentIndex = i + 1;
           this.uploadCurrentName = file.name;
@@ -3859,6 +3897,7 @@
       async openVersionHistory(item) {
         if (!item || item.type === "dir" || this._versionsOpening) return;
         const disk = this.currentDisk;
+        const session = this._sessionScope();
         this._versionsOpening = true;
         let ok;
         try {
@@ -3866,7 +3905,7 @@
         } finally {
           this._versionsOpening = false;
         }
-        if (ok) this._openVersionHistory(item, disk);
+        if (ok && session === this._sessionScope()) this._openVersionHistory(item, disk);
       },
       // ── Legal hold / retention (paid `legal-hold` module) ─────────────────
       // Panels: assets/src/features/legal-hold and retention. Not registered modules: an
@@ -4234,6 +4273,7 @@
       quotaLabel: "",
       quotaSupported: true,
       // false on SFTP (no cheap recursive usage scan)
+      _quotaSeq: 0,
       // Usage dashboard (template, data, duplicate finder: the lazy chunk features/usage; this
       // flag and the stub below stay here so the toolbar and menu can open it)
       showUsage: false,
@@ -5135,12 +5175,13 @@
   function quota() {
     return {
       async loadQuota() {
+        const seq = ++this._quotaSeq;
         try {
           const data = await this.api(
             "GET",
             "/api/fm/quota?disk=" + encodeURIComponent(this.currentDisk)
           );
-          if (data) {
+          if (data && seq === this._quotaSeq) {
             this.quotaInfo = data;
             this.quotaSupported = data.supported !== false;
             if (!this.quotaSupported) {

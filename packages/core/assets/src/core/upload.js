@@ -74,6 +74,7 @@ export function upload() {
             const disk = this.currentDisk;
             const path = this.currentPath;
             const driver = this.diskDriver;
+            const session = this._sessionScope();
 
             this.uploading = true;
             this.uploadProgress = 0;
@@ -89,6 +90,8 @@ export function upload() {
             let scannedClean = 0;   // uploads the server virus-scanned and found clean
             let aiFailCode = '';    // first auto-tag failure code of this batch (one toast, not N)
             for (let i = 0; i < total; i++) {
+                // Another user or tenant signed in: the files still queued are not theirs.
+                if (this._sessionScope() !== session) break;
                 const file = files[i];
                 this.uploadCurrentIndex = i + 1;
                 this.uploadCurrentName = file.name;

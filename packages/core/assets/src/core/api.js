@@ -211,6 +211,7 @@ export function api(env) {
             }
 
             this.authState = 'refreshing';
+            const session = this._sessionScope();
 
             this._refreshPromise = new Promise((resolve) => {
                 // Ask host app for a new token
@@ -241,7 +242,9 @@ export function api(env) {
                         this.authRequired = false;
                         this.authState = 'ok';
                         this.postMessage('FM_EVENT', { event: 'auth:refreshed' });
-                        resolve(true);
+                        // A token for another user or tenant: the waiting requests were the
+                        // previous one's and are not sent again.
+                        resolve(this._sessionScope() === session);
                     }
 
                     if (msg.type === 'FM_TOKEN_FAILED') {
