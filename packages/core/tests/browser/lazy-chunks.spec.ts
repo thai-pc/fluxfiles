@@ -971,16 +971,24 @@ test('versions: a disk switch or another selection while the chunk loads keeps t
   expect([reread.disk, reread.path]).toEqual(['orig', 'docs/a.txt']);
 });
 
+// A request held until release(): nothing answers (and nothing re-renders) while the clicks land.
+const held = () => { let release!: () => void; const gate = new Promise<void>((r) => { release = r; }); return { gate, release }; };
+const holdRoute = async (page: Page, url: string | RegExp, body: unknown) => {
+  const h = held();
+  await page.route(url, async (r) => { await h.gate; await r.fulfill(json(body)); });
+  return h;
+};
+
 test('trash / versions: a second click while the chunk loads opens once; Restore, Delete forever, Empty and version Restore ignore a second click in flight', async ({ page }) => {
   const posts = { restore: countReq(page, /\/api\/fm\/trash\/restore$/, 'POST'), purge: countReq(page, /\/api\/fm\/trash\/purge$/, 'POST'),
     empty: countReq(page, /\/api\/fm\/trash\/empty$/, 'POST'), vrestore: countReq(page, /\/api\/fm\/versions\/restore$/, 'POST') };
   const lists = countReq(page, /\/api\/fm\/trash\/list\?/);
   await page.route('**/api/fm/trash/list*', (r) => r.fulfill(json(TRASH_BODY)));
-  await page.route('**/api/fm/trash/restore', delayed({ data: { key: 'x' }, error: null }));
-  await page.route('**/api/fm/trash/purge', delayed({ data: { ok: true }, error: null }));
-  await page.route('**/api/fm/trash/empty', delayed({ data: { ok: true }, error: null }));
+  const restore = await holdRoute(page, '**/api/fm/trash/restore', { data: { key: 'x' }, error: null });
+  const purge = await holdRoute(page, '**/api/fm/trash/purge', { data: { ok: true }, error: null });
+  const empty = await holdRoute(page, '**/api/fm/trash/empty', { data: { ok: true }, error: null });
   await page.route('**/api/fm/versions?*', (r) => r.fulfill(json(VERSIONS_BODY)));
-  await page.route('**/api/fm/versions/restore', delayed({ data: { restored: true }, error: null }));
+  const vrestore = await holdRoute(page, '**/api/fm/versions/restore', { data: { restored: true }, error: null });
   await openManager(page, mintToken());
   page.on('dialog', (d) => d.accept());
   await page.route('**/ui/trash.min.js*', async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.continue(); });
@@ -990,20 +998,53 @@ test('trash / versions: a second click while the chunk loads opens once; Restore
   expect(await page.locator('.ff-trash-modal').count()).toBe(1);
   expect(lists).toHaveLength(1);
   const rows = modal.locator('.ff-activity-table tbody tr');
-  await rows.nth(0).getByRole('button', { name: 'Restore' }).dblclick();
-  await rows.nth(1).getByRole('button', { name: 'Delete forever' }).dblclick();
-  await modal.getByRole('button', { name: 'Empty trash' }).dblclick();
-  await expect.poll(() => posts.empty.length).toBe(1);
-  await page.waitForTimeout(900);
+  const twice = async (b: ReturnType<typeof rows.getByRole>) => { await b.click(); await b.click(); };
+  await twice(rows.nth(0).getByRole('button', { name: 'Restore' }));
+  await twice(rows.nth(1).getByRole('button', { name: 'Delete forever' }));
+  await twice(modal.getByRole('button', { name: 'Empty trash' }));
+  await page.waitForTimeout(200);
   expect([posts.restore.length, posts.purge.length, posts.empty.length]).toEqual([1, 1, 1]);
+  restore.release(); purge.release(); empty.release();
+  await expect.poll(() => vmEval(page, 'return Object.keys(vm._trashBusy).length;')).toBe(0);
   await page.keyboard.press('Escape');
 
   await vmEval(page, `await vm.openVersionHistory(${VERSION_FILE});`);
   const vrow = page.locator('.ff-versions-modal .ff-activity-table tbody tr').first();
   await expect(vrow).toBeVisible();
-  await vrow.getByRole('button', { name: 'Restore' }).dblclick();
-  await page.waitForTimeout(900);
+  await twice(vrow.getByRole('button', { name: 'Restore' }));
+  await page.waitForTimeout(200);
   expect(posts.vrestore).toHaveLength(1);
+  vrestore.release();
+});
+
+// The guards are per row, not one shared flag: a restore in flight must not swallow the next row's.
+test('trash / versions: a request in flight for one row does not block the same action on another row', async ({ page }) => {
+  const sent: { url: string; body: any }[] = [];
+  await page.route('**/api/fm/trash/list*', (r) => r.fulfill(json(TRASH_BODY)));
+  await page.route('**/api/fm/versions?*', (r) => r.fulfill(json(VERSIONS_BODY)));
+  const h = held();
+  await page.route(/\/api\/fm\/(trash\/(restore|purge)|versions\/restore)$/, async (r) => {
+    sent.push({ url: new URL(r.request().url()).pathname, body: r.request().postDataJSON() });
+    await h.gate;
+    await r.fulfill(json({ data: { ok: true }, error: null }));
+  });
+  await openManager(page, mintToken());
+  page.on('dialog', (d) => d.accept());
+  await vmEval(page, 'await vm.openTrash();');
+  const rows = page.locator('.ff-trash-modal .ff-activity-table tbody tr');
+  await expect(rows).toHaveCount(2);
+  for (const name of ['Restore', 'Delete forever']) for (const n of [0, 1]) await rows.nth(n).getByRole('button', { name }).click();
+  await expect.poll(() => sent.length).toBe(4);
+  expect(sent.map((c) => c.body.trash_id)).toEqual(['t1', 't2', 't1', 't2']);
+  await page.keyboard.press('Escape');
+
+  await vmEval(page, `await vm.openVersionHistory(${VERSION_FILE});`);
+  const vrows = page.locator('.ff-versions-modal .ff-activity-table tbody tr');
+  await expect(vrows).toHaveCount(2);
+  for (const n of [0, 1]) await vrows.nth(n).getByRole('button', { name: 'Restore' }).click();
+  await expect.poll(() => sent.length).toBe(6);
+  expect(sent.slice(4).map((c) => c.body.version_id)).toEqual(['v1', 'v2']);
+  h.release();
 });
 
 test.describe('phone: the More menu, trash', () => {

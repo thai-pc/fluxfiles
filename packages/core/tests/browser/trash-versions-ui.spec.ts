@@ -15,6 +15,7 @@ const FILE = "{ key: 'docs/a.txt', name: 'a.txt', type: 'file' }";
 // Records the postMessage events and the core refreshes the chunks call after an action.
 const spy = (page: Page) => vmEval(page, `window.__ev = []; window.__refresh = { files: 0, quota: 0 };
   vm.postMessage = (t, p) => window.__ev.push([t, p]);
+  vm.scheduleQuotaRefresh = () => {};     // api() debounces a quota read after a POST; it would be counted below
   vm.loadFiles = () => { window.__refresh.files++; }; vm.loadQuota = () => { window.__refresh.quota++; };`);
 const events = (page: Page) => page.evaluate(() => (window as any).__ev as [string, any][]);
 const refresh = (page: Page) => page.evaluate(() => (window as any).__refresh as { files: number; quota: number });
@@ -191,6 +192,7 @@ test('versions: a failed Restore toasts the message and sends no event; a failin
   await spy(page);
   page.on('dialog', (d) => d.accept());
   await vmEval(page, `await vm.openVersionHistory(${FILE});`);
+  await expect(vmodal(page).locator('.ff-activity-table tbody tr')).toHaveCount(2);   // the list answered before the unroute
   await page.unroute(/\/api\/fm\/versions(\/restore)?(\?|$)/);
   await page.route('**/api/fm/versions/restore', (r) => r.fulfill(json({ data: null, error: 'Restore refused', error_code: 'nope' }, 409)));
   await vmodal(page).locator('.ff-activity-table tbody tr').first().getByRole('button', { name: 'Restore' }).click();
@@ -214,7 +216,9 @@ test('versions: a failed Restore toasts the message and sends no event; a failin
 
 test('versions: opening clears a stale error and error code; a file picked later replaces the target', async ({ page }) => {
   await versionsSetup(page);
-  await vmEval(page, `await vm.openVersionHistory(${FILE}); vm.closeVersions();`);
+  await vmEval(page, `await vm.openVersionHistory(${FILE});`);
+  await expect(vmodal(page).locator('.ff-activity-table tbody tr')).toHaveCount(2);   // the list answered before the unroute
+  await vmEval(page, 'vm.closeVersions();');
   await page.unroute(/\/api\/fm\/versions(\/restore)?(\?|$)/);
   const seen: string[] = [];
   await page.route('**/api/fm/versions?*', async (r) => {

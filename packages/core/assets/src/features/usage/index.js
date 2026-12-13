@@ -13,6 +13,7 @@ window.FluxFilesUI.__define('usage', {
         usageLoading: false,
         usageError: '',
         _usageRefreshAt: 0,
+        _usageSeq: 0,               // only the newest usage read may paint (a slow one for another disk must not)
 
         // Operator licence panel (GET /license/status)
         licenseStatus: null,
@@ -41,16 +42,18 @@ window.FluxFilesUI.__define('usage', {
         closeUsage() { this.showUsage = false; },
 
         async loadUsage(refresh) {
+            const seq = ++this._usageSeq;
             this.usageLoading = true;
             this.usageError = '';
             try {
                 let path = '/api/fm/usage?disk=' + encodeURIComponent(this.usageDisk);
                 if (refresh) { path += '&refresh=true'; }
-                this.usageInfo = await this.api('GET', path);
+                const data = await this.api('GET', path);
+                if (seq === this._usageSeq) this.usageInfo = data;
             } catch (e) {
-                this.usageError = e.message || 'Failed to load usage';
+                if (seq === this._usageSeq) this.usageError = e.message || 'Failed to load usage';
             } finally {
-                this.usageLoading = false;
+                if (seq === this._usageSeq) this.usageLoading = false;
             }
         },
 
@@ -98,10 +101,13 @@ window.FluxFilesUI.__define('usage', {
             if (this.dupesBusy) return;
             this.dupesBusy = true;
             this.dupesError = '';
+            const disk = this.usageDisk;
             try {
-                this.dupes = await this.api('GET', '/api/fm/duplicates?disk=' + encodeURIComponent(this.usageDisk));
+                const data = await this.api('GET', '/api/fm/duplicates?disk=' + encodeURIComponent(disk));
+                // Reopened on another disk meanwhile: "Move to trash" would send these keys to that disk.
+                if (disk === this.usageDisk) this.dupes = data;
             } catch (e) {
-                this.dupesError = e.message || this.t('error.generic');
+                if (disk === this.usageDisk) this.dupesError = e.message || this.t('error.generic');
             } finally {
                 this.dupesBusy = false;
             }
@@ -117,9 +123,12 @@ window.FluxFilesUI.__define('usage', {
                 await this.api('POST', '/api/fm/trash', { disk: this.usageDisk, path: file.key });
                 group.files = group.files.filter(f => f.key !== file.key);
                 group.count = group.files.length;
-                this.dupes.total_wasted = Math.max(0, this.dupes.total_wasted - group.size);
-                if (group.files.length < 2) {
-                    this.dupes.groups = this.dupes.groups.filter(g => g !== group);
+                // The panel may have been reopened (the result dropped) while the request was out.
+                if (this.dupes && this.dupes.groups.includes(group)) {
+                    this.dupes.total_wasted = Math.max(0, this.dupes.total_wasted - group.size);
+                    if (group.files.length < 2) {
+                        this.dupes.groups = this.dupes.groups.filter(g => g !== group);
+                    }
                 }
                 this.showToast(this.t('usage.dupes_trashed'), 'success');
                 this.postMessage('FM_EVENT', { event: 'trash:done', key: file.key });

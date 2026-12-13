@@ -5586,8 +5586,9 @@
       // `need` names the members the caller is about to use: a chunk that lacks one (an old
       // cached chunk next to a newer fm.js, or the reverse) fails the same way a 404 does.
       async ensureFeature(name, need = []) {
+        const scope = { $root: this.$root };
         try {
-          loader.apply(this, name, await loader.load(name));
+          loader.apply(scope, name, await loader.load(name));
           for (const m of need) if (this[m] === void 0) throw new Error("UI chunk " + name + " lacks " + m);
           return true;
         } catch (e) {
@@ -5695,7 +5696,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "92dd296e16", "chmod": "9642b29ace", "doctor": "350c1e8045", "editor": "9c693519b9", "embeds": "378ab87ad4", "trash": "340e708d67", "usage": "5c4a70fe2d", "versions": "e957721c53" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "9642b29ace", "doctor": "7af607f52b", "editor": "9c693519b9", "embeds": "378ab87ad4", "trash": "1b31441b50", "usage": "485c0c1b3d", "versions": "7064e47433" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var _tokenPayloadCache = { token: null, payload: {} };
   function fluxFilesApp() {

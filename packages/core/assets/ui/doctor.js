@@ -84,7 +84,9 @@
       doctorLoading: false,
       doctorError: "",
       aiTestResult: null,
-      aiTesting: false
+      aiTesting: false,
+      _doctorSeq: 0
+      // only the newest report may paint (a slow one for another disk must not)
     },
     methods: {
       // disk was read at click time (the stub), not after the chunk loaded.
@@ -108,16 +110,19 @@
         return v === k ? id : v;
       },
       async loadDoctor() {
+        const seq = ++this._doctorSeq;
         this.doctorLoading = true;
         this.doctorError = "";
         try {
           const data = await this.api("GET", "/api/fm/disk/doctor?disk=" + encodeURIComponent(this.doctorDisk));
+          if (seq !== this._doctorSeq) return;
           this.doctorReport = data || null;
         } catch (e) {
+          if (seq !== this._doctorSeq) return;
           this.doctorError = e.message || this.t("error.generic");
           this.doctorReport = null;
         } finally {
-          this.doctorLoading = false;
+          if (seq === this._doctorSeq) this.doctorLoading = false;
         }
       },
       // Manual AI connection test (one tiny real vision call, 2/min server-side).
@@ -126,10 +131,12 @@
         if (this.aiTesting) return;
         this.aiTesting = true;
         this.aiTestResult = null;
+        const disk = this.doctorDisk;
         try {
-          this.aiTestResult = await this.api("POST", "/api/fm/ai/test", { disk: this.doctorDisk });
+          const result = await this.api("POST", "/api/fm/ai/test", { disk });
+          if (disk === this.doctorDisk) this.aiTestResult = result;
         } catch (e) {
-          this.aiTestResult = { ok: false, code: null, message: e.message || this.t("error.generic") };
+          if (disk === this.doctorDisk) this.aiTestResult = { ok: false, code: null, message: e.message || this.t("error.generic") };
         } finally {
           this.aiTesting = false;
         }

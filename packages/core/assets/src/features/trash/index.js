@@ -13,6 +13,7 @@ window.FluxFilesUI.__define('trash', {
         trashLoading: false,
         trashError: '',
         _trashBusy: {},     // 'restore:<id>' / 'purge:<id>' / 'empty' -> a request is in flight (a double click sends one)
+        _trashSeq: 0,       // only the newest list read may paint (a slow one for another disk must not)
     },
     methods: {
         // disk was read at click time (the stub), not after the chunk loaded.
@@ -24,16 +25,19 @@ window.FluxFilesUI.__define('trash', {
         },
 
         async loadTrash() {
+            const seq = ++this._trashSeq;
             this.trashLoading = true;
             this.trashError = '';
             try {
                 const data = await this.api('GET', '/api/fm/trash/list?disk=' + encodeURIComponent(this.trashDisk));
+                if (seq !== this._trashSeq) return;
                 this.trashEntries = Array.isArray(data) ? data : [];
             } catch (e) {
+                if (seq !== this._trashSeq) return;
                 this.trashError = e.message || this.t('error.generic');
                 this.trashEntries = [];
             } finally {
-                this.trashLoading = false;
+                if (seq === this._trashSeq) this.trashLoading = false;
             }
         },
 

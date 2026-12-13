@@ -15,6 +15,7 @@ window.FluxFilesUI.__define('versions', {
         versionsError: '',
         versionsErrorCode: '',
         _versionRestoring: {},      // version id -> a restore is in flight (a double click sends one)
+        _versionsSeq: 0,            // only the newest list read may paint (a slow one for another file must not)
     },
     getters: {
         get versionsErrorIsInstall() { return this._isInstallError(this.versionsErrorCode); },
@@ -37,19 +38,22 @@ window.FluxFilesUI.__define('versions', {
 
         async loadVersions() {
             if (!this.versionTarget) return;
+            const seq = ++this._versionsSeq;
             this.versionsLoading = true;
             this.versionsError = '';
             this.versionsErrorCode = '';
             try {
                 const data = await this.api('GET', '/api/fm/versions?disk=' + encodeURIComponent(this.versionsDisk)
                     + '&path=' + encodeURIComponent(this.versionTarget.key));
+                if (seq !== this._versionsSeq) return;
                 this.versionEntries = Array.isArray(data.versions) ? data.versions : [];
             } catch (e) {
+                if (seq !== this._versionsSeq) return;
                 this.versionEntries = [];
                 this.versionsError = e.message || this.t('error.generic');
                 this.versionsErrorCode = e.code || '';
             } finally {
-                this.versionsLoading = false;
+                if (seq === this._versionsSeq) this.versionsLoading = false;
             }
         },
 
@@ -57,12 +61,13 @@ window.FluxFilesUI.__define('versions', {
             if (!this.versionTarget || this._versionRestoring[id]) return;
             if (!window.confirm(this.t('versions.restore_confirm'))) return;
             this._versionRestoring[id] = true;
+            const key = this.versionTarget.key;   // the panel may be reopened for another file meanwhile
             try {
                 await this.api('POST', '/api/fm/versions/restore', {
-                    disk: this.versionsDisk, path: this.versionTarget.key, version_id: id,
+                    disk: this.versionsDisk, path: key, version_id: id,
                 });
                 this.showToast(this.t('versions.restored'), 'success');
-                this.postMessage('FM_EVENT', { event: 'version:restored', key: this.versionTarget.key, version_id: id });
+                this.postMessage('FM_EVENT', { event: 'version:restored', key, version_id: id });
                 await this.loadVersions();
                 this.loadFiles();
             } catch (e) {
