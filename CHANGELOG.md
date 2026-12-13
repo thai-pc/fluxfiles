@@ -8,9 +8,27 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
-## [1.0.85] — 2026-12-12
+## [1.0.85] — 2026-12-13
 
-> Released: not yet tagged.
+> Released: `core-v1.14.0`, `laravel-v1.2.1`, `sdk-v1.0.6`, `wordpress-v1.3.14` (bundles core 1.14.0).
+
+**Data-loss fixes.** Update: most of these are also in `core-v1.13.0` and earlier.
+
+- Saving a title, alt text or caption no longer erases the file's tags or the other fields you did not send (JSON and S3/R2 storage, and the manager UI).
+- The code editor and the permissions dialog can no longer write one file's content or mode into another, and the editor keeps CRLF line endings.
+- Switching files, disks or accounts while something is loading or saving no longer applies it to the wrong file or disk.
+- "Delete forever" and "Empty trash" now ask before they delete.
+- On S3/R2, a failed metadata lookup no longer reads as "no metadata", so an edit, copy or move cannot drop the owner and text.
+
+**Before you upgrade.**
+
+- **Laravel: update the adapter together with core** (`composer update fluxfiles/laravel fluxfiles/fluxfiles`). Core now declares a Composer conflict with `fluxfiles/laravel` below `1.2.1`.
+- PHP floor unchanged (8.1). No storage migration, no new claim or environment variable.
+- The UI now loads some features on demand from `assets/ui/`. Deploy the whole `assets/` directory, and allow that path if your web server lists static paths one by one.
+- API clients: `PUT /api/fm/metadata` keeps omitted or `null` fields on every backend; send `""` to clear one.
+- Stricter and reordered checks: `move`/`copy` now refuse destination names that other writes already refused, a request that breaks several rules may answer a different error code, and a chunked upload that would overwrite a versioned file answers `409 chunk_overwrite_versioned` (details under Changed).
+- Paid-module writes now have `owner_only`, hidden-file and file-name rules enforced by core. No module update is required.
+- JS SDK `fluxfiles@1.0.6`: the token is never posted to an unknown origin, and `disks` now defaults to the chosen `disk` (it was `['local']`). Pass `disks` explicitly to offer more than one.
 
 ### Fixed
 - **Core UI, data loss in the code editor and the permissions dialog:** opening file A, closing while it was still loading and opening file B let A's late answer fill B's editor, and Save then wrote A's content into B (the permissions dialog the same way: B showed A's mode and Apply set it on B). Late answers, failures and loading flags of another opening are now dropped; nothing can be typed or saved until the shown file's content has arrived or after a failed load (before, typing into the empty box and saving overwrote the file), the permissions form and Apply only appear once the shown file's mode has been read, text typed while a save is in flight is no longer marked as saved, and a save or Apply that answers after the dialog moved on leaves the new one alone. Both races are present in `core-v1.13.0` and earlier releases, not only since the lazy chunks.
