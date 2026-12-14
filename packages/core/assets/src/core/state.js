@@ -140,12 +140,8 @@ export function state(env) {
         showTrash: false,
         _trashOpening: false,    // a chunk load is in flight: a second click must not open twice
 
-        // Import from URL
+        // Import from URL (the dialog is the lazy chunk features/url-import)
         showUrlImport: false,
-        urlImportUrl: '',
-        urlImportState: 'input', // 'input' | 'importing' | 'success' | 'error'
-        urlImportError: '',
-        urlImportResult: null,
 
         // Auth state
         authRequired: false,
@@ -198,22 +194,5 @@ export function state(env) {
         metaSaving: false,
         metaSaveTimer: null,
         seoSectionExpanded: true, // accordion: collapse SEO fields to save space
-
-        // Watermark editor state (drag-and-drop, free)
-        wmLoaded: 0,
-        wm: { type: 'logo', logo: '', text: '', x: 0.7, y: 0.85, scale: 0.25, opacity: 0.6, font_size: 24, color: '#ffffff' },
-        wmSaving: false,
-        _wmDrag: null, // { resize, ox, oy, startScale, startX }
-
-        // Crop state
-        cropActive: false,
-        cropSaving: false,
-        cropData: { x: 0, y: 0, w: 0, h: 0 },
-        cropAspect: null, // null = free, '1:1', '16:9', '4:3'
-        _cropDragging: false,
-        _cropStart: { x: 0, y: 0 },
-        _cropImgRect: null,
-        _cropNatW: 0,
-        _cropNatH: 0,
     };
 }

@@ -122,7 +122,7 @@ const DIALOGS = [
   ['Usage', 'await vm.openUsage();', 'showUsage'],
   ['Version history', "await vm.openVersionHistory(vm.files[0]);", 'showVersions'],
   ['New folder', 'vm.createFolder();', 'showNewFolder'],
-  ['Import from URL', 'vm.openUrlImport();', 'showUrlImport'],
+  ['Import from URL', 'await vm.openUrlImport();', 'showUrlImport'],
 ] as const;
 
 for (const [name, open, flag] of DIALOGS) {
