@@ -13,7 +13,7 @@ namespace FluxFiles;
  * entry again and accepts the cached answer only when the folder is the same one
  * and either
  *  - the entry's ctime is older than a filesystem time seen before the folder was
- *    read (a rename or a new entry sets ctime, so it still has that name), or
+ *    read (where a rename or a new entry sets ctime, it still has that name), or
  *  - the folder's ctime has not moved since it was read, and was already older
  *    than such a time then.
  * Anything else reads the folder again, so changes by other requests, processes
@@ -22,17 +22,30 @@ namespace FluxFiles;
  * adapter drop the name as well (forget()), for mounts that keep ctime on rename.
  * Windows reports the creation time as ctime, so nothing is cached there.
  *
+ * HFS+, exFAT and FAT32 keep a file's ctime on rename, and PHP cannot cheaply
+ * tell which filesystem a folder is on. There, a rename that does not go through
+ * the disk adapter (another process, a raw rename()) can leave a cached spelling
+ * in use until this instance goes away. The same holds for a filesystem clock
+ * stepped backwards or skewed between network servers. Only the stored-spelling
+ * answer is affected: holds are matched by path and dev:ino without this cache.
+ *
  * @internal
  */
 final class DirListings
 {
     private const MAX_DIRS = 64;
+    /** About 120 bytes a name. A single larger folder is still kept, alone. */
+    private const MAX_NAMES = 100000;
 
     /** @var array<string,array{id:string,ctime:int,clock:int,names:array<string|int,true>}> */
     private array $dirs = [];
 
     /** @var array<int,int> device => latest ctime seen on it */
     private array $clock = [];
+
+    public function __construct(private int $maxNames = self::MAX_NAMES)
+    {
+    }
 
     /**
      * Is $name stored in $dir under exactly this spelling? Null when the folder
@@ -68,7 +81,11 @@ final class DirListings
         }
         // inode 0: the folder's identity cannot be checked later.
         if (PHP_OS_FAMILY !== 'Windows' && $stat['ino'] > 0) {
-            if (count($this->dirs) >= self::MAX_DIRS) {
+            $cached = 0;
+            foreach ($this->dirs as $listing) {
+                $cached += count($listing['names']);
+            }
+            if (count($this->dirs) >= self::MAX_DIRS || $cached + count($entries) > $this->maxNames) {
                 $this->dirs = [];
             }
             $this->dirs[$dir] = ['id' => $id, 'ctime' => $stat['ctime'], 'clock' => $clock, 'names' => array_fill_keys($entries, true)];

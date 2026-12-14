@@ -130,6 +130,26 @@ function remove(FileManager $fm, string $key, string $mode = 'delete'): ?string
     return $code;
 }
 
+// HFS+, exFAT and FAT32 keep the ctime on rename: there a cached listing cannot
+// see a rename made outside the disk adapter (documented in DirListings).
+$probe = tmpRoot();
+file_put_contents("{$probe}/before", 'x');
+$ctime = entry("{$probe}/before")['ctime'];
+sleep(2); // FAT timestamps are that coarse
+rename("{$probe}/before", "{$probe}/after");
+$renameSetsCtime = entry("{$probe}/after")['ctime'] !== $ctime;
+
+/** For cases that rely on a rename made outside the disk adapter being seen. */
+function testExternalRename(string $name, callable $fn): void
+{
+    global $renameSetsCtime, $yellow, $reset;
+    if ($renameSetsCtime) {
+        test($name, $fn);
+    } else {
+        echo "  {$yellow}SKIP{$reset} {$name}: rename leaves ctime unchanged on this filesystem\n";
+    }
+}
+
 echo "\nDirListings\n";
 
 test('a listed name is answered from the cache', function () {
@@ -140,7 +160,7 @@ test('a listed name is answered from the cache', function () {
     assertEqual(true, $l->contains("{$root}/d", 'b.txt', entry("{$root}/d/b.txt")));
 });
 
-test('a case-only rename after the listing is seen', function () {
+testExternalRename('a case-only rename after the listing is seen', function () {
     $root = aged(['d']);
     $l = new DirListings();
     $l->contains("{$root}/d", 'a.txt', entry("{$root}/d/a.txt"));
@@ -157,7 +177,7 @@ test('a name removed and created again in another case is seen', function () {
     assertEqual(false, $l->contains("{$root}/d", 'a.txt', entry("{$root}/d/A.txt")));
 });
 
-test('an old file renamed onto a removed name is seen', function () {
+testExternalRename('an old file renamed onto a removed name is seen', function () {
     $root = aged(['d']);
     $l = new DirListings();
     $l->contains("{$root}/d", 'a.txt', entry("{$root}/d/a.txt"));
@@ -199,6 +219,35 @@ test('a removal reported by the disk adapter drops the name and the folders unde
     assertTrue(!isset($p->getValue($l)[$root]['names']['d']), 'removed name kept');
 });
 
+test('the cache is capped by the total number of names', function () {
+    $root = aged(['d', 'e', 'f']); // same entries in each
+    // Counted, not assumed: macOS adds "._" files to folders on FAT volumes.
+    $l = new DirListings(2 * count(scandir("{$root}/d")) + 1);
+    foreach (['d', 'e'] as $dir) {
+        assertEqual(true, $l->contains("{$root}/{$dir}", 'a.txt', entry("{$root}/{$dir}/a.txt")));
+    }
+    if (PHP_OS_FAMILY === 'Windows') {
+        return;
+    }
+    assertTrue(isCached($l, "{$root}/d") && isCached($l, "{$root}/e"), 'two folders fit');
+    assertEqual(true, $l->contains("{$root}/f", 'a.txt', entry("{$root}/f/a.txt")));
+    assertTrue(!isCached($l, "{$root}/d") && !isCached($l, "{$root}/e"), 'earlier listings not evicted');
+    assertTrue(isCached($l, "{$root}/f"), 'the new listing is not cached');
+    $single = new DirListings(2);
+    assertEqual(true, $single->contains("{$root}/d", 'a.txt', entry("{$root}/d/a.txt")));
+    assertTrue(isCached($single, "{$root}/d"), 'a folder over the cap is still kept, alone');
+});
+
+test('a very long path is folded but not memoized', function () {
+    assertEqual(str_repeat('a', 2000), StorageMetadataHandler::canonicalHoldPath(str_repeat('A', 2000)));
+    $before = memory_get_usage();
+    for ($i = 0; $i < 100; $i++) {
+        StorageMetadataHandler::canonicalHoldPath($i . str_repeat('x', 100000));
+    }
+    $retained = memory_get_usage() - $before;
+    assertTrue($retained < 1000000, "{$retained} bytes retained");
+});
+
 echo "\nWithin one request\n";
 
 // The other spelling only reaches the file where the filesystem folds case.
@@ -217,13 +266,20 @@ if ($folds) {
         assertEqual(null, remove($fm, 'docs/moved.txt'), 'stored spelling');
     });
 
-    test('a file created or renamed outside FileManager in the same request is caught', function () {
+    test('a file created outside FileManager in the same request is caught', function () {
         [$fm, $root, $meta] = makeFM();
         placeHold($meta, 'docs/held.txt');
         sleep(1);
         assertEqual(null, remove($fm, 'docs/a.txt'), 'first removal');
         file_put_contents("{$root}/docs/New.txt", 'n');
         assertEqual('path_case_mismatch', remove($fm, 'docs/new.txt'));
+    });
+
+    testExternalRename('a file renamed outside FileManager in the same request is caught', function () {
+        [$fm, $root, $meta] = makeFM();
+        placeHold($meta, 'docs/held.txt');
+        sleep(1);
+        assertEqual(null, remove($fm, 'docs/a.txt'), 'first removal');
         rename("{$root}/docs/c.txt", "{$root}/docs/C.txt");
         assertEqual('path_case_mismatch', remove($fm, 'docs/c.txt'));
         assertTrue(is_file("{$root}/docs/C.txt"), 'file must still be there');

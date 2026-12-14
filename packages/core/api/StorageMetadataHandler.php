@@ -2419,18 +2419,22 @@ class StorageMetadataHandler implements
     {
         // Memoized: matching N holds folds the same N paths on every check. The
         // result depends on the argument only, so it cannot go stale; the cap
-        // keeps a long-running worker from growing without end.
+        // and the length limit keep a long-running worker from growing without end.
         static $memo = [];
         if (isset($memo[$path])) {
             return $memo[$path];
         }
-        if (count($memo) >= 20000) {
-            $memo = [];
-        }
-        return $memo[$path] = implode('/', array_map(static function (string $segment): string {
+        $canonical = implode('/', array_map(static function (string $segment): string {
             $folded = self::decomposed(ReservedPaths::fold(self::decomposed($segment)));
             return $folded !== '' ? $folded : $segment;
         }, self::holdSegments($path)));
+        if (strlen($path) <= 1024) {
+            if (count($memo) >= 20000) {
+                $memo = [];
+            }
+            $memo[$path] = $canonical;
+        }
+        return $canonical;
     }
 
     /**
