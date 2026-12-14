@@ -17,7 +17,18 @@ use League\Flysystem\Local\LocalFilesystemAdapter;
  */
 final class GuardedLocalAdapter implements FilesystemAdapter
 {
-    public function __construct(private LocalFilesystemAdapter $inner, private string $root) {}
+    public function __construct(
+        private LocalFilesystemAdapter $inner,
+        private string $root,
+        private ?DirListings $listings = null
+    ) {}
+
+    private function removed(string $path): void
+    {
+        if ($this->listings !== null) {
+            $this->listings->forget(rtrim($this->root, '/\\') . '/' . trim($path, '/'));
+        }
+    }
 
     private function guard(string $path): void
     {
@@ -31,8 +42,8 @@ final class GuardedLocalAdapter implements FilesystemAdapter
     public function writeStream(string $path, $contents, Config $config): void { $this->inner->writeStream($path, $contents, $config); $this->guard($path); }
     public function read(string $path): string { return $this->inner->read($path); }
     public function readStream(string $path) { return $this->inner->readStream($path); }
-    public function delete(string $path): void { $this->inner->delete($path); }
-    public function deleteDirectory(string $path): void { $this->inner->deleteDirectory($path); }
+    public function delete(string $path): void { $this->removed($path); $this->inner->delete($path); }
+    public function deleteDirectory(string $path): void { $this->removed($path); $this->inner->deleteDirectory($path); }
     public function createDirectory(string $path, Config $config): void { $this->inner->createDirectory($path, $config); $this->guard($path); }
     public function setVisibility(string $path, string $visibility): void { $this->inner->setVisibility($path, $visibility); }
     public function visibility(string $path): FileAttributes { return $this->inner->visibility($path); }
@@ -40,6 +51,6 @@ final class GuardedLocalAdapter implements FilesystemAdapter
     public function lastModified(string $path): FileAttributes { return $this->inner->lastModified($path); }
     public function fileSize(string $path): FileAttributes { return $this->inner->fileSize($path); }
     public function listContents(string $path, bool $deep): iterable { return $this->inner->listContents($path, $deep); }
-    public function move(string $source, string $destination, Config $config): void { $this->inner->move($source, $destination, $config); $this->guard($destination); }
+    public function move(string $source, string $destination, Config $config): void { $this->removed($source); $this->inner->move($source, $destination, $config); $this->guard($destination); }
     public function copy(string $source, string $destination, Config $config): void { $this->inner->copy($source, $destination, $config); $this->guard($destination); }
 }

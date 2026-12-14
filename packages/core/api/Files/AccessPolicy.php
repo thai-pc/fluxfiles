@@ -8,8 +8,10 @@ namespace FluxFiles\Files;
 
 use FluxFiles\ApiException;
 use FluxFiles\Claims;
+use FluxFiles\DirListings;
 use FluxFiles\HiddenNames;
 use FluxFiles\Metadata;
+use FluxFiles\PinnedHolds;
 use FluxFiles\ReservedPaths;
 use FluxFiles\StorageMetadataHandler;
 
@@ -162,7 +164,7 @@ final class AccessPolicy
      * existing segment must be spelled exactly as stored; a different spelling of an
      * existing entry is refused. A path that does not exist yet passes (nothing to own).
      */
-    public function assertExactLocalSpelling(string $disk, string $scopedPath): void
+    public function assertExactLocalSpelling(string $disk, string $scopedPath, ?DirListings $listings = null): void
     {
         $cfg = $this->ctx->disks->config($disk);
         if (($cfg['driver'] ?? 'local') !== 'local' || empty($cfg['root'])) {
@@ -173,11 +175,21 @@ final class AccessPolicy
             if ($seg === '' || $seg === '.') {
                 continue;
             }
-            $entries = @scandir($dir);
-            if ($entries === false) {
+            if ($listings === null) {
+                $entries = @scandir($dir);
+                $listed = $entries === false ? null : in_array($seg, $entries, true);
+            } else {
+                clearstatcache(true, $dir . '/' . $seg);
+                $entry = @lstat($dir . '/' . $seg);
+                if ($entry === false) {
+                    return; // nothing opens under this name
+                }
+                $listed = $listings->contains($dir, $seg, $entry);
+            }
+            if ($listed === null) {
                 return; // not a directory we can read: the operation itself will fail
             }
-            if (!in_array($seg, $entries, true)) {
+            if (!$listed) {
                 if (file_exists($dir . '/' . $seg)) {
                     throw new ApiException('The path differs from the stored name (letter case or Unicode form)', 403, 'path_case_mismatch');
                 }
@@ -308,6 +320,25 @@ final class AccessPolicy
      */
     public function assertNoActiveHold(string $disk, string $scopedPath, bool $onDisk = true): void
     {
+        $this->withOneHoldRead(function () use ($disk, $scopedPath, $onDisk): void {
+            $this->checkNoActiveHold($disk, $scopedPath, $onDisk);
+        });
+    }
+
+    /**
+     * Read the holds once for all the lookups of one check. Nothing is carried
+     * over to the next one, so a hold placed or released meanwhile is seen.
+     *
+     * @return mixed
+     */
+    private function withOneHoldRead(callable $check)
+    {
+        $meta = $this->ctx->meta;
+        return $meta instanceof PinnedHolds ? $meta->withPinnedHolds($check) : $check();
+    }
+
+    private function checkNoActiveHold(string $disk, string $scopedPath, bool $onDisk): void
+    {
         $hold = $onDisk
             ? $this->blockingHold($disk, $scopedPath)
             : $this->ctx->meta->holdBlocking($disk, $scopedPath);
@@ -325,7 +356,7 @@ final class AccessPolicy
         // stored spelling. This also covers mounts whose inode numbers are not
         // stable enough for holdOnSameEntry().
         if ($onDisk && $this->activeHolds($disk) !== []) {
-            $this->assertExactLocalSpelling($disk, $scopedPath);
+            $this->assertExactLocalSpelling($disk, $scopedPath, $this->ctx->disks->dirListings());
         }
     }
 
@@ -336,7 +367,9 @@ final class AccessPolicy
      */
     public function blockingHold(string $disk, string $scopedPath): ?array
     {
-        return $this->ctx->meta->holdBlocking($disk, $scopedPath) ?? $this->holdOnSameEntry($disk, $scopedPath);
+        return $this->withOneHoldRead(function () use ($disk, $scopedPath): ?array {
+            return $this->ctx->meta->holdBlocking($disk, $scopedPath) ?? $this->holdOnSameEntry($disk, $scopedPath);
+        });
     }
 
     /** @return array<string,array> id => entry */
@@ -366,9 +399,11 @@ final class AccessPolicy
             return null;
         }
         $root = rtrim((string) $cfg['root'], '/\\');
-        [$target, $targetSelf] = $this->entryIds($root, $scopedPath);
+        // Holds often share folders: stat each path once within this check.
+        $stats = [];
+        [$target, $targetSelf] = $this->entryIds($root, $scopedPath, $stats);
         foreach ($holds as $id => $entry) {
-            [$held, $heldSelf] = $this->entryIds($root, (string) ($entry['path'] ?? ''));
+            [$held, $heldSelf] = $this->entryIds($root, (string) ($entry['path'] ?? ''), $stats);
             if (($heldSelf !== null && in_array($heldSelf, $target, true))
                 || ($targetSelf !== null && in_array($targetSelf, $held, true))) {
                 return ['hold_id' => (string) $id] + $entry;
@@ -381,17 +416,21 @@ final class AccessPolicy
      * "device:inode" of every existing entry along $path, and of the path itself
      * (null when it does not exist).
      *
+     * @param array<string,array|false> $stats stat() results of the current check
      * @return array{0:list<string>,1:?string}
      */
-    private function entryIds(string $root, string $path): array
+    private function entryIds(string $root, string $path, array &$stats): array
     {
         $ids = [];
         $self = null;
         $full = $root;
         foreach (StorageMetadataHandler::holdSegments($path) as $seg) {
             $full .= '/' . $seg;
-            clearstatcache(true, $full);
-            $stat = @stat($full);
+            if (!isset($stats[$full])) {
+                clearstatcache(true, $full);
+                $stats[$full] = @stat($full);
+            }
+            $stat = $stats[$full];
             if ($stat === false) {
                 return [$ids, null];
             }
@@ -616,6 +655,13 @@ final class AccessPolicy
      * file be moved INTO a held subtree.
      */
     public function assertNoHoldIfExists(string $disk, string $scopedPath): void
+    {
+        $this->withOneHoldRead(function () use ($disk, $scopedPath): void {
+            $this->checkNoHoldIfExists($disk, $scopedPath);
+        });
+    }
+
+    private function checkNoHoldIfExists(string $disk, string $scopedPath): void
     {
         // Hold lookup first: it's one cached manifest/table read and almost always
         // empty, so the per-path existence probe only runs on a disk with holds.

@@ -20,11 +20,12 @@ use FluxFiles\StorageMetadataHandler;
  * semantic port of StorageMetadataHandler; that class is the reference
  * implementation for exact field names and edge-case behavior.
  */
-class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportInterface
+class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportInterface, \FluxFiles\PinnedHolds
 {
     // Storage-agnostic row/hold/path logic shared with the Laravel and WordPress
     // handlers — see Db\MetadataRowLogic.
     use MetadataRowLogic;
+    use \FluxFiles\PinsHolds;
 
     private SqlExecutor $x;
     private DiskManager $diskManager;
@@ -814,7 +815,7 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
     // _fluxfiles/holds.json is the reference implementation for field names.
     // ---------------------------------------------------------------------
 
-    public function allHolds(string $disk): array
+    protected function readHolds(string $disk): array
     {
         $disk = $this->rowDisk($disk);
         $out = [];
