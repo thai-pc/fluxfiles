@@ -31,6 +31,8 @@ export function nav() {
             this.showVersions = false;
             this.closeNewFolder();
             this.closeUrlImport();
+            // The typed URL and the editors' settings, where their chunk is loaded.
+            for (const drop of ['_dropUrlImport', '_dropCrop', '_dropWatermark']) if (this[drop]) this[drop]();
             // The embedded tools hold the previous account's session or document.
             this.closeTerminal();
             this.closePdfTools();

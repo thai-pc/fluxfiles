@@ -1,4 +1,4 @@
-// Trash (soft-delete: the panel is the lazy chunk features/trash) and URL import.
+// Trash (soft-delete) and URL import: their panels are the lazy chunks features/trash and url-import.
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 export function trashImport() {
@@ -14,46 +14,11 @@ export function trashImport() {
             return !!this._tokenPayload().allow_url_import;
         },
 
+        // The dialog is the lazy chunk assets/src/features/url-import; this stub loads it on first use.
         openUrlImport() {
-            this.urlImportUrl = '';
-            this.urlImportError = '';
-            this.urlImportResult = null;
-            this.urlImportState = 'input';
-            this.showUrlImport = true;
-            this.$nextTick(() => { try { this.$refs.urlImportInput?.focus(); } catch (e) {} });
+            return this._openPanel('url-import', () => this.canImport, null);
         },
         closeUrlImport() { this.showUrlImport = false; },
-
-        async importUrl() {
-            const url = (this.urlImportUrl || '').trim();
-            if (!url || this.urlImportState === 'importing') return;
-            // allowedTypes in picker mode: judge by the URL's file extension when it has one.
-            let importName = '';
-            try { importName = decodeURIComponent(new URL(url).pathname.split('/').pop() || ''); } catch (e) { /* server validates the URL */ }
-            if (this._typeExt(importName) && !this._typeAllowed({ name: importName, type: 'file' })) {
-                this.urlImportState = 'error';
-                this.urlImportError = this.t('error.type_not_allowed', { name: importName });
-                return;
-            }
-            this.urlImportState = 'importing';
-            this.urlImportError = '';
-            try {
-                const res = await this.api('POST', '/api/fm/import-url', {
-                    disk: this.currentDisk,
-                    path: this.currentPath,
-                    url: url
-                });
-                this.urlImportResult = res;
-                this.urlImportState = 'success';
-                this.showToast(this.t('import.success'), 'success');
-                this.postMessage('FM_EVENT', { event: 'import:done', key: res && res.key });
-                this.loadFiles();
-                this.loadQuota();
-            } catch (err) {
-                this.urlImportState = 'error';
-                this.urlImportError = err.message || this.t('error.import_failed');
-            }
-        },
 
         // The panel (list, restore, delete forever, empty) is the lazy chunk assets/src/features/trash;
         // this stub loads it on first use. The disk is read at click time, not after the load.

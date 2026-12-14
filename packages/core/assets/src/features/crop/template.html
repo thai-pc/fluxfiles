@@ -1,0 +1,40 @@
+<!-- Crop tab -->
+<div class="ff-crop-panel" x-show="activeTab === 'crop' && detailFile" style="flex:1;overflow-y:auto;">
+    <div class="ff-crop-aspects">
+        <button class="ff-btn ff-btn-sm" :class="{ 'ff-btn-primary': cropAspect === null }" @click="setCropAspect(null)" x-text="t('crop.free')"></button>
+        <button class="ff-btn ff-btn-sm" :class="{ 'ff-btn-primary': cropAspect === '1:1' }" @click="setCropAspect('1:1')">1:1</button>
+        <button class="ff-btn ff-btn-sm" :class="{ 'ff-btn-primary': cropAspect === '4:3' }" @click="setCropAspect('4:3')">4:3</button>
+        <button class="ff-btn ff-btn-sm" :class="{ 'ff-btn-primary': cropAspect === '16:9' }" @click="setCropAspect('16:9')">16:9</button>
+    </div>
+
+    <div class="ff-crop-container"
+         x-ref="cropContainer"
+         @mousedown="cropMouseDown($event)"
+         @mousemove="cropMouseMove($event)"
+         @mouseup="cropMouseUp()"
+         @mouseleave="cropMouseUp()">
+        <img x-ref="cropImage" :src="activeTab === 'crop' ? detailFile?.url : null" :alt="detailFile?.name" draggable="false" style="width:100%;display:block;user-select:none;">
+        <div class="ff-crop-overlay" x-show="cropData.w > 0 && cropData.h > 0"></div>
+        <div class="ff-crop-selection" x-show="cropData.w > 0 && cropData.h > 0" :style="cropStyle">
+            <div class="ff-crop-handle tl"></div><div class="ff-crop-handle tr"></div>
+            <div class="ff-crop-handle bl"></div><div class="ff-crop-handle br"></div>
+        </div>
+    </div>
+
+    <div class="ff-crop-info" x-show="cropData.w > 0"><span x-text="cropInfo"></span></div>
+
+    <div class="ff-crop-inputs">
+        <div class="ff-crop-input-group"><label>X</label><input type="number" x-model.number="cropData.x" min="0" :max="_cropNatW"></div>
+        <div class="ff-crop-input-group"><label>Y</label><input type="number" x-model.number="cropData.y" min="0" :max="_cropNatH"></div>
+        <div class="ff-crop-input-group"><label>W</label><input type="number" x-model.number="cropData.w" min="1" :max="_cropNatW - cropData.x"></div>
+        <div class="ff-crop-input-group"><label>H</label><input type="number" x-model.number="cropData.h" min="1" :max="_cropNatH - cropData.y"></div>
+    </div>
+
+    <div class="ff-crop-actions">
+        <button class="ff-btn ff-btn-primary ff-btn-sm" :disabled="cropData.w <= 0 || cropData.h <= 0 || cropSaving" @click="saveCrop('replace')">
+            <span x-show="!cropSaving" x-text="t('crop.replace')"></span><span x-show="cropSaving" x-text="t('crop.saving')"></span>
+        </button>
+        <button class="ff-btn ff-btn-sm" :disabled="cropData.w <= 0 || cropData.h <= 0 || cropSaving" @click="saveCrop('copy')" x-text="t('crop.save_copy')"></button>
+        <button class="ff-btn ff-btn-sm" @click="cancelCrop(); activeTab = 'info'" x-text="t('common.cancel')"></button>
+    </div>
+</div>

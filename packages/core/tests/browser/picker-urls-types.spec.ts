@@ -181,6 +181,7 @@ test('allowedTypes (picker): search results and URL import respect the filter', 
   page.on('request', (r) => { if (r.url().includes('/api/fm/import-url')) posted.push(r.url()); });
   const err = await app(frame).evaluate(async (el: any) => {
     const d = (window as any).Alpine.$data(el);
+    await d.ensureFeature('url-import');   // the dialog is a lazy chunk
     d.urlImportUrl = 'https://example.com/files/report.zip';
     await d.importUrl();
     return d.urlImportError;
