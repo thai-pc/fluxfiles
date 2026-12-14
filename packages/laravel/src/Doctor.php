@@ -101,7 +101,7 @@ final class Doctor
                 'fix'     => "Deny it at the web server. nginx (in the server block that serves the app, before any "
                     . "static location): location ~* /_fluxfiles/ { deny all; } -- Apache (public/.htaccess): "
                     . "RewriteEngine On + RewriteRule (^|/)_fluxfiles(/|\$) - [F,NC]. Or move the disk root "
-                    . "outside public/ (e.g. storage_path('app/fluxfiles') with FLUXFILES_LOCAL_PRIVATE=true).",
+                    . "outside public/ (see \"Where files live\" in the README).",
             ];
             $checks[] = [
                 'id'      => 'active_content:' . $e['disk'],

@@ -12,6 +12,7 @@ use FluxFiles\DiskManager;
 use FluxFiles\FileManager;
 use FluxFiles\JwtMiddleware;
 use FluxFiles\Laravel\LaravelDbMetadataHandler;
+use FluxFiles\Laravel\LocalDisk;
 use FluxFiles\Laravel\LaravelPdoConnection;
 use FluxFiles\Laravel\ModuleBridge;
 use FluxFiles\MetadataRepositoryInterface;
@@ -34,7 +35,7 @@ class FluxFilesController
             mkdir($storagePath, 0755, true);
         }
 
-        $diskConfigs = config('fluxfiles.disks');
+        $diskConfigs = LocalDisk::disks();
         $this->diskManager = new DiskManager($diskConfigs);
         // Key for the tamper-evident audit chain (lives in config, not the env).
         \FluxFiles\AuditChain::configure((string) config('fluxfiles.secret'));
@@ -1730,7 +1731,7 @@ class FluxFilesController
             $report['checks'] = array_merge(
                 $report['checks'] ?? [],
                 \FluxFiles\Laravel\Doctor::exposureChecks(
-                    (array) config('fluxfiles.disks', []),
+                    LocalDisk::disks(),
                     function_exists('public_path') ? public_path() : null,
                     $disk
                 ),
@@ -2543,7 +2544,7 @@ class FluxFilesController
     {
         return new \FluxFiles\PublicContext(
             $this->diskManager,
-            config('fluxfiles.disks'),
+            LocalDisk::disks(),
             $this->metaRepo,
             (string) config('fluxfiles.secret'),
             \FluxFiles\ModuleRegistry::license(),

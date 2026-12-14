@@ -30,15 +30,33 @@ Generate the secret with that command (or `openssl rand -hex 32`); it must be at
 
 **`APP_URL` must be the address the browser uses for your app** (scheme, host and port), e.g. `http://127.0.0.1:8000` under `php artisan serve`. In proxy mode (the default) the SDK script and the file-manager iframe are loaded from `config('app.url')`, so a fresh app's `APP_URL=http://localhost` makes the panel stay blank. Run `php artisan config:clear` after changing it.
 
-For the default local disk, expose Laravel public storage once:
+### Where files live
 
-```bash
-php artisan storage:link
-```
+The default `local` disk needs no setup (no `storage:link`):
 
-The default `local` disk writes to `storage/app/public/fluxfiles/uploads` (override with `FLUXFILES_LOCAL_ROOT`) and returns permanent URLs under `/storage/fluxfiles/uploads`.
+| Install | Disk root | File URLs |
+| --- | --- | --- |
+| New | `storage/app/fluxfiles/uploads` (outside the web root) | `/fluxfiles-media/…`, served by the package |
+| Existing (`storage/app/public/fluxfiles/uploads` is there, or a published `config/fluxfiles.php` names it) | unchanged | unchanged: `/storage/fluxfiles/uploads/…` through `storage:link` |
 
-> **Security: uploads are served from your app's own origin.** An uploaded `.svg`, `.html` or `.xml` file opened from that URL runs its script as your app (it can read the CSRF token and act as whoever opens it) unless the web server forces it to download. Apache with `AllowOverride FileInfo` gets this from the `.htaccess` core writes into the disk root. **On nginx, Valet, Herd or `php artisan serve` you must add the rule in [Keep `_fluxfiles/` off the web](#keep-_fluxfiles-off-the-web)**, limit the token's `allowed_ext` to types without `html`/`htm`/`xhtml`/`xml`/`svg`, or use a private root (`FLUXFILES_LOCAL_PRIVATE=true` with a root outside `app/public`; picked-file URLs then expire with the stream token, so it does not suit content saved into an editor). `php artisan fluxfiles:doctor` warns when a root is web-served.
+`/fluxfiles-media` URLs are permanent and public, like the `public/storage` ones: anyone
+with the URL can fetch the file. The route never serves `_fluxfiles/` or dotfiles, and it
+sends `nosniff` and a CSP sandbox, so this works the same on nginx, Apache, Valet, Herd and
+`php artisan serve`. If your nginx config answers static extensions from disk without
+falling back to `index.php`, add `location ^~ /fluxfiles-media/ { try_files $uri /index.php?$query_string; }`.
+**Back up and persist `storage/app/fluxfiles`** (a volume or shared directory that only
+covered `storage/app/public` does not include it).
+
+Set `FLUXFILES_LOCAL_ROOT` to use another directory (its URL defaults to
+`/storage/fluxfiles/uploads`; set the disk's `url` to match where your server serves it).
+Set `FLUXFILES_LOCAL_PRIVATE=true` for no permanent URLs at all.
+
+> **Existing installs: check this.** A root under `storage/app/public` or `public/` is served
+> directly by the web server, so **`_fluxfiles/` (audit log, index, trashed files) is
+> downloadable** unless the server denies it, and an uploaded `.svg`/`.html` file runs script
+> on your app's origin. Run `php artisan fluxfiles:doctor`, then either add the server rule in
+> [Keep `_fluxfiles/` off the web](#keep-_fluxfiles-off-the-web) or
+> [move the files](#moving-an-existing-install-outside-the-web-root).
 
 ### Cloud storage (optional)
 
@@ -634,22 +652,21 @@ sudo chmod -R u+rwX,g+rwX /path/to/public/uploads
 
 #### Keep `_fluxfiles/` off the web
 
-Prefer a disk root **outside** the web root. Note that the package default,
-`storage_path('app/public/fluxfiles/uploads')`, is only "outside `public/`" until you
-run `php artisan storage:link`: that makes `public/storage` a symlink to
-`storage/app/public`, so the default root **is** web-served at
-`/storage/fluxfiles/uploads/` (which is also why previews and picked URLs work). A web-served root exposes two things:
-`_fluxfiles/` (below), and uploads served from your app's origin, where an
-`.svg`/`.html`/`.xml` file runs script as your app unless the server forces it to
-download. Pick one of:
+This applies to a disk root **inside the web root**: installs from before the default moved
+(`storage/app/public/fluxfiles/uploads`, web-served once `storage:link` has run) and custom
+roots under `public/` or `storage/app/public`. New installs are not affected (see
+[Where files live](#where-files-live)). Such a root exposes two things: `_fluxfiles/`
+(below), and uploads served from your app's origin, where an `.svg`/`.html`/`.xml` file runs
+script as your app unless the server forces it to download. Pick one of:
 
-1. **Truly private (recommended for anything sensitive).** Root
-   `storage_path('app/fluxfiles')` (not under `app/public`) and
-   `FLUXFILES_LOCAL_PRIVATE=true`. Files are then served through the gated,
-   token-checked `/api/fm/stream` route, never as static URLs.
-2. **Public files, private bookkeeping.** Keep the root under `public/` or
-   `storage/app/public` (so `url` previews work) **and** deny `_fluxfiles` at the
-   web server, as below.
+1. **Move the root outside the web root**, keeping permanent URLs
+   ([steps below](#moving-an-existing-install-outside-the-web-root)).
+2. **Truly private (recommended for anything sensitive).** Root
+   `storage_path('app/fluxfiles/uploads')` (or any directory not under `public/` or
+   `app/public`) and `FLUXFILES_LOCAL_PRIVATE=true`. Files are then served through the
+   gated, token-checked `/api/fm/stream` route, never as static URLs.
+3. **Keep the root, deny the bookkeeping** at the web server, as below. There is no such
+   rule for `php artisan serve`: use 1 or 2.
 
 **nginx** — in the `server` block that serves the app, **before** any static
 `location` (a regex location earlier in the file wins over a later static one):
@@ -691,6 +708,30 @@ or, in a vhost config where `.htaccess` is off:
 Core also drops its own `_fluxfiles/.htaccess` + `index.html` on local disks. That
 only helps Apache with `AllowOverride` enabled; it does nothing on nginx, so do not
 rely on it.
+
+##### Moving an existing install outside the web root
+
+Nothing is moved for you. In a maintenance window:
+
+```bash
+mkdir -p storage/app/fluxfiles
+mv storage/app/public/fluxfiles/uploads storage/app/fluxfiles/uploads
+```
+
+With no published config that is all: the package picks up the new directory and file URLs
+become `/fluxfiles-media/…`. With a published `config/fluxfiles.php`, also set the `local`
+disk's `root` and `url` to `env('FLUXFILES_LOCAL_ROOT')` and `null` (and leave the env var
+unset), then run `php artisan config:clear` (or `config:cache`). Metadata, trash and the
+audit log move with the directory; the database backend needs no change.
+
+URLs already saved in your content still say `/storage/fluxfiles/uploads/…`. Keep them
+working with a redirect in `routes/web.php` (on nginx make sure this path falls back to
+`index.php`):
+
+```php
+Route::get('storage/fluxfiles/uploads/{path}', fn (string $path) => redirect('/fluxfiles-media/' . $path, 301))
+    ->where('path', '.*');
+```
 
 **Verify it.** `php artisan fluxfiles:doctor` flags every local disk root that sits
 inside the web root and probes `/_fluxfiles/index.json` over HTTP (`--no-probe` to

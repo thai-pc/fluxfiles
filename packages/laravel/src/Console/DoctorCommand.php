@@ -24,7 +24,7 @@ class DoctorCommand extends Command
 
     public function handle(): int
     {
-        $disks  = (array) config('fluxfiles.disks', []);
+        $disks  = \FluxFiles\Laravel\LocalDisk::disks();
         $public = function_exists('public_path') ? public_path() : null;
 
         $checks = Doctor::exposureChecks($disks, $public, null, true);

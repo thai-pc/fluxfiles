@@ -22,7 +22,7 @@ final class About
                 'env' => array_merge($_ENV, [
                     'FLUXFILES_STORAGE_BACKEND' => (string) config('fluxfiles.storage_backend', 'json'),
                 ]),
-                'disks' => (array) config('fluxfiles.disks', []),
+                'disks' => LocalDisk::disks(),
             ]);
         } catch (\Throwable $e) {
             return ['Report' => 'unavailable'];

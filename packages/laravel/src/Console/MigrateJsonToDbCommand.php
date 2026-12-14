@@ -35,7 +35,7 @@ class MigrateJsonToDbCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $verifyOnly = (bool) $this->option('verify');
 
-        $diskConfigs = config('fluxfiles.disks');
+        $diskConfigs = \FluxFiles\Laravel\LocalDisk::disks();
         if (!isset($diskConfigs[$disk])) {
             $this->error("Disk '{$disk}' is not configured in config/fluxfiles.php.");
             return self::FAILURE;
