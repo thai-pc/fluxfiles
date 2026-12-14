@@ -5,6 +5,9 @@ export function state(env) {
     const { LOCALE } = env;
     return {
         locale: LOCALE.locale,
+        // The UI languages, in the order of the language menus: one per lang/*.json
+        // (tests/unit/test-i18n.php compares the two).
+        locales: ['en', 'vi', 'zh', 'ja', 'ko', 'fr', 'de', 'es', 'ar', 'pt', 'it', 'ru', 'th', 'hi', 'tr', 'nl'],
         direction: LOCALE.dir,
         _messages: LOCALE.messages,
         _i18nForceReady: false, // safety net: reveal UI even if messages never load

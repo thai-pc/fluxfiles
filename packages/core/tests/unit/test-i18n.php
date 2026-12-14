@@ -291,6 +291,20 @@ if ($missingErr === []) {
     $errors++;
 }
 
+// --- The UI's language menus list exactly the shipped languages ---
+preg_match('/\blocales:\s*\[([^\]]*)\]/', (string) file_get_contents(__DIR__ . '/../../assets/src/core/state.js'), $m);
+preg_match_all("/'([a-z-]+)'/", $m[1] ?? '', $uiList);
+$uiLocales = $uiList[1];
+$shipped = array_map(static fn ($f) => basename($f, '.json'), $files);
+sort($uiLocales);
+sort($shipped);
+if ($uiLocales === $shipped) {
+    echo "  {$green}✓{$reset} UI language list matches lang/*.json (" . count($shipped) . " languages)\n";
+} else {
+    echo "  {$red}✗ `locales` in assets/src/core/state.js differs from lang/*.json{$reset}\n";
+    $errors++;
+}
+
 // --- Summary ---
 echo "\n{$cyan}══════════════════════════════════════════════════{$reset}\n";
 if ($errors === 0) {
