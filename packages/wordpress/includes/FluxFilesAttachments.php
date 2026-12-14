@@ -296,15 +296,13 @@ class FluxFilesAttachments
         if ($key === '' || strpbrk($key, "\0\\") !== false) {
             return true;
         }
-        if (strcasecmp(substr($key, -10), '.meta.json') === 0) {
+        // Folded here as well as in core: the declared core floor matches less strictly.
+        $folded = mb_convert_case($key, MB_CASE_FOLD, 'UTF-8');
+        if (\FluxFiles\ReservedPaths::isReserved($folded)) {
             return true;
         }
         foreach (explode('/', trim($key, '/')) as $seg) {
             if ($seg === '' || $seg[0] === '.') {
-                return true;
-            }
-            $lower = strtolower($seg);
-            if ($lower === '_fluxfiles' || $lower === '_variants') {
                 return true;
             }
         }

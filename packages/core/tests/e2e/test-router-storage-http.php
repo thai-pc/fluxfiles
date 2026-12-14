@@ -104,7 +104,7 @@ try {
     });
 
     test('the mixed-case _FLUXFILES/ spelling is refused too', function () use ($BASE, $prefix) {
-        foreach (['_FLUXFILES/index.json', '_FluxFiles/trash.json', '_Fluxfiles/audit.jsonl'] as $rel) {
+        foreach (['_FLUXFILES/index.json', '_FluxFiles/trash.json', '_Fluxfiles/audit.jsonl', '_fluxfile%C5%BF/index.json'] as $rel) {
             [$st] = get("{$BASE}/storage/uploads/{$prefix}/{$rel}");
             assertEqual(403, $st, $rel);
         }

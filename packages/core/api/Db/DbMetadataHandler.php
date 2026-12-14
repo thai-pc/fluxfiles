@@ -443,10 +443,7 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
 
         foreach ($rows as $row) {
             $fileKey = $row['path'];
-            if (str_starts_with($fileKey, '_fluxfiles/')
-                || str_starts_with($fileKey, '_variants/')
-                || str_contains($fileKey, '/_fluxfiles/')
-                || str_contains($fileKey, '/_variants/')) {
+            if ($this->isReservedPath($fileKey)) {
                 continue;
             }
             if ($prefix !== '' && $fileKey !== $prefix && strpos($fileKey, $prefix . '/') !== 0) {

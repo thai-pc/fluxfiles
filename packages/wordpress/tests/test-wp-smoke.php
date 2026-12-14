@@ -933,6 +933,15 @@ test('stableUrl: public/local yield stable URLs, private/sftp are rejected', fun
     assertEqual(null, FluxFilesAttachments::stableUrl(['driver' => 'sftp'], 'k'), 'sftp rejected');
 });
 
+test('isUnsafeKey: reserved names are matched folded, ordinary non-ASCII keys are not', function () {
+    foreach (['_FLUXFILES/x', "_fluxfile\u{017F}/index.json", "a/_variant\u{017F}/b.webp", "a.txt.meta.j\u{017F}on", '.htaccess'] as $k) {
+        assertTrue(FluxFilesAttachments::isUnsafeKey($k), bin2hex($k) . ' must be refused');
+    }
+    foreach (['Tài liệu/Báo cáo.pdf', 'straße/Ảnh.jpg'] as $k) {
+        assertTrue(!FluxFilesAttachments::isUnsafeKey($k), "{$k} is an ordinary key");
+    }
+});
+
 test('delete sync: onDelete is a no-op unless opted in, and only for our attachments', function () {
     $GLOBALS['WP_POSTS'] = [];
     // a normal (non-FluxFiles) attachment → locate returns null → onDelete does nothing

@@ -9,6 +9,7 @@ namespace FluxFiles\Files;
 use FluxFiles\ApiException;
 use FluxFiles\Claims;
 use FluxFiles\HiddenNames;
+use FluxFiles\ReservedPaths;
 
 /**
  * Name rules: allowed/dangerous extensions, name characters and length, collision
@@ -141,12 +142,16 @@ final class NamePolicy
         // Trailing dots/spaces are dropped by Windows filesystems, so "x.php " or
         // "x.php." lands as "x.php" — compare on the name Windows would keep.
         $name = rtrim($name, ". \t");
-        if (in_array(strtolower($name), self::DANGEROUS_FILENAMES, true)) {
+        // Folded as a case-insensitive filesystem would, not just ASCII-lowercased.
+        $folded = rtrim(ReservedPaths::fold($name), ". \t");
+        if (in_array($folded, self::DANGEROUS_FILENAMES, true)
+            || in_array(ReservedPaths::canonicalName($name), self::DANGEROUS_FILENAMES, true)) {
             throw new ApiException("Dangerous filename: {$name}", 403, 'ext_dangerous');
         }
-        $parts = explode('.', strtolower($name));
+        $parts = explode('.', $folded);
         array_shift($parts); // remove the base name
         foreach ($parts as $part) {
+            $part = rtrim(explode(':', $part, 2)[0], " \t"); // NTFS `x.ext:stream`
             if (in_array($part, self::DANGEROUS_EXTENSIONS, true)) {
                 throw new ApiException("Dangerous extension detected in filename: {$part}", 403, 'ext_dangerous');
             }
