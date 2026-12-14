@@ -61,14 +61,18 @@ foreach ($reg[1] as $n) {
 }
 $html = (string) file_get_contents($core . '/public/index.html');
 preg_match_all('/data-ff-host="([^"]+)"/', $html, $hosts);
+// A chunk without a template.html (methods only: large-upload, zip-optimize) renders nothing,
+// so index.html must not reserve a host for it.
+$templated = array_values(array_filter($chunks, fn ($n) => is_file("$assets/src/features/$n/template.html")));
 foreach ($chunks as $n) {
-    check("index.html reserves exactly one host for {$n}", count(array_keys($hosts[1], $n, true)) === 1);
+    $want = in_array($n, $templated, true) ? 1 : 0;
+    check("index.html reserves {$want} host(s) for {$n}", count(array_keys($hosts[1], $n, true)) === $want);
 }
 foreach ($hosts[1] as $h) {
     check("host '{$h}' is a stamped chunk", in_array($h, $chunks, true));
 }
 // A chunk's template is rendered into the host, so its opening tag must not also stay in index.html.
-foreach ($chunks as $n) {
+foreach ($templated as $n) {
     $tpl = (string) @file_get_contents("$assets/src/features/$n/template.html");
     $open = strtok(ltrim($tpl), "\n");
     check("{$n}: its template is no longer inline in index.html", $open !== false && $open !== '' && !str_contains($html, trim($open)));

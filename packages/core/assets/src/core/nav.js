@@ -24,6 +24,9 @@ export function nav() {
         // Another server, user or tenant. A disk switch keeps the panels that are bound to their
         // disk; this closes them too and drops their rows and the storage figures.
         _leaveSession() {
+            this._accountGen++;
+            this.zipBusy = false;
+            this.optimizeBusy = false;
             this.showTrash = false;
             this.showActivity = false;
             this.showComplianceScorecard = false;

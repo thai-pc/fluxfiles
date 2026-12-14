@@ -63,7 +63,8 @@ export function api(env) {
         },
 
         // Authenticated fetch shared by api() and apiRaw(): the bearer header, then on a
-        // 401 one token refresh (the shared queue) and a single retry.
+        // 401 one token refresh (the shared queue) and a single retry. The retry is only for
+        // the account the request was made as, whenever the switch happened.
         async _fetchAuthed(method, path, body, signal = undefined, _isRetry = false) {
             const opts = {
                 method: method,
@@ -80,6 +81,7 @@ export function api(env) {
                 opts.body = JSON.stringify(body);
             }
 
+            const session = this.token ? this._sessionScope() : null;   // no token: no account yet
             const res = await fetch(this.joinUrl(path), opts);
 
             // 401 — token expired or invalid. Only run the shared
@@ -93,7 +95,9 @@ export function api(env) {
                 if (!this.token) {
                     throw new Error('Unauthorized');
                 }
-                const refreshed = await this._handleTokenExpired();
+                // Switched while the request was out: no refresh and no retry on its behalf. A switch
+                // during the refresh is refused by _handleTokenExpired() itself.
+                const refreshed = (session === null || this._sessionScope() === session) && await this._handleTokenExpired();
                 if (refreshed) {
                     // Retry the original request with new token
                     return this._fetchAuthed(method, path, body, signal, true);

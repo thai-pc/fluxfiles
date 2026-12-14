@@ -96,12 +96,14 @@ export function imageedit() {
             const height = Math.round(Number(payload.height)) || 0;
             if (width <= 0 || height <= 0) return;
 
+            const gen = this._accountGen;
             try {
                 const body = { disk: this.currentDisk, path: this.detailFile.key, x, y, width, height };
                 if (payload.save_path) {
                     body.save_path = payload.save_path;
                 }
                 const result = await this.api('POST', '/api/fm/crop', body);
+                if (gen !== this._accountGen) return;   // another account by now
 
                 this.postMessage('FM_EVENT', {
                     event: 'crop:done',
@@ -112,6 +114,7 @@ export function imageedit() {
 
                 this.loadFiles();
             } catch (err) {
+                if (gen !== this._accountGen) return;
                 console.error('FluxFiles: Remote crop failed', err);
                 this.showToast(this.t('crop.failed', { message: err.message }) || ('Crop failed: ' + err.message), 'error', 4000);
             }

@@ -1,4 +1,5 @@
-// Zip download / extract and the optimize action.
+// Zip download / extract and the optimize action: gates and click stubs. The requests are the
+// lazy chunk features/zip-optimize.
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
 export function zipOptimize() {
@@ -24,44 +25,13 @@ export function zipOptimize() {
         get showBulkOptimize() {
             return this.canOptimize && this.selected.length > 1 && this.selected.every(s => this.canOptimizeFile(s));
         },
-        async optimizeFiles(paths) {
+        // Zip download, extract and optimize run in the lazy chunk features/zip-optimize. The
+        // stubs take the disk and the paths at click time; the busy flag is held over the load.
+        optimizeFiles(paths) {
             paths = (paths || []).filter(Boolean);
-            if (!paths.length || this.optimizeBusy) return;
-            this.optimizeBusy = true;
-            const disk = this.currentDisk;
-            // Optimizing can rename the file (to .webp).
-            if (!await this._metaSettled()) { this.optimizeBusy = false; return; }
-            try {
-                const body = paths.length === 1
-                    ? { disk, path: paths[0] }
-                    : { disk, paths };
-                // The optimize module recompresses to WebP. (AVIF is delivered free
-                // on-the-fly by /api/fm/img, so there's no at-rest format choice.)
-                let data = await this.api('POST', '/api/fm/optimize', body);
-                let saved = data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
-                // A long batch stops at the server's time budget and lists the rest.
-                for (let guard = 0; data.truncated && Array.isArray(data.remaining) && data.remaining.length && guard < 50; guard++) {
-                    const rest = data.remaining;
-                    try {
-                        data = await this.api('POST', '/api/fm/optimize', rest.length === 1
-                            ? { disk, path: rest[0] }
-                            : { disk, paths: rest });
-                    } catch (e) {
-                        break; // one bad leftover file must not turn the batch's savings into an error
-                    }
-                    saved += data.total_saved_bytes != null ? data.total_saved_bytes : (data.saved_bytes || 0);
-                }
-                if (saved > 0) {
-                    this.showToast(this.t('optimize.saved', { size: this.formatSize(saved), pct: data.saved_pct != null ? data.saved_pct : '' }) || ('Saved ' + this.formatSize(saved)));
-                } else {
-                    this.showToast(this.t('optimize.no_gain') || 'Already optimized');
-                }
-                this.loadFiles();
-            } catch (e) {
-                this.showToast(e.message || (this.t('optimize.failed') || 'Optimize failed'), 'error');
-            } finally {
-                this.optimizeBusy = false;
-            }
+            if (!paths.length || this.optimizeBusy) return Promise.resolve();
+            // Optimizing can rename the file (to .webp): pending metadata is saved first.
+            return this._fileOp('optimizeBusy', '_optimizeFiles', this.currentDisk, paths, this._metaSettled());
         },
 
         // Effective download permission. A watermark OVERLAY couples to preview-only
@@ -97,43 +67,26 @@ export function zipOptimize() {
             return this.canExtract && name.endsWith('.zip');
         },
 
-        // Download a selection (files/folders) as a zip. POSTs to /api/fm/zip and
-        // saves the streamed blob (an <a download> can't send the Bearer header).
-        async downloadZip(paths, name) {
+        downloadZip(paths, name) {
             paths = (paths || []).filter(Boolean);
-            if (!paths.length || this.zipBusy) return;
-            this.zipBusy = true;
-            try {
-                const res = await this.apiRaw('POST', '/api/fm/zip', { disk: this.currentDisk, paths, name: name || null });
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = ((name || 'files').replace(/\.zip$/i, '')) + '.zip';
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 2000);
-            } catch (e) {
-                this.showToast(e.message || (this.t('zip.failed') || 'Zip failed'), 'error');
-            } finally {
-                this.zipBusy = false;
-            }
+            if (!paths.length || this.zipBusy) return Promise.resolve();
+            return this._fileOp('zipBusy', '_downloadZip', this.currentDisk, paths, name);
         },
 
-        // Extract a .zip in place; reloads the listing so the new folder appears.
-        async extractZip(file) {
-            if (!file || this.zipBusy) return;
-            this.zipBusy = true;
-            try {
-                const data = await this.api('POST', '/api/fm/extract', { disk: this.currentDisk, path: file.key });
-                this.showToast(this.t('zip.extracted', { n: data.extracted }) || ('Extracted ' + data.extracted + ' files'));
-                this.loadFiles();
-            } catch (e) {
-                this.showToast(e.message || (this.t('zip.extract_failed') || 'Extract failed'), 'error');
-            } finally {
-                this.zipBusy = false;
-            }
+        extractZip(file) {
+            if (!file || this.zipBusy) return Promise.resolve();
+            return this._fileOp('zipBusy', '_extractZip', this.currentDisk, file.key);
+        },
+
+        // `gen` is the account that clicked (_accountGen): after a user switch nothing is sent,
+        // and core/nav.js _leaveSession has already cleared the flag.
+        async _fileOp(busy, method, ...args) {
+            const gen = this._accountGen;
+            this[busy] = true;
+            const loaded = await this.ensureFeature('zip-optimize', [method]);
+            if (gen !== this._accountGen) return;
+            if (loaded) return this[method](gen, ...args);
+            this[busy] = false;
         },
     };
 }
