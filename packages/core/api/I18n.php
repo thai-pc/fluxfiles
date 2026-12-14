@@ -24,6 +24,39 @@ class I18n
 
     private const SUPPORTED = self::LOCALES;
 
+    /**
+     * The namespaces the UI page does not carry whole: namespace => the keys the page
+     * needs at boot (menu labels, teasers, toasts raised before a panel was ever opened).
+     * The rest arrives with the lazy chunk that uses it (`/api/fm/lang/{locale}?ns=`,
+     * assets/src/lib/namespaces.js). Every other namespace is always sent whole, `error`
+     * included. tests/unit/test-i18n-split.php fails when the UI sources and these two
+     * lists disagree.
+     */
+    public const LAZY_NAMESPACES = [
+        'aivision'   => ['title'],
+        'ai_test'    => ['upload_failed'],
+        'audit'      => ['title'],
+        'backup'     => ['title'],
+        'compliance' => ['title'],
+        'doctor'     => ['title'],
+        'editor'     => ['title'],
+        'import'     => ['button', 'title'],
+        'intake'     => ['pro_teaser', 'title'],
+        'legal_hold' => ['badge_tooltip_admin', 'badge_tooltip_user', 'context_menu', 'title'],
+        'license'    => [],
+        'links'      => ['panel_title', 'pro_badge', 'pro_learn', 'pro_title'],
+        'notify'     => [],
+        'ocr'        => ['title'],
+        'presign'    => [],
+        'retention'  => [],
+        'share'      => ['pro_teaser', 'title'],
+        'trash'      => ['moved', 'title'],
+        'usage'      => ['title'],
+        'versions'   => ['pro_teaser', 'title'],
+        'virus'      => ['scan_now', 'uploads_clean', 'uploads_scanned'],
+        'watermark'  => [],
+    ];
+
     /** @var array<string,self> */
     private static array $byLocale = [];
 
@@ -93,12 +126,69 @@ class I18n
      */
     public function toJson(): string
     {
+        return $this->encode($this->translations);
+    }
+
+    private function encode(array $messages): string
+    {
         // HEX flags escape <, >, &, ', " as \uXXXX so the JSON is safe to embed
         // directly inside an inline <script> (can't break out with </script>).
         return json_encode(
-            $this->translations,
+            $messages,
             JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
         );
+    }
+
+    /**
+     * The `ns` query value of `/api/fm/lang/{locale}`: comma-separated namespace names,
+     * where `boot` stands for what the UI page carries. Null when it is anything else.
+     * The names only ever select keys of a decoded locale file, never a path.
+     *
+     * @param mixed $raw
+     * @return list<string>|null
+     */
+    public static function parseNs($raw): ?array
+    {
+        if (!is_string($raw) || strlen($raw) > 512 || !preg_match('/\A[a-z][a-z0-9_]{0,31}(,[a-z][a-z0-9_]{0,31}){0,63}\z/', $raw)) {
+            return null;
+        }
+        return array_values(array_unique(explode(',', $raw)));
+    }
+
+    /**
+     * Only the named namespaces (`boot` = the UI page's share), each with English under
+     * any key the locale lacks. `_meta.partial` tells the UI that more can be asked for.
+     * A name this version does not know is left out.
+     *
+     * @param list<string> $names
+     * @return array<string,mixed>
+     */
+    public function subset(array $names): array
+    {
+        $all = array_replace_recursive($this->fallback, $this->translations);
+        $out = [];
+        if (in_array('boot', $names, true)) {
+            foreach ($all as $ns => $strings) {
+                if (!isset(self::LAZY_NAMESPACES[$ns])) {
+                    $out[$ns] = $strings;
+                } elseif (self::LAZY_NAMESPACES[$ns] !== []) {
+                    $out[$ns] = array_intersect_key($strings, array_flip(self::LAZY_NAMESPACES[$ns]));
+                }
+            }
+        }
+        foreach ($names as $ns) {
+            if ($ns !== '_meta' && isset($all[$ns])) {
+                $out[$ns] = $all[$ns];
+            }
+        }
+        $out['_meta'] = ($all['_meta'] ?? []) + ['partial' => true];
+        return $out;
+    }
+
+    /** toJson() for the UI page: the boot share only. */
+    public function toBootJson(): string
+    {
+        return $this->encode($this->subset(['boot']));
     }
 
     // -------------------------------------------------------------------------

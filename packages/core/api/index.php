@@ -134,7 +134,7 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
     // build needs 'unsafe-eval' and the boot/locale scripts are inline) and no
     // object-src 'none' (the PDF preview is an <embed>, which object-src governs).
     header('Content-Security-Policy: ' . implode('; ', array_filter(["base-uri 'none'; form-action 'self'", (string) ($frameAncestors ?? '')])));
-    $localeJson = $i18n->toJson();
+    $localeJson = $i18n->toBootJson();
     $locale = $i18n->locale();
     $dir = $i18n->direction();
     $html = file_get_contents(__DIR__ . '/../public/index.html');
@@ -144,6 +144,11 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
     // Prefer the pre-minified fm.min.js / fm.min.css (built by scripts/build-ui.sh and
     // committed) when present; FLUXFILES_DEBUG=1 serves the readable sources instead.
     $debugUi = in_array(strtolower((string) ($_ENV['FLUXFILES_DEBUG'] ?? '')), ['1', 'true', 'yes', 'on'], true);
+    // Comments and indentation are for authors. Before the injections below, whose targets
+    // it keeps.
+    if (!$debugUi) {
+        $html = \FluxFiles\UiHtml::compact($html);
+    }
     $assetFile = static function (string $file) use ($debugUi): string {
         $min = preg_replace('/\.(js|css)$/', '.min.$1', $file);
         return (!$debugUi && is_file(__DIR__ . '/../assets/' . $min)) ? $min : $file;
@@ -280,7 +285,21 @@ if ($method === 'GET' && preg_match('#^/api/fm/lang/([a-z]{2,5})$#', $uri, $m)) 
         echo json_encode(['data' => null, 'error' => 'Locale not found']);
         exit;
     }
-    $data = json_decode(file_get_contents($path), true);
+    // Revalidate every time: these strings change with a core update and have no ?v=.
+    header('Cache-Control: no-cache, must-revalidate');
+    // `?ns=a,b` answers only those namespaces (I18n::subset); without it, the whole file.
+    $ns = null;
+    if (isset($_GET['ns'])) {
+        $ns = \FluxFiles\I18n::parseNs($_GET['ns']);
+        if ($ns === null) {
+            http_response_code(400);
+            echo json_encode(['data' => null, 'error' => 'Invalid ns parameter']);
+            exit;
+        }
+    }
+    $data = $ns === null
+        ? json_decode(file_get_contents($path), true)
+        : (new \FluxFiles\I18n(__DIR__ . '/../lang', $locale))->subset($ns);
     echo json_encode(['data' => [
         'locale'   => $data['_meta']['locale'] ?? $locale,
         'dir'      => $data['_meta']['direction'] ?? 'ltr',

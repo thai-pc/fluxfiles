@@ -3483,6 +3483,11 @@ class FluxFilesApi
         if ($html === false) {
             return null;
         }
+        // Comments and indentation are for authors. A release build's template has had this
+        // applied by build-wordpress.sh.
+        if (class_exists(\FluxFiles\UiHtml::class)) {
+            $html = \FluxFiles\UiHtml::compact($html);
+        }
         $capture = static function (callable $print): string {
             ob_start();
             $print();
@@ -3550,7 +3555,7 @@ class FluxFilesApi
         $dir = $i18n->direction();
         $localeJs = 'window.__FM_LOCALE__ = { locale: ' . json_encode($locale)
             . ', dir: ' . json_encode($dir)
-            . ', messages: ' . $i18n->toJson() . ' };';
+            . ', messages: ' . FluxFilesPlugin::uiMessagesJson($i18n) . ' };';
 
         // The page's own asset URLs are absolute against our /assets/ route (a relative
         // `../assets/` breaks under WP's ?rest_route=… query form), each with a
@@ -3844,14 +3849,22 @@ class FluxFilesApi
         if ($real === false || strpos($real, realpath($langDir)) !== 0 || !is_file($real)) {
             return $this->error('Locale not found', 404);
         }
-        $data = json_decode((string) file_get_contents($real), true);
+        // `?ns=a,b` (core's lang route): only those namespaces.
+        $data = FluxFilesPlugin::uiLangSubset($langDir, $locale, $request->get_param('ns'));
+        if ($data === false) {
+            return $this->error('Invalid ns parameter', 400);
+        }
+        $data = $data ?? json_decode((string) file_get_contents($real), true);
         if (!is_array($data)) {
             return $this->error('Invalid locale file', 500);
         }
-        return $this->ok([
+        $response = $this->ok([
             'locale'   => $data['_meta']['locale'] ?? $locale,
             'dir'      => $data['_meta']['direction'] ?? 'ltr',
             'messages' => $data,
         ]);
+        // As core's route: these strings change with an update and the URL carries no version.
+        $response->header('Cache-Control', 'no-cache, must-revalidate');
+        return $response;
     }
 }

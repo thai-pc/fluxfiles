@@ -66,7 +66,7 @@ FluxFilesUI.register({
   chunk: 'mod-ocr',     // a UI chunk this FluxFiles build ships
   actions: [{
     id: 'ocr',          // unique; built-in action ids ('delete', 'rename', ...) are taken
-    label: 'ocr.title', // translation key, shown as plain text
+    label: 'ocr.title', // translation key, shown as plain text; must be a boot key (see below)
     icon: 'ocr',        // optional
     perm: 'write',      // 'read' | 'write' | 'delete', or a list: all are required
     extensions: ['png', 'jpg'],   // optional, lowercase; omitted = any file
@@ -82,6 +82,9 @@ FluxFilesUI.register({
   on when the token carries `claim` and the server can serve `module`. Otherwise
   nothing is shown for it and the chunk is never requested. The server enforces its
   own checks in every case; this only decides what the UI offers.
+- `label` is shown before the chunk loads, so it has to be one of the strings the
+  page carries: any key outside `I18n::LAZY_NAMESPACES`, or one listed there for its
+  namespace. The rest of such a namespace arrives with the chunk.
 - Ids and `module` are lowercase letters, digits and `-`; `claim` is an `allow_*`
   claim. A definition that breaks any rule, or that has a field not listed above
   (in the definition or in an action), is refused as a whole: `register()` returns

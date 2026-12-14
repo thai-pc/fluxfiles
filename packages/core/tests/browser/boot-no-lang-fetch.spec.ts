@@ -1,23 +1,23 @@
 import { test, expect } from '@playwright/test';
+import { mintToken } from './helpers';
 
-// Standalone boot: the server already injects the resolved locale + messages
-// (window.__FM_LOCALE__), so the UI must not spend a serial round-trip on
-// GET /api/fm/lang just to read Content-Language.
-test('standalone boot makes no /api/fm/lang request and is still translated', async ({ page }) => {
-  const langReqs: string[] = [];
-  page.on('request', (r) => { if (r.url().includes('/api/fm/lang')) langReqs.push(r.url()); });
+// Standalone boot: the server injects the resolved locale and the boot strings
+// (window.__FM_LOCALE__), so nothing may be fetched from /api/fm/lang before the first
+// listing: it would be a serial round-trip in front of it. Deferred namespaces arrive
+// later, with the chunk that shows them (locale-split.spec.ts).
+test('no /api/fm/lang request before the first list, and the page is translated', async ({ page }) => {
+  const seen: string[] = [];
+  page.on('request', (r) => { const m = /\/api\/fm\/(lang|list)\b/.exec(r.url()); if (m) seen.push(m[1]); });
 
-  await page.goto('/public/index.html?disk=local');
-  await expect(page.locator('.ff-app')).toBeAttached();
-  await page.waitForFunction(() => {
-    const c = (window as any).Alpine?.$data(document.querySelector('.ff-app'));
-    return c && c.i18nReady;
-  });
+  await page.goto(`/public/index.html?token=${mintToken()}&disk=local`);
+  await page.waitForResponse((r) => r.url().includes('/api/fm/list'));
+  await page.waitForLoadState('networkidle');
+  expect(seen[0]).toBe('list');
+  expect(seen).not.toContain('lang');
+
   const sample = await page.evaluate(() => {
     const c = (window as any).Alpine.$data(document.querySelector('.ff-app'));
-    return c.t('common.save');
+    return [c.t('common.save'), c.t('trash.title'), c.t('error.generic')];
   });
-  expect(sample).not.toBe('common.save');
-  await page.waitForTimeout(500);
-  expect(langReqs).toEqual([]);
+  expect(sample).toEqual(['Save', expect.not.stringContaining('trash.'), expect.not.stringContaining('error.')]);
 });
