@@ -85,6 +85,8 @@
         this.cropActive = true;
         this.cropData = { x: 0, y: 0, w: 0, h: 0 };
         this.cropAspect = null;
+        this._cropNatW = 0;
+        this._cropNatH = 0;
         this.$nextTick(() => {
           const img = this.$refs.cropImage;
           if (!img) return;
@@ -99,7 +101,7 @@
               h: Math.round(this._cropNatH * (1 - margin * 2))
             };
           };
-          if (img.complete) load();
+          if (img.complete && img.naturalWidth) load();
           else img.onload = load;
         });
       },
@@ -167,7 +169,7 @@
       },
       async saveCrop(mode) {
         const d = this.cropData;
-        if (d.w <= 0 || d.h <= 0) return;
+        if (!this._cropNatW || !this._cropNatH || d.w <= 0 || d.h <= 0) return;
         this.cropSaving = true;
         const seq = this._cropSeq;
         try {

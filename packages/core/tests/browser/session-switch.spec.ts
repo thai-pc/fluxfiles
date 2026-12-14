@@ -256,3 +256,21 @@ test('the disks a new user gets come from what the host asked for, not the previ
   await pushToken(page, 'bob', { disks: ['local', 's3'] });
   expect(await vm(page, 'return [vm.currentDisk, vm.config.disks];')).toEqual(['local', ['local', 's3']]);
 });
+
+test('a host-API crop answered after a user switch is ignored', async ({ page }) => {
+  await setup(page);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let held = false;
+  await page.route('**/api/fm/crop', async (r) => { held = true; await gate; await r.fulfill(ok({ key: 'alice.png', width: 1, height: 1 })); });
+  await vm(page, `window.__events = []; const post = vm.postMessage.bind(vm);
+    vm.postMessage = (type, p) => { window.__events.push(p && p.event); post(type, p); };
+    vm.detailFile = vm.files.find((f) => f.name === 'alice.png');
+    window.__crop = vm.remoteCrop({ x: 0, y: 0, width: 1, height: 1 });`);
+  await expect.poll(() => held).toBe(true);
+  await pushToken(page, 'bob');
+  await expect(cardByName(page, 'bob.png')).toBeVisible();
+  release();
+  await vm(page, 'await window.__crop;');
+  expect(await page.evaluate(() => (window as any).__events)).not.toContain('crop:done');
+});

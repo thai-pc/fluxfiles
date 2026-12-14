@@ -102,6 +102,8 @@ export function state(env) {
         crossDiskTarget: '',
         crossDiskPath: '',
 
+        _accountGen: 0,         // bumped on a user, tenant or server switch: late answers are dropped
+
         // Bulk operation state
         bulkBusy: false,
         bulkProgress: 0,

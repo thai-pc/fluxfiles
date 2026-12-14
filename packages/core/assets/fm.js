@@ -157,6 +157,8 @@
       // 'copy' or 'move'
       crossDiskTarget: "",
       crossDiskPath: "",
+      _accountGen: 0,
+      // bumped on a user, tenant or server switch: late answers are dropped
       // Bulk operation state
       bulkBusy: false,
       bulkProgress: 0,
@@ -1328,6 +1330,9 @@
       // Another server, user or tenant. A disk switch keeps the panels that are bound to their
       // disk; this closes them too and drops their rows and the storage figures.
       _leaveSession() {
+        this._accountGen++;
+        this.zipBusy = false;
+        this.optimizeBusy = false;
         this.showTrash = false;
         this.showActivity = false;
         this.showComplianceScorecard = false;
@@ -2556,6 +2561,9 @@
       get uploadsAreScanned() {
         return this.tokenAllows("allow_virus_scan", false);
       },
+      _assertSession(session) {
+        if (this._sessionScope() !== session) throw new Error("Session expired");
+      },
       // Run one upload request, waiting out the server's per-minute write limit.
       // Only that request is repeated, so a multipart upload keeps its parts.
       // A rejected request is not counted by the limiter, so waiting is enough.
@@ -2571,7 +2579,7 @@
               await new Promise((z) => setTimeout(z, 1e3));
             }
             this.uploadWait = 0;
-            if (this._sessionScope() !== session) throw new Error("Session expired");
+            this._assertSession(session);
           }
         }
       },
@@ -2625,12 +2633,17 @@
               this.uploadPhase = frac >= 1 ? "processing" : "uploading";
               setOverall(i, Math.max(0, Math.min(1, frac)));
             };
+            const multipart = file.size > 10 * 1024 * 1024 && disk !== "local" && driver === "s3" && this.tokenAllows("allow_chunk_upload", true);
+            if (multipart || file.size > 8 * 1024 * 1024) {
+              if (!await this.ensureFeature("large-upload", ["tusUpload", "chunkUpload"])) throw new Error(this.t("error.feature_load_failed"));
+              if (this._sessionScope() !== session) break;
+            }
             let res = null;
             const plain = () => this._retryRateLimited(() => this.uploadOne(file, disk, path, onFrac));
-            if (file.size > 10 * 1024 * 1024 && disk !== "local" && driver === "s3" && this.tokenAllows("allow_chunk_upload", true)) {
-              res = await this.chunkUpload(file, disk, path, onFrac);
+            if (multipart) {
+              res = await this.chunkUpload(file, disk, path, onFrac, session);
             } else if (file.size > 8 * 1024 * 1024) {
-              res = await this.tusUpload(file, disk, path, onFrac);
+              res = await this.tusUpload(file, disk, path, onFrac, session);
               if (res === null) res = await plain();
             } else {
               res = await plain();
@@ -2669,85 +2682,6 @@
         }
         this.loadFiles();
         this.scheduleQuotaRefresh();
-      },
-      // ── Resumable upload (tus 1.0 core + creation/termination) ─────────────
-      // Sequential PATCH chunks; on a network error, 409 (offset drift) or 5xx it
-      // asks the server where it got to (HEAD) and resumes; a 413 from a proxy's
-      // body-size limit halves the chunk. Returns the finished file (from the
-      // X-FluxFiles-Result header), or null when the server has no tus endpoint.
-      async tusUpload(file, disk, path, onFrac, _isRetry = false) {
-        const b64 = (str) => btoa(unescape(encodeURIComponent(str)));
-        const hdrs = (extra = {}) => ({ "Authorization": "Bearer " + this.token, "Tus-Resumable": "1.0.0", ...extra });
-        const fail = async (r) => {
-          let json = null;
-          try {
-            json = await r.json();
-          } catch (_) {
-          }
-          let msg = json && json.error_code ? this.t("error." + json.error_code, json.error_params || {}) : null;
-          if (json && msg === "error." + json.error_code) msg = null;
-          const err = new Error(msg || json && json.error || "HTTP " + r.status);
-          err.code = json && json.error_code;
-          return err;
-        };
-        const created = await this._retryRateLimited(async () => {
-          const r = await fetch(this.joinUrl("/api/fm/tus"), {
-            method: "POST",
-            headers: hdrs({
-              "Upload-Length": String(file.size),
-              "Upload-Metadata": "filename " + b64(file.name) + ",path " + b64(path || "") + ",disk " + b64(disk)
-            })
-          });
-          if (r.status === 429) {
-            const err = await fail(r);
-            err.retryAfter = parseInt(r.headers.get("Retry-After") || "0", 10);
-            if (!err.retryAfter) err.code = null;
-            throw err;
-          }
-          return r;
-        });
-        if (created.status === 404 || created.status === 405 || created.status === 501) return null;
-        if (created.status === 401 && !_isRetry && await this._handleTokenExpired()) {
-          return this.tusUpload(file, disk, path, onFrac, true);
-        }
-        if (created.status !== 201) throw await fail(created);
-        const url = this.joinUrl(created.headers.get("Location"));
-        let offset = 0;
-        let chunk = 5 * 1024 * 1024;
-        let retries = 0;
-        while (offset < file.size) {
-          let r = null;
-          try {
-            r = await fetch(url, {
-              method: "PATCH",
-              headers: hdrs({ "Content-Type": "application/offset+octet-stream", "Upload-Offset": String(offset) }),
-              body: file.slice(offset, offset + chunk)
-            });
-          } catch (_) {
-            r = null;
-          }
-          if (r && r.status === 204) {
-            offset = parseInt(r.headers.get("Upload-Offset") || "0", 10);
-            onFrac(file.size ? offset / file.size : 1);
-            retries = 0;
-            if (offset >= file.size) {
-              const done = r.headers.get("X-FluxFiles-Result");
-              return done ? JSON.parse(decodeURIComponent(escape(atob(done)))) : {};
-            }
-            continue;
-          }
-          if (r && r.status === 413 && chunk > 256 * 1024) {
-            chunk = Math.floor(chunk / 2);
-            continue;
-          }
-          if (r && r.status === 401 && await this._handleTokenExpired()) continue;
-          if (r && r.status >= 400 && r.status < 500 && ![409, 423].includes(r.status)) throw await fail(r);
-          if (++retries > 5) throw r ? await fail(r) : new Error(this.t("error.generic"));
-          await new Promise((z) => setTimeout(z, 500 * retries));
-          const head = await fetch(url, { method: "HEAD", headers: hdrs() }).catch(() => null);
-          if (head && head.status === 200) offset = parseInt(head.headers.get("Upload-Offset") || "0", 10);
-        }
-        return {};
       },
       // Single-file upload over XHR so we get real byte-level upload progress
       // (fetch() can't report upload progress). Mirrors api()'s 401 token-refresh
@@ -2819,75 +2753,6 @@
       handleFileInput(event) {
         this.uploadFiles(event.target.files);
         event.target.value = "";
-      },
-      // Chunk upload for large files (>10MB) on S3/R2
-      async chunkUpload(file, disk, path, onProgress) {
-        const CHUNK_SIZE = 5 * 1024 * 1024;
-        const MAX_CONCURRENT = 3;
-        let key = (path ? path + "/" : "") + file.name;
-        const initData = await this._retryRateLimited(() => this.api("POST", "/api/fm/chunk/init", { disk, path: key, size: file.size }));
-        const uploadId = initData.upload_id;
-        key = initData.key || key;
-        const totalParts = Math.ceil(file.size / CHUNK_SIZE);
-        const parts = [];
-        let completedParts = 0;
-        const uploadPart = async (partNumber) => {
-          const start = (partNumber - 1) * CHUNK_SIZE;
-          const end = Math.min(start + CHUNK_SIZE, file.size);
-          const chunk = file.slice(start, end);
-          const presignData = await this._retryRateLimited(() => this.api("POST", "/api/fm/chunk/presign", {
-            disk,
-            key,
-            upload_id: uploadId,
-            part_number: partNumber,
-            size: file.size
-          }));
-          let res, lastErr;
-          for (let attempt = 1; attempt <= 3; attempt++) {
-            try {
-              res = await fetch(presignData.url, { method: "PUT", body: chunk });
-              if (res.ok) {
-                lastErr = null;
-                break;
-              }
-              lastErr = new Error(`Part ${partNumber} upload failed (HTTP ${res.status})`);
-            } catch (err) {
-              res = null;
-              lastErr = err;
-            }
-            if (attempt < 3) await new Promise((r) => setTimeout(r, 500 * attempt));
-          }
-          if (lastErr) throw lastErr;
-          completedParts++;
-          if (onProgress) onProgress(completedParts / totalParts);
-          return {
-            PartNumber: partNumber,
-            ETag: res.headers.get("ETag")
-          };
-        };
-        try {
-          for (let i = 0; i < totalParts; i += MAX_CONCURRENT) {
-            const batch = [];
-            for (let j = i; j < Math.min(i + MAX_CONCURRENT, totalParts); j++) {
-              batch.push(uploadPart(j + 1));
-            }
-            const results = await Promise.all(batch);
-            parts.push(...results);
-          }
-          await this._retryRateLimited(() => this.api("POST", "/api/fm/chunk/complete", {
-            disk,
-            key,
-            upload_id: uploadId,
-            parts
-          }));
-          return true;
-        } catch (err) {
-          try {
-            await this._retryRateLimited(() => this.api("POST", "/api/fm/chunk/abort", { disk, key, upload_id: uploadId }));
-          } catch (_) {
-          }
-          throw err;
-        }
       }
     };
   }
@@ -3325,12 +3190,14 @@
         const width = Math.round(Number(payload.width)) || 0;
         const height = Math.round(Number(payload.height)) || 0;
         if (width <= 0 || height <= 0) return;
+        const gen = this._accountGen;
         try {
           const body = { disk: this.currentDisk, path: this.detailFile.key, x, y, width, height };
           if (payload.save_path) {
             body.save_path = payload.save_path;
           }
           const result = await this.api("POST", "/api/fm/crop", body);
+          if (gen !== this._accountGen) return;
           this.postMessage("FM_EVENT", {
             event: "crop:done",
             key: result.key,
@@ -3339,6 +3206,7 @@
           });
           this.loadFiles();
         } catch (err) {
+          if (gen !== this._accountGen) return;
           console.error("FluxFiles: Remote crop failed", err);
           this.showToast(this.t("crop.failed", { message: err.message }) || "Crop failed: " + err.message, "error", 4e3);
         }
@@ -4795,39 +4663,12 @@
       get showBulkOptimize() {
         return this.canOptimize && this.selected.length > 1 && this.selected.every((s) => this.canOptimizeFile(s));
       },
-      async optimizeFiles(paths) {
+      // Zip download, extract and optimize run in the lazy chunk features/zip-optimize. The
+      // stubs take the disk and the paths at click time; the busy flag is held over the load.
+      optimizeFiles(paths) {
         paths = (paths || []).filter(Boolean);
-        if (!paths.length || this.optimizeBusy) return;
-        this.optimizeBusy = true;
-        const disk = this.currentDisk;
-        if (!await this._metaSettled()) {
-          this.optimizeBusy = false;
-          return;
-        }
-        try {
-          const body = paths.length === 1 ? { disk, path: paths[0] } : { disk, paths };
-          let data = await this.api("POST", "/api/fm/optimize", body);
-          let saved = data.total_saved_bytes != null ? data.total_saved_bytes : data.saved_bytes || 0;
-          for (let guard = 0; data.truncated && Array.isArray(data.remaining) && data.remaining.length && guard < 50; guard++) {
-            const rest = data.remaining;
-            try {
-              data = await this.api("POST", "/api/fm/optimize", rest.length === 1 ? { disk, path: rest[0] } : { disk, paths: rest });
-            } catch (e) {
-              break;
-            }
-            saved += data.total_saved_bytes != null ? data.total_saved_bytes : data.saved_bytes || 0;
-          }
-          if (saved > 0) {
-            this.showToast(this.t("optimize.saved", { size: this.formatSize(saved), pct: data.saved_pct != null ? data.saved_pct : "" }) || "Saved " + this.formatSize(saved));
-          } else {
-            this.showToast(this.t("optimize.no_gain") || "Already optimized");
-          }
-          this.loadFiles();
-        } catch (e) {
-          this.showToast(e.message || (this.t("optimize.failed") || "Optimize failed"), "error");
-        } finally {
-          this.optimizeBusy = false;
-        }
+        if (!paths.length || this.optimizeBusy) return Promise.resolve();
+        return this._fileOp("optimizeBusy", "_optimizeFiles", this.currentDisk, paths, this._metaSettled());
       },
       // Effective download permission. A watermark OVERLAY couples to preview-only
       // (the server forces allow_download off), but the raw token claim still reads
@@ -4861,42 +4702,24 @@
         const name = (file.name || file.key || "").toLowerCase();
         return this.canExtract && name.endsWith(".zip");
       },
-      // Download a selection (files/folders) as a zip. POSTs to /api/fm/zip and
-      // saves the streamed blob (an <a download> can't send the Bearer header).
-      async downloadZip(paths, name) {
+      downloadZip(paths, name) {
         paths = (paths || []).filter(Boolean);
-        if (!paths.length || this.zipBusy) return;
-        this.zipBusy = true;
-        try {
-          const res = await this.apiRaw("POST", "/api/fm/zip", { disk: this.currentDisk, paths, name: name || null });
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = (name || "files").replace(/\.zip$/i, "") + ".zip";
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 2e3);
-        } catch (e) {
-          this.showToast(e.message || (this.t("zip.failed") || "Zip failed"), "error");
-        } finally {
-          this.zipBusy = false;
-        }
+        if (!paths.length || this.zipBusy) return Promise.resolve();
+        return this._fileOp("zipBusy", "_downloadZip", this.currentDisk, paths, name);
       },
-      // Extract a .zip in place; reloads the listing so the new folder appears.
-      async extractZip(file) {
-        if (!file || this.zipBusy) return;
-        this.zipBusy = true;
-        try {
-          const data = await this.api("POST", "/api/fm/extract", { disk: this.currentDisk, path: file.key });
-          this.showToast(this.t("zip.extracted", { n: data.extracted }) || "Extracted " + data.extracted + " files");
-          this.loadFiles();
-        } catch (e) {
-          this.showToast(e.message || (this.t("zip.extract_failed") || "Extract failed"), "error");
-        } finally {
-          this.zipBusy = false;
-        }
+      extractZip(file) {
+        if (!file || this.zipBusy) return Promise.resolve();
+        return this._fileOp("zipBusy", "_extractZip", this.currentDisk, file.key);
+      },
+      // `gen` is the account that clicked (_accountGen): after a user switch nothing is sent,
+      // and core/nav.js _leaveSession has already cleared the flag.
+      async _fileOp(busy, method, ...args) {
+        const gen = this._accountGen;
+        this[busy] = true;
+        const loaded = await this.ensureFeature("zip-optimize", [method]);
+        if (gen !== this._accountGen) return;
+        if (loaded) return this[method](gen, ...args);
+        this[busy] = false;
       }
     };
   }
@@ -4971,7 +4794,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "825c78383a", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "f665437d22", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "2862ecdfc0", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624", "zip-optimize": "535f727c2c" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

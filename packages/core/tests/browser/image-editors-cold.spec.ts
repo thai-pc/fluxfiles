@@ -225,3 +225,22 @@ test('URL import: an answer for the previous user is dropped', async ({ page }) 
   expect(await vm(page, 'return [vm.showUrlImport, vm.urlImportState, vm.urlImportResult];')).toEqual([false, 'input', null]);
   await expect(page.locator('.ff-toast')).toBeHidden();
 });
+
+test('Replace pressed before the next image has loaded sends nothing', async ({ page }) => {
+  await setup(page);
+  await openDetail(page);
+  await tab(page, 'Crop').click();
+  await expect(page.locator('.ff-crop-selection')).toBeVisible();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route('**/__files/b.png*', async (r) => { await gate; await r.fulfill({ contentType: 'image/png', body: PNG }); });
+  const saved = await hold(page, '**/api/fm/crop', { key: 'b.png', width: 1, height: 1 });
+  await openDetail(page, 'b.png');
+  await tab(page, 'Crop').click();
+  await vm(page, 'await new Promise((r) => vm.$nextTick(r));');
+  expect(await vm(page, 'return [vm._cropNatW, vm._cropNatH];')).toEqual([0, 0]);
+  await vm(page, "vm.cropData = { x: 1, y: 1, w: 10, h: 10 }; await vm.saveCrop('replace');");
+  expect(saved.sent).toEqual([]);
+  release();
+  await expect.poll(() => vm(page, 'return vm._cropNatW;')).toBe(400);
+});
