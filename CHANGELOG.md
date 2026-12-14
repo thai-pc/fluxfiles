@@ -22,7 +22,7 @@ entry's `> Released:` line names the exact tags it shipped.
 - The legal hold panel names the file or folder it is about.
 
 ### Fixed
-- After a switch of user, tenant or server, a running multipart or resumable upload stops before its next request, a long optimize batch sends no further files, and a zip download, extract, optimize or host-API crop that answers late is ignored.
+- After a switch of user, tenant or server, a running multipart or resumable upload stops before its next request, a long optimize batch sends no further files, and a zip download, extract, optimize or host-API crop that answers late is ignored. A request or plain upload whose `401` arrives after the switch is no longer repeated under the new token, and neither is the plain upload that stands in for a missing resumable-upload endpoint.
 - Replace in the crop editor could use the previous image's size when pressed before the new image had loaded.
 - After a switch of user, tenant or server, the watermark editor no longer keeps the previous user's logo and text, the URL import dialog drops the typed URL, and a crop, watermark or import from the editors or the dialog that finishes late shows nothing and sends no event.
 - A link that had just been created stayed on screen when the host switched to another user, tenant or server. The dialog is now dropped (a disk switch still keeps it), and a closed dialog no longer keeps anything typed in it (the password is also forgotten once the link is created).

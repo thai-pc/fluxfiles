@@ -98,6 +98,22 @@ test('a user switch while the chunk loads sends nothing', async ({ page }) => {
   expect(s.plain).toEqual([]);
 });
 
+for (const next of ['alice', 'bob']) {
+  test(`a tus "no endpoint" answer that arrives after ${next === 'alice' ? 'a same-user token refresh falls back to a plain upload' : 'a user switch sends nothing'}`, async ({ page }) => {
+    const s = await setup(page);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let held = false;
+    await page.route('**/api/fm/tus', async (r) => { held = true; await gate; await r.fulfill({ status: 404, body: '' }); });
+    await vm(page, `window.__up = vm.uploadFiles([${big('a.bin')}]);`);
+    await expect.poll(() => held).toBe(true);
+    await pushToken(page, next);
+    release();
+    await vm(page, 'await window.__up;');
+    expect(s.plain).toEqual(next === 'alice' ? ['alice'] : []);
+  });
+}
+
 for (const dropped of [false, true]) {
   test(`a user switch during a resumable upload sends no further ${dropped ? 'resume request' : 'part'}`, async ({ page }) => {
     const s = await setup(page);

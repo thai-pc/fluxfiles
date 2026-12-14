@@ -274,3 +274,44 @@ test('a host-API crop answered after a user switch is ignored', async ({ page })
   await vm(page, 'await window.__crop;');
   expect(await page.evaluate(() => (window as any).__events)).not.toContain('crop:done');
 });
+
+// The switch lands while the request is still out, so its 401 arrives under the new token.
+const CASES = [
+  ['a request', 'vm.api(\'POST\', \'/api/fm/mkdir\', { disk: \'local\', path: \'n\' })', '**/api/fm/mkdir'],
+  ['a plain upload', 'vm.uploadOne(new File([\'1\'], \'one.txt\'), \'local\', \'\')', '**/api/fm/upload'],
+] as const;
+
+for (const [what, call, url] of CASES) {
+  for (const next of ['alice', 'bob', 'no claims']) {
+    test(`${what} answered 401 after ${next === 'bob' ? 'a user switch is not repeated' : `a token refresh (${next}) is repeated`}`, async ({ page }) => {
+      await setup(page);
+      // A token without sub or prefix: the scope is the same before and after.
+      const bare = (jti: string) => mintTokenWithClaims({ sub: '', disks: ['local', 's3'], jti });
+      if (next === 'no claims') await post(page, 'FM_TOKEN_UPDATED', { token: bare('old') });
+      const sent: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      await page.route(url, async (r) => {
+        sent.push(subOf(r));
+        if (sent.length > 1) return r.fulfill(ok({ key: 'n' }));
+        await gate;
+        await r.fulfill({ status: 401, contentType: 'application/json', body: '{"data":null,"error":"Token expired"}' });
+      });
+      await vm(page, `window.__made = ${call}.then(() => 'done', (e) => e.message);`);
+      await expect.poll(() => sent.length).toBe(1);
+      if (next === 'no claims') await post(page, 'FM_TOKEN_UPDATED', { token: bare('new') });
+      else await pushToken(page, next, { jti: 'new' });
+      release();
+      // The same user: the 401 asks the host for a token, as it always did.
+      if (next !== 'bob') {
+        await expect.poll(() => vm(page, 'return vm.authState;')).toBe('refreshing');
+        await post(page, 'FM_TOKEN_UPDATED', { token: next === 'alice' ? mintTokenWithClaims(claims('alice', { jti: 'again' })) : bare('again') });
+      }
+      expect(await vm(page, 'return await window.__made;')).toBe(next === 'bob' ? 'Session expired' : 'done');
+      const first = next === 'no claims' ? '' : 'alice';
+      expect(sent).toEqual(next === 'bob' ? [first] : [first, first]);
+      // The new account was not asked for yet another token on behalf of the old request.
+      expect(await vm(page, 'return vm.authState;')).toBe('ok');
+    });
+  }
+}

@@ -129,7 +129,10 @@ export function upload() {
                         // dropped connection resumes. null → this server has no tus endpoint
                         // (e.g. an older core, or a Laravel/WordPress proxy) → plain upload.
                         res = await this.tusUpload(file, disk, path, onFrac, session);
-                        if (res === null) res = await plain();
+                        if (res === null) {
+                            this._assertSession(session);   // the answer may have crossed a user switch
+                            res = await plain();
+                        }
                     } else {
                         res = await plain();
                     }
@@ -179,6 +182,7 @@ export function upload() {
         // (fetch() can't report upload progress). Mirrors api()'s 401 token-refresh
         // retry and i18n error-code mapping.
         uploadOne(file, disk, path, onProgress, _isRetry = false) {
+            const session = this._sessionScope();   // the account this file is sent as
             return new Promise((resolve, reject) => {
                 const form = new FormData();
                 form.append('disk', disk);
@@ -199,7 +203,7 @@ export function upload() {
                 xhr.onload = async () => {
                     // 401 → coalesced token refresh + single retry, like api().
                     if (xhr.status === 401 && !_isRetry) {
-                        const refreshed = await this._handleTokenExpired();
+                        const refreshed = this._sessionScope() === session && await this._handleTokenExpired();
                         if (refreshed) {
                             try { resolve(await this.uploadOne(file, disk, path, onProgress, true)); }
                             catch (e) { reject(e); }

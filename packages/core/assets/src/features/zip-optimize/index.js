@@ -4,7 +4,7 @@
 window.FluxFilesUI.__define('zip-optimize', {
     methods: {
         async _optimizeFiles(gen, disk, paths, settled) {
-            if (!await settled) { this.optimizeBusy = false; return; }
+            if (!await settled) { if (gen === this._accountGen) this.optimizeBusy = false; return; }
             if (gen !== this._accountGen) return;
             try {
                 const body = paths.length === 1

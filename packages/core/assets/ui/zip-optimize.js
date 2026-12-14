@@ -5,7 +5,7 @@
     methods: {
       async _optimizeFiles(gen, disk, paths, settled) {
         if (!await settled) {
-          this.optimizeBusy = false;
+          if (gen === this._accountGen) this.optimizeBusy = false;
           return;
         }
         if (gen !== this._accountGen) return;

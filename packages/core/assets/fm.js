@@ -640,7 +640,8 @@
         return base + path;
       },
       // Authenticated fetch shared by api() and apiRaw(): the bearer header, then on a
-      // 401 one token refresh (the shared queue) and a single retry.
+      // 401 one token refresh (the shared queue) and a single retry. The retry is only for
+      // the account the request was made as, whenever the switch happened.
       async _fetchAuthed(method, path, body, signal = void 0, _isRetry = false) {
         const opts = {
           method,
@@ -655,12 +656,13 @@
           opts.headers["Content-Type"] = "application/json";
           opts.body = JSON.stringify(body);
         }
+        const session = this.token ? this._sessionScope() : null;
         const res = await fetch(this.joinUrl(path), opts);
         if (res.status === 401 && !_isRetry) {
           if (!this.token) {
             throw new Error("Unauthorized");
           }
-          const refreshed = await this._handleTokenExpired();
+          const refreshed = (session === null || this._sessionScope() === session) && await this._handleTokenExpired();
           if (refreshed) {
             return this._fetchAuthed(method, path, body, signal, true);
           }
@@ -2644,7 +2646,10 @@
               res = await this.chunkUpload(file, disk, path, onFrac, session);
             } else if (file.size > 8 * 1024 * 1024) {
               res = await this.tusUpload(file, disk, path, onFrac, session);
-              if (res === null) res = await plain();
+              if (res === null) {
+                this._assertSession(session);
+                res = await plain();
+              }
             } else {
               res = await plain();
             }
@@ -2687,6 +2692,7 @@
       // (fetch() can't report upload progress). Mirrors api()'s 401 token-refresh
       // retry and i18n error-code mapping.
       uploadOne(file, disk, path, onProgress, _isRetry = false) {
+        const session = this._sessionScope();
         return new Promise((resolve, reject) => {
           const form = new FormData();
           form.append("disk", disk);
@@ -2704,7 +2710,7 @@
           xhr.onerror = () => reject(new Error(this.t("error.generic") || "Upload failed"));
           xhr.onload = async () => {
             if (xhr.status === 401 && !_isRetry) {
-              const refreshed = await this._handleTokenExpired();
+              const refreshed = this._sessionScope() === session && await this._handleTokenExpired();
               if (refreshed) {
                 try {
                   resolve(await this.uploadOne(file, disk, path, onProgress, true));
@@ -4794,7 +4800,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "f665437d22", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "2862ecdfc0", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624", "zip-optimize": "535f727c2c" };
+  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "f665437d22", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "2862ecdfc0", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624", "zip-optimize": "38f060421c" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();
