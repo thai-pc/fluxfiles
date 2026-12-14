@@ -134,22 +134,31 @@ final class Doctor
         $old    = realpath($linked);
         $checks = [];
 
-        // Never suggest deleting a directory a configured disk still uses (as its root, inside it or around it).
+        // A disk rooted at the old directory or inside it still uses it: nothing to say. One
+        // rooted above it keeps the warning, but deleting is never suggested then.
         $inUse = false;
+        $covered = false;
         foreach ($disks as $cfg) {
             $root = ($cfg['driver'] ?? 'local') === 'local' ? realpath((string) ($cfg['root'] ?? '')) : false;
-            if ($old !== false && $root !== false && (str_starts_with($root . DIRECTORY_SEPARATOR, $old . DIRECTORY_SEPARATOR)
-                || str_starts_with($old . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR))) {
+            if ($old === false || $root === false) {
+                continue;
+            }
+            if (str_starts_with($root . DIRECTORY_SEPARATOR, $old . DIRECTORY_SEPARATOR)) {
                 $inUse = true;
+            } elseif (str_starts_with($old . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR)) {
+                $covered = true;
             }
         }
         $url = $old !== false && !$inUse && is_dir($old . '/_fluxfiles') ? self::webPath($linked, $publicPath) : null;
         if ($url !== null) {
             $checks[] = ['id' => 'old_bookkeeping', 'status' => 'warn',
-                'message' => 'The old local root' . ($showRoot ? " ({$linked})" : '') . " is not in use any more but its "
+                'message' => 'The old local root' . ($showRoot ? " ({$linked})" : '') . " is not the local disk's root any more but its "
                     . "_fluxfiles/ is still web-served at {$url}/_fluxfiles/ (audit log, file index, trashed files).",
-                'fix'   => 'Once you have checked that the new root has everything, delete the old '
-                    . 'storage/app/public/fluxfiles/uploads directory (or move it outside storage/app/public).'];
+                'fix'   => $covered
+                    ? 'Another configured disk is rooted above the old directory, so keep the files and block '
+                        . '/_fluxfiles/ in the web server.'
+                    : 'Once you have checked that the new root has everything, delete the old '
+                        . 'storage/app/public/fluxfiles/uploads directory (or move it outside storage/app/public).'];
         }
         if ($active !== false && ($active === $old || $active === realpath($private))
             && LocalDisk::hasUserFiles($private) && LocalDisk::hasUserFiles($linked)) {

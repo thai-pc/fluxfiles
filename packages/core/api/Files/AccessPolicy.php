@@ -11,6 +11,7 @@ use FluxFiles\Claims;
 use FluxFiles\HiddenNames;
 use FluxFiles\Metadata;
 use FluxFiles\ReservedPaths;
+use FluxFiles\StorageMetadataHandler;
 
 /**
  * Who may touch which path: key scoping, disk/permission gates, system and hidden
@@ -300,10 +301,16 @@ final class AccessPolicy
      * unconditionally, so a lapsed license or an uninstalled module can never
      * silently stop enforcing an already-placed hold. Only PLACING/RELEASING a
      * hold (the `legal-hold` module's own routes) is paid-gated.
+     *
+     * $onDisk = false is for a key that is only a record of where something was
+     * (a trash entry's original_key): nothing on the disk is touched through it,
+     * so only the path comparison applies.
      */
-    public function assertNoActiveHold(string $disk, string $scopedPath): void
+    public function assertNoActiveHold(string $disk, string $scopedPath, bool $onDisk = true): void
     {
-        $hold = $this->ctx->meta->holdBlocking($disk, $scopedPath);
+        $hold = $onDisk
+            ? $this->blockingHold($disk, $scopedPath)
+            : $this->ctx->meta->holdBlocking($disk, $scopedPath);
         if ($hold !== null) {
             // The client sees its own (tenant-relative) path, never the internal prefix.
             $params = ['hold_id' => $hold['hold_id'] ?? null, 'path' => $this->outKey($scopedPath)];
@@ -314,6 +321,87 @@ final class AccessPolicy
             }
             throw new ApiException('This item is under legal hold and cannot be modified', 403, 'legal_hold_active', $params);
         }
+        // With a hold on the disk, an existing entry may only be changed under its
+        // stored spelling. This also covers mounts whose inode numbers are not
+        // stable enough for holdOnSameEntry().
+        if ($onDisk && $this->activeHolds($disk) !== []) {
+            $this->assertExactLocalSpelling($disk, $scopedPath);
+        }
+    }
+
+    /**
+     * The active hold that forbids changing $scopedPath (the path itself, a parent
+     * or anything under it), matched by path and, on a local disk, by the entry
+     * the two paths actually open.
+     */
+    public function blockingHold(string $disk, string $scopedPath): ?array
+    {
+        return $this->ctx->meta->holdBlocking($disk, $scopedPath) ?? $this->holdOnSameEntry($disk, $scopedPath);
+    }
+
+    /** @return array<string,array> id => entry */
+    private function activeHolds(string $disk): array
+    {
+        return array_filter(
+            $this->ctx->meta->allHolds($disk),
+            static fn ($entry): bool => ($entry['released_at'] ?? null) === null
+        );
+    }
+
+    /**
+     * A local filesystem may open one entry under several spellings (letter case,
+     * Unicode form, ignored code points, short names), and the hold itself may have
+     * been placed under any of them. Comparing device and inode asks the filesystem
+     * instead of guessing its rules, and matches nothing extra on a case-sensitive
+     * one (only a link to a held entry, which changes the same bytes).
+     */
+    private function holdOnSameEntry(string $disk, string $scopedPath): ?array
+    {
+        $cfg = $this->ctx->disks->config($disk);
+        if (($cfg['driver'] ?? 'local') !== 'local' || empty($cfg['root'])) {
+            return null;
+        }
+        $holds = $this->activeHolds($disk);
+        if ($holds === []) {
+            return null;
+        }
+        $root = rtrim((string) $cfg['root'], '/\\');
+        [$target, $targetSelf] = $this->entryIds($root, $scopedPath);
+        foreach ($holds as $id => $entry) {
+            [$held, $heldSelf] = $this->entryIds($root, (string) ($entry['path'] ?? ''));
+            if (($heldSelf !== null && in_array($heldSelf, $target, true))
+                || ($targetSelf !== null && in_array($targetSelf, $held, true))) {
+                return ['hold_id' => (string) $id] + $entry;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * "device:inode" of every existing entry along $path, and of the path itself
+     * (null when it does not exist).
+     *
+     * @return array{0:list<string>,1:?string}
+     */
+    private function entryIds(string $root, string $path): array
+    {
+        $ids = [];
+        $self = null;
+        $full = $root;
+        foreach (StorageMetadataHandler::holdSegments($path) as $seg) {
+            $full .= '/' . $seg;
+            clearstatcache(true, $full);
+            $stat = @stat($full);
+            if ($stat === false) {
+                return [$ids, null];
+            }
+            // inode 0: the filesystem reports none, so there is nothing to compare.
+            $self = $stat['ino'] > 0 ? $stat['dev'] . ':' . $stat['ino'] : null;
+            if ($self !== null) {
+                $ids[] = $self;
+            }
+        }
+        return [$ids, $self];
     }
 
     /**
@@ -530,8 +618,8 @@ final class AccessPolicy
     public function assertNoHoldIfExists(string $disk, string $scopedPath): void
     {
         // Hold lookup first: it's one cached manifest/table read and almost always
-        // empty, so the per-path existence probe only runs when a hold overlaps.
-        if ($this->ctx->meta->holdBlocking($disk, $scopedPath) === null) {
+        // empty, so the per-path existence probe only runs on a disk with holds.
+        if ($this->ctx->meta->holdBlocking($disk, $scopedPath) === null && $this->activeHolds($disk) === []) {
             return;
         }
         try {

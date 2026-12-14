@@ -27,7 +27,7 @@ final class LocalDisk
 
     /** Code points a filesystem may leave out when it looks a name up (Unicode Default_Ignorable). */
     private const IGNORABLE = '/[\x{00AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}'
-        . '\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{3164}\x{FE00}-\x{FE0F}\x{FEFF}\x{FFA0}'
+        . '\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{3164}\x{FE00}-\x{FE0F}\x{F000}\x{FEFF}\x{FFA0}'
         . '\x{FFF0}-\x{FFF8}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0000}-\x{E0FFF}]/u';
 
     /** @return array<string,mixed> `config('fluxfiles.disks')` with the defaults filled in. */
