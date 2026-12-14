@@ -20,6 +20,7 @@ entry's `> Released:` line names the exact tags it shipped.
 - The "Import from URL" dialog, the crop editor and the watermark editor moved out of the first-load bundle into `assets/ui/url-import.min.js`, `crop.min.js` and `watermark.min.js`: about 3.4 KB less gzip on first load. They look and behave as before. The "Import from URL" dialog shows the running import when it is reopened during one, and a disk switch while it is loading cancels the opening. The crop command of the host API (`FM_COMMAND crop`) does not load a chunk.
 - The code for large uploads (resumable tus and S3/R2 multipart) and for zip download, extract and optimize moved out of the first-load bundle into `assets/ui/large-upload.min.js` and `zip-optimize.min.js`: about 1.2 KB less gzip on first load. They work as before. A file over 8 MB whose upload code cannot be loaded fails with a message; it is not sent as a plain upload instead.
 - The legal hold panel names the file or folder it is about.
+- The language menus and the About dialog read one list of UI languages instead of three copies of it. Nothing looks or behaves differently.
 
 ### Fixed
 - After a switch of user, tenant or server, a running multipart or resumable upload stops before its next request, a long optimize batch sends no further files, and a zip download, extract, optimize or host-API crop that answers late is ignored. A request or plain upload whose `401` arrives after the switch is no longer repeated under the new token, and neither is the plain upload that stands in for a missing resumable-upload endpoint.

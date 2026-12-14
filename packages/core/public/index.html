@@ -184,7 +184,7 @@
                         <span x-text="locale.toUpperCase()" style="font-size:11px;font-weight:600;min-width:18px;text-align:center;"></span>
                     </button>
                     <div class="ff-locale-dropdown" x-show="open" x-transition.scale.origin.top>
-                        <template x-for="l in ['en','vi','zh','ja','ko','fr','de','es','ar','pt','it','ru','th','hi','tr','nl']" :key="l">
+                        <template x-for="l in locales" :key="l">
                             <button class="ff-locale-item" :class="{ active: locale === l }" @click="switchLocale(l); open = false" x-text="l.toUpperCase()"></button>
                         </template>
                     </div>
@@ -274,7 +274,7 @@
                         <span x-text="locale.toUpperCase()" style="font-size:10px;font-weight:600;"></span>
                     </button>
                     <div class="ff-locale-dropdown" x-show="open" x-transition.scale.origin.top>
-                        <template x-for="l in ['en','vi','zh','ja','ko','fr','de','es','ar','pt','it','ru','th','hi','tr','nl']" :key="l">
+                        <template x-for="l in locales" :key="l">
                             <button class="ff-locale-item" :class="{ active: locale === l }" @click="switchLocale(l); open = false" x-text="l.toUpperCase()"></button>
                         </template>
                     </div>

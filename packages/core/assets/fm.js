@@ -34,6 +34,9 @@
     const { LOCALE } = env;
     return {
       locale: LOCALE.locale,
+      // The UI languages, in the order of the language menus: one per lang/*.json
+      // (tests/unit/test-i18n.php compares the two).
+      locales: ["en", "vi", "zh", "ja", "ko", "fr", "de", "es", "ar", "pt", "it", "ru", "th", "hi", "tr", "nl"],
       direction: LOCALE.dir,
       _messages: LOCALE.messages,
       _i18nForceReady: false,
@@ -4800,7 +4803,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "1229efea91", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "f665437d22", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "2862ecdfc0", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624", "zip-optimize": "38f060421c" };
+  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "f665437d22", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "2862ecdfc0", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624", "zip-optimize": "38f060421c" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

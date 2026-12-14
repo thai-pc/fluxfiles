@@ -69,8 +69,7 @@
       get aboutDocsUrl() {
         const base = "https://fluxfiles.thai-pc.com/";
         const l = String(this.locale || "").toLowerCase().split(/[-_]/)[0];
-        const langs = ["ar", "de", "es", "fr", "hi", "it", "ja", "ko", "nl", "pt", "ru", "th", "tr", "vi", "zh"];
-        return base + (langs.includes(l) ? l + "/" : "") + "docs/";
+        return base + (l !== "en" && this.locales.includes(l) ? l + "/" : "") + "docs/";
       }
     },
     template: template_default
