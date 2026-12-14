@@ -1732,6 +1732,8 @@ test('lang: ?ns= answers only those namespaces; the page carries the boot share'
     $split = method_exists(\FluxFiles\I18n::class, 'parseNs');   // false: a core at the floor, whole files only
     $html = (string) (new FluxFilesController())->publicIndex()->content;
     assertEqual($split, str_contains($html, '"partial":true'), 'boot share injected');
+    // A core without UiHtml serves the page as written.
+    assertEqual(!class_exists(\FluxFiles\UiHtml::class), str_contains($html, '<!--'), 'comments stripped');
     assertEqual(!$split, str_contains($html, '"rule_delete"'), 'the deferred strings are not on the page');
     $lang = function (array $query): array {
         $GLOBALS['SMOKE_REQ'] = new Request('GET', $query);

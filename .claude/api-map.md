@@ -28,7 +28,7 @@ own endpoint enforces.
 
 ## Public Routes
 
-- `GET /public/index.html` (also `GET /public` and `GET /public/`): serves the UI with injected locale data (and `window.__FM_SSO__` / demo boot data when enabled).
+- `GET /public/index.html` (also `GET /public` and `GET /public/`): serves the UI with injected locale data (and `window.__FM_SSO__` / demo boot data when enabled), without the source's HTML comments and indentation (`UiHtml::compact()`, off under `FLUXFILES_DEBUG`).
 - `GET /api/fm/lang`: list available locales.
 - `GET /api/fm/lang/{locale}[?ns=a,b]`: fetch locale messages. Without `ns`, the whole file. With `ns` (comma-separated namespace names, `[a-z][a-z0-9_]*`, at most 64 and 512 characters, else 400), only those, English filling any key the locale lacks, plus `_meta.partial: true`; the name `boot` is the share the UI page carries (`I18n::LAZY_NAMESPACES`). Unknown names are left out. `Cache-Control: no-cache`. Proxied by Laravel/WordPress.
 - `GET /api/fm/stream?token=<stream-token>`: gated media stream (Range-capable). Authenticated by a per-file stream token (not the main JWT), since `<video>`/`<audio>` can't send headers. Serves files on a `private => true` local disk (`FLUXFILES_LOCAL_PRIVATE=true`) and SFTP disks (no static/presigned URL exists for SFTP). Own rate bucket `FLUXFILES_STREAM_RATE_LIMIT` (300/min per token `sub`); a stored `_variants/*.webp` counts against `FLUXFILES_THUMB_RATE_LIMIT` (1200/min) instead.

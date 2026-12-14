@@ -2910,6 +2910,10 @@ class FluxFilesController
         }
 
         $html = file_get_contents($path);
+        // As core's /public route; a core without UiHtml serves the page as written.
+        if (!self::uiDebug() && class_exists(\FluxFiles\UiHtml::class)) {
+            $html = \FluxFiles\UiHtml::compact($html);
+        }
         $html = self::rewriteUiAssets($html, $base . '/assets', self::uiDebug());
         $html = self::injectLocale($html, $base . '/lang', (string) config('fluxfiles.locale', ''));
 

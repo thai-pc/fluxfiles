@@ -171,6 +171,9 @@ PY
 # theme snippet becomes wp_print_inline_script_tag(); the default-locale line is
 # dropped (the real one is the `before` data of the fm.js handle). The build fails
 # when a literal tag survives, so a new tag in core's page cannot slip through.
+# Comments and indentation go first, as core's /public route does at request time.
+php -r 'require $argv[1]; file_put_contents($argv[2], FluxFiles\UiHtml::compact(file_get_contents($argv[2])));' \
+    -- "$CORE_DIR/api/UiHtml.php" "$PLUGIN_DIR/public/index.html"
 python3 - "$PLUGIN_DIR/public/index.html" "$PLUGIN_DIR/templates/ui-index.php" <<'PY'
 import re, sys
 html = open(sys.argv[1], 'rb').read().decode('utf-8')

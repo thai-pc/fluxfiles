@@ -3483,6 +3483,11 @@ class FluxFilesApi
         if ($html === false) {
             return null;
         }
+        // Comments and indentation are for authors. A release build's template has had this
+        // applied by build-wordpress.sh.
+        if (class_exists(\FluxFiles\UiHtml::class)) {
+            $html = \FluxFiles\UiHtml::compact($html);
+        }
         $capture = static function (callable $print): string {
             ob_start();
             $print();

@@ -144,6 +144,11 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
     // Prefer the pre-minified fm.min.js / fm.min.css (built by scripts/build-ui.sh and
     // committed) when present; FLUXFILES_DEBUG=1 serves the readable sources instead.
     $debugUi = in_array(strtolower((string) ($_ENV['FLUXFILES_DEBUG'] ?? '')), ['1', 'true', 'yes', 'on'], true);
+    // Comments and indentation are for authors. Before the injections below, whose targets
+    // it keeps.
+    if (!$debugUi) {
+        $html = \FluxFiles\UiHtml::compact($html);
+    }
     $assetFile = static function (string $file) use ($debugUi): string {
         $min = preg_replace('/\.(js|css)$/', '.min.$1', $file);
         return (!$debugUi && is_file(__DIR__ . '/../assets/' . $min)) ? $min : $file;
