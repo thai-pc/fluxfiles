@@ -2565,6 +2565,15 @@
       }
       return { id, actions: copies };
     }
+    function warnDeferredLabels(list2) {
+      const messages = window.__FM_LOCALE__?.messages;
+      if (!messages?._meta?.partial) return;
+      for (const { id, label } of list2) {
+        if (typeof label.split(".").reduce((o, k) => o?.[k], messages) !== "string") {
+          console.warn('[FluxFiles] register(): the page does not carry the label "' + label + '" of action "' + id + '"');
+        }
+      }
+    }
     function register(def) {
       let accepted = null;
       try {
@@ -2575,6 +2584,7 @@
         console.warn("[FluxFiles] register(): refused", def);
         return false;
       }
+      warnDeferredLabels(accepted.actions);
       modules.add(accepted.id);
       actions2.push(...accepted.actions);
       return true;

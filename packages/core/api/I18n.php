@@ -181,7 +181,14 @@ class I18n
                 $out[$ns] = $all[$ns];
             }
         }
-        $out['_meta'] = ($all['_meta'] ?? []) + ['partial' => true];
+        // Locale and direction are never borrowed from English: a locale file without its own
+        // is the requested code, left to right.
+        $own = $this->translations['_meta'] ?? [];
+        $out['_meta'] = [
+            'locale'    => $own['locale'] ?? $this->locale,
+            'direction' => $own['direction'] ?? 'ltr',
+            'partial'   => true,
+        ] + ($all['_meta'] ?? []);
         return $out;
     }
 

@@ -21,9 +21,11 @@ final class UiHtml
     public static function compact(string $html): string
     {
         // What neither pass may look into: a raw-text element with its content, or one tag.
-        $keep = '(?:<(script|style|textarea|pre)(?=[\s/>])' . self::ATTRS . '>.*?</\1\s*+>'
+        $keep = '(?:<(script|style|textarea|pre)(?=[\s/>])' . self::ATTRS . '>.*?(?:</\1\s*+>|\z)'
             . '|<(?:[a-z/]|!(?!--))' . self::ATTRS . '>)(*SKIP)(*F)';
-        $out = preg_replace('~' . $keep . '|<!--.*?-->~si', '', $html);
+        // `<!-->` and `<!--->` are whole comments. A comment that is never closed stays, and
+        // the search for its end is not repeated from every `<!--` after it.
+        $out = preg_replace('~' . $keep . '|<!--(?:-?>|.*?(?:-->|\z(*SKIP)(*F)))~si', '', $html);
         if ($out !== null) {
             $out = preg_replace('~' . $keep . '|[ \t\r]*+\n[ \t\r\n]*+~si', "\n", $out);
         }

@@ -53,11 +53,24 @@ export function createModules(chunkVers, reserved) {
         return { id, actions: copies };
     }
 
+    // A label is painted before the chunk loads. When the page carries a partial pack
+    // (I18n::LAZY_NAMESPACES) a key that is not in it shows raw until then.
+    function warnDeferredLabels(list) {
+        const messages = window.__FM_LOCALE__?.messages;
+        if (!messages?._meta?.partial) return;
+        for (const { id, label } of list) {
+            if (typeof label.split('.').reduce((o, k) => o?.[k], messages) !== 'string') {
+                console.warn('[FluxFiles] register(): the page does not carry the label "' + label + '" of action "' + id + '"');
+            }
+        }
+    }
+
     // All of a definition is accepted or none of it. Never throws: a bad one must not stop the boot.
     function register(def) {
         let accepted = null;
         try { accepted = accept(def); } catch (_) { /* a throwing getter or proxy: refused */ }
         if (!accepted) { console.warn('[FluxFiles] register(): refused', def); return false; }
+        warnDeferredLabels(accepted.actions);
         modules.add(accepted.id);
         actions.push(...accepted.actions);
         return true;

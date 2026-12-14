@@ -84,7 +84,8 @@ FluxFilesUI.register({
   own checks in every case; this only decides what the UI offers.
 - `label` is shown before the chunk loads, so it has to be one of the strings the
   page carries: any key outside `I18n::LAZY_NAMESPACES`, or one listed there for its
-  namespace. The rest of such a namespace arrives with the chunk.
+  namespace. The rest of such a namespace arrives with the chunk. `register()` still
+  accepts a definition with another key, and logs a console warning that names it.
 - Ids and `module` are lowercase letters, digits and `-`; `claim` is an `allow_*`
   claim. A definition that breaks any rule, or that has a field not listed above
   (in the definition or in an action), is refused as a whole: `register()` returns
