@@ -13,7 +13,14 @@ declare(strict_types=1);
 
 $root = dirname(__DIR__, 2);
 $core = $root . '/packages/core';
-$opts = getopt('', ['ui:', 'budget:']);
+// Not getopt(): it skips a flag it does not know, and `--ui=` from an unset variable.
+$opts = [];
+foreach (array_slice($argv, 1) as $arg) {
+    if (!preg_match('/\A--(ui|budget)=(.+)\z/s', $arg, $m)) {
+        fail("unknown or empty argument '{$arg}' (use --ui=path or --budget=path)");
+    }
+    $opts[$m[1]] = $m[2];
+}
 $budgetFile = $opts['budget'] ?? __DIR__ . '/budget.json';
 $budget = json_decode((string) @file_get_contents($budgetFile), true);
 if (!is_array($budget)) {
@@ -24,6 +31,33 @@ function fail(string $message): void
 {
     fwrite(STDERR, "budget: {$message}\n");
     exit(1);
+}
+
+/** A missing or empty file would measure as next to nothing and pass. */
+function asset(string $path): string
+{
+    $body = is_file($path) ? (string) file_get_contents($path) : '';
+    if ($body === '') {
+        fail("{$path} is missing or empty (bash scripts/build-ui.sh)");
+    }
+    return $body;
+}
+
+/** The `src` of every <script> element that has one, in any quoting, without its query string. */
+function scriptSources(string $html): array
+{
+    preg_match_all('~<script(?=[\s/>])((?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+)>.*?(?:</script\s*+>|\z)~si', $html, $tags);
+    $sources = [];
+    foreach ($tags[1] as $attributes) {
+        preg_match_all('~([^\s/>"\'=]++)(?:\s*+=\s*+(?|"([^"]*+)"|\'([^\']*+)\'|([^\s>]++)))?~', $attributes, $attrs, PREG_SET_ORDER);
+        foreach ($attrs as $attr) {
+            if (strtolower($attr[1]) === 'src') {
+                $sources[] = explode('?', $attr[2] ?? '')[0];
+                break;
+            }
+        }
+    }
+    return $sources;
 }
 
 /** Prints the table (also into the GitHub job summary) and says whether every row is within its limit. */
@@ -101,16 +135,16 @@ if (isset($opts['ui'])) {
 $html = servedPage($core);
 
 // The budget names every script of the first load: a new one must not slip past it.
-preg_match_all('~<script\b[^>]*\bsrc="([^"?]*)~', $html, $m);
+$loaded = scriptSources($html);
 $scripts = ['fm.min.js' => 'fm.min.js', 'alpine.min.js' => 'vendor/alpine/alpine.min.js'];
 $expected = array_map(static fn(string $f): string => '../assets/' . $f, array_values($scripts));
-if ($m[1] !== $expected) {
-    fail('the page loads ' . implode(', ', $m[1]) . ' but the budget covers ' . implode(', ', $expected) . '. Update scripts/perf/budget.php and budget.json.');
+if ($loaded !== $expected) {
+    fail('the page loads ' . implode(', ', $loaded) . ' but the budget covers ' . implode(', ', $expected) . '. Update scripts/perf/budget.php and budget.json.');
 }
 
 $sizes = ['index.html' => strlen((string) gzencode($html, 9))];
 foreach ($scripts as $name => $file) {
-    $sizes[$name] = strlen((string) gzencode((string) file_get_contents("{$core}/assets/{$file}"), 9));
+    $sizes[$name] = strlen((string) gzencode(asset("{$core}/assets/{$file}"), 9));
 }
 $sizes['total'] = array_sum($sizes);
 

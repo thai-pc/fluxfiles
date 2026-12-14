@@ -28,8 +28,6 @@ entry's `> Released:` line names the exact tags it shipped.
 - The language menus and the About dialog read one list of UI languages instead of three copies of it. Nothing looks or behaves differently.
 
 ### Fixed
-- A custom language file without `_meta.locale` was reported as English when the UI switched to it or fetched a panel's strings.
-- The page compaction read `<!-->` as the start of a longer comment, and took seconds on many unclosed `<script>` tags. The shipped page had neither.
 - After a switch of user, tenant or server, a running multipart or resumable upload stops before its next request, a long optimize batch sends no further files, and a zip download, extract, optimize or host-API crop that answers late is ignored. A request or plain upload whose `401` arrives after the switch is no longer repeated under the new token, and neither is the plain upload that stands in for a missing resumable-upload endpoint.
 - Replace in the crop editor could use the previous image's size when pressed before the new image had loaded.
 - After a switch of user, tenant or server, the watermark editor no longer keeps the previous user's logo and text, the URL import dialog drops the typed URL, and a crop, watermark or import from the editors or the dialog that finishes late shows nothing and sends no event.
