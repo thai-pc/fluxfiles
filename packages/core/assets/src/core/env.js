@@ -20,6 +20,9 @@ export function createEnv() {
         // and the chunks that have one open are closed when the disk is left.
         _moduleSeq: 0,
         _moduleChunks: new Set(),
+        // Deferred namespaces fetched whole, and the newest language switch (core/i18n.js).
+        _fullNs: new Set(),
+        _localeSeq: 0,
         LOCALE: window.__FM_LOCALE__ || { locale: 'en', dir: 'ltr', messages: {} },
     };
 }

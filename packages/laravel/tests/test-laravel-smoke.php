@@ -1728,6 +1728,29 @@ if (!function_exists('request')) {
     function request() { return $GLOBALS['SMOKE_REQ'] ?? null; }
 }
 
+test('lang: ?ns= answers only those namespaces; the page carries the boot share', function () {
+    $split = method_exists(\FluxFiles\I18n::class, 'parseNs');   // false: a core at the floor, whole files only
+    $html = (string) (new FluxFilesController())->publicIndex()->content;
+    assertEqual($split, str_contains($html, '"partial":true'), 'boot share injected');
+    assertEqual(!$split, str_contains($html, '"rule_delete"'), 'the deferred strings are not on the page');
+    $lang = function (array $query): array {
+        $GLOBALS['SMOKE_REQ'] = new Request('GET', $query);
+        $res = (new FluxFilesController())->langGet('vi')->getData();
+        unset($GLOBALS['SMOKE_REQ']);
+        return $res;
+    };
+    $some = $lang(['ns' => 'retention'])['data']['messages'] ?? [];
+    assertTrue(isset($some['retention']['rule_delete']), 'the asked namespace, whole');
+    assertTrue(isset($lang([])['data']['messages']['common']), 'no ns → the whole file');
+    if (!$split) {
+        return;
+    }
+    assertEqual(['retention', '_meta'], array_keys($some), 'only the asked namespace');
+    foreach (['../en', 'a,,b', '', ['x']] as $bad) {
+        assertEqual('Invalid ns parameter', $lang(['ns' => $bad])['error'] ?? null, 'refused: ' . json_encode($bad));
+    }
+});
+
 test('L8: the X-Accel target is percent-encoded per segment by the shared endpoint', function () {
     assertEqual('/internal/a%20b/50%25%20off%3F%23.pdf', \FluxFiles\MediaEndpoint::xaccelUri('/internal/', 'a b/50% off?#.pdf'), 'segments encoded');
     $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');

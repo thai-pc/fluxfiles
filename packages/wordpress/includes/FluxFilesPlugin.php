@@ -674,6 +674,32 @@ HTACCESS;
     }
 
     /**
+     * The translations the UI page carries: the boot share when core can send the rest
+     * later (`?ns=`), else the whole locale.
+     */
+    public static function uiMessagesJson(\FluxFiles\I18n $i18n): string
+    {
+        return method_exists($i18n, 'toBootJson') ? $i18n->toBootJson() : $i18n->toJson();
+    }
+
+    /**
+     * The `?ns=` answer of the lang route: the named namespaces only. Null when there is
+     * no `ns` to apply (absent, or a core that only knows whole files); false when the
+     * value is refused.
+     *
+     * @param mixed $ns
+     * @return array<string,mixed>|false|null
+     */
+    public static function uiLangSubset(string $langDir, string $locale, $ns)
+    {
+        if ($ns === null || !method_exists(\FluxFiles\I18n::class, 'parseNs')) {
+            return null;
+        }
+        $names = \FluxFiles\I18n::parseNs($ns);
+        return $names === null ? false : (new \FluxFiles\I18n($langDir, $locale))->subset($names);
+    }
+
+    /**
      * The public URL of a bundled recipient page (share.html / intake.html), with the
      * one-shot token attached.
      *

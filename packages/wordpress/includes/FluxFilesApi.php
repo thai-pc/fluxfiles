@@ -3550,7 +3550,7 @@ class FluxFilesApi
         $dir = $i18n->direction();
         $localeJs = 'window.__FM_LOCALE__ = { locale: ' . json_encode($locale)
             . ', dir: ' . json_encode($dir)
-            . ', messages: ' . $i18n->toJson() . ' };';
+            . ', messages: ' . FluxFilesPlugin::uiMessagesJson($i18n) . ' };';
 
         // The page's own asset URLs are absolute against our /assets/ route (a relative
         // `../assets/` breaks under WP's ?rest_route=… query form), each with a
@@ -3844,7 +3844,12 @@ class FluxFilesApi
         if ($real === false || strpos($real, realpath($langDir)) !== 0 || !is_file($real)) {
             return $this->error('Locale not found', 404);
         }
-        $data = json_decode((string) file_get_contents($real), true);
+        // `?ns=a,b` (core's lang route): only those namespaces.
+        $data = FluxFilesPlugin::uiLangSubset($langDir, $locale, $request->get_param('ns'));
+        if ($data === false) {
+            return $this->error('Invalid ns parameter', 400);
+        }
+        $data = $data ?? json_decode((string) file_get_contents($real), true);
         if (!is_array($data)) {
             return $this->error('Invalid locale file', 500);
         }

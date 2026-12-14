@@ -25,6 +25,9 @@
       // and the chunks that have one open are closed when the disk is left.
       _moduleSeq: 0,
       _moduleChunks: /* @__PURE__ */ new Set(),
+      // Deferred namespaces fetched whole, and the newest language switch (core/i18n.js).
+      _fullNs: /* @__PURE__ */ new Set(),
+      _localeSeq: 0,
       LOCALE: window.__FM_LOCALE__ || { locale: "en", dir: "ltr", messages: {} }
     };
   }
@@ -285,23 +288,55 @@
       get i18nReady() {
         return this._i18nForceReady || Object.keys(this._messages || {}).length > 0;
       },
+      // The page carries a partial pack (_meta.partial): the boot strings. The others are
+      // fetched with the chunk that shows them (lib/namespaces.js). A pack without the
+      // flag holds everything, which is also what a server without `?ns=` answers.
       async switchLocale(newLocale) {
+        const seq = ++env._localeSeq;
         if (newLocale === this.locale && Object.keys(this._messages).length > 1) return;
         try {
-          const res = await fetch(this.joinUrl("/api/fm/lang/" + encodeURIComponent(newLocale)));
-          if (!res.ok) return;
-          const json = await res.json();
-          const data = json.data;
-          if (data && data.messages) {
-            this._messages = data.messages;
-            this.locale = data.locale;
-            this.direction = data.dir;
-            document.documentElement.dir = data.dir;
-            document.documentElement.lang = data.locale;
-          }
+          let data, want;
+          do {
+            want = this._messages?._meta?.partial ? [...env._fullNs] : null;
+            data = await this._fetchMessages(newLocale, want && ["boot", ...want]);
+            if (seq !== env._localeSeq) return;
+          } while (want && data.messages._meta?.partial && env._fullNs.size > want.length);
+          this._messages = data.messages;
+          this.locale = data.locale;
+          this.direction = data.dir;
+          document.documentElement.dir = data.dir;
+          document.documentElement.lang = data.locale;
         } catch (err) {
           console.error("FluxFiles: switchLocale failed", err);
         }
+      },
+      // Resolves once these namespaces are whole in the current language; throws when
+      // they cannot be fetched, so a panel is never rendered with raw keys.
+      async ensureNamespaces(names) {
+        for (; ; ) {
+          const want = names.filter((n) => !env._fullNs.has(n));
+          if (!want.length || !this._messages?._meta?.partial) return;
+          const locale = this.locale;
+          const data = await this._fetchMessages(locale, want);
+          if (this.locale !== locale) continue;
+          if (!data.messages._meta?.partial) {
+            this._messages = data.messages;
+            return;
+          }
+          for (const n of want) {
+            this._messages[n] = data.messages[n];
+            env._fullNs.add(n);
+          }
+        }
+      },
+      // `names` null = the whole locale file.
+      async _fetchMessages(locale, names) {
+        const res = await fetch(this.joinUrl("/api/fm/lang/" + encodeURIComponent(locale) + (names ? "?ns=" + names.join(",") : "")));
+        const data = res.ok ? (await res.json()).data : null;
+        if (!data?.messages || (names || []).some((n) => n !== "boot" && !data.messages[n])) {
+          throw new Error("messages for " + locale + " failed to load");
+        }
+        return data;
       },
       // Trusted parent origin (set on first FM_CONFIG message)
       _parentOrigin: null
@@ -4768,17 +4803,38 @@
     };
   }
 
+  // src/lib/namespaces.js
+  var CHUNK_NS = {
+    "audit": ["audit", "compliance", "retention"],
+    "doctor": ["ai_test", "doctor"],
+    "editor": ["editor"],
+    "legal-hold": ["legal_hold"],
+    "link-create": ["intake", "links", "notify", "share"],
+    "links": ["intake", "links", "notify", "share"],
+    "mod-ai-vision": ["aivision"],
+    "mod-backup": ["backup"],
+    "mod-ocr": ["ocr"],
+    "mod-virus": ["virus"],
+    "retention": ["retention"],
+    "trash": ["trash"],
+    "url-import": ["import"],
+    "usage": ["license", "usage"],
+    "versions": ["versions"],
+    "watermark": ["watermark"]
+  };
+
   // src/core/features.js
   function features(loader) {
     return {
-      // Resolves true once the chunk is loaded and mixed in, false (after a toast) when it
-      // could not be fetched. A failure is not cached, so the next attempt retries.
+      // Resolves true once the chunk and its translations (lib/namespaces.js) are loaded
+      // and mixed in, false (after a toast) when either could not be fetched. A failure is not cached, so the next attempt retries.
       // `need` names the members the caller is about to use: a chunk that lacks one (an old
       // cached chunk next to a newer fm.js, or the reverse) fails the same way a 404 does.
       async ensureFeature(name, need = []) {
         const scope = { $root: this.$root };
         try {
-          loader.apply(scope, name, await loader.load(name));
+          const [def] = await Promise.all([loader.load(name), this.ensureNamespaces(CHUNK_NS[name] || [])]);
+          loader.apply(scope, name, def);
           for (const m of need) if (this[m] === void 0) throw new Error("UI chunk " + name + " lacks " + m);
           return true;
         } catch (e) {

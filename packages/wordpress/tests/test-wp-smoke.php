@@ -5165,6 +5165,15 @@ test('the build\'s template transform produces a page uiPageHtml() can include; 
     assertTrue(is_string($html) && strpos($html, '<!--scripts-->') !== false && strpos($html, '<!--styles-->') !== false && strpos($html, '<!--inline-script-->') !== false && strpos($html, 'ABSPATH') === false, 'the built template includes and prints the handles');
     assertTrue(stripos($html, '<script') === false, 'no literal script tag in the included page');
     @unlink("$tmp/t.py"); @unlink("$tmp/ui-index.php"); @rmdir($tmp);
+    // The lang route: `?ns=` answers only those namespaces (core's I18n::subset).
+    $lang = static fn(array $query) => (new FluxFilesApi())->serveLangMessages(new WP_REST_Request([], $query));
+    $some = $lang(['locale' => 'vi', 'ns' => 'retention'])->get_data()['data']['messages'] ?? [];
+    assertTrue(isset($some['retention']['rule_delete']), 'the asked namespace, whole');
+    assertTrue(isset($lang(['locale' => 'vi'])->get_data()['data']['messages']['common']), 'no ns → the whole file');
+    if (method_exists(\FluxFiles\I18n::class, 'parseNs')) {   // a core at the floor knows whole files only
+        assertEqual(['retention', '_meta'], array_keys($some), 'only the asked namespace');
+        assertEqual(400, $lang(['locale' => 'vi', 'ns' => '../en'])->get_status(), 'a path is refused');
+    }
     // N6: core's tag is <html lang="en" translate="no">; the locale must land on it.
     $i18n = new \FluxFiles\I18n(FluxFilesPlugin::corePath('lang'), 'ar');
     assertEqual('rtl', $i18n->direction(), 'ar is RTL');

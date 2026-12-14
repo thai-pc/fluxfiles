@@ -2878,7 +2878,18 @@ class FluxFilesController
             return $this->error('Locale not found', 404);
         }
 
-        $data = json_decode(file_get_contents($path), true);
+        // `?ns=a,b` (core's lang route): only those namespaces. A core without
+        // I18n::subset() answers the whole file, which the UI accepts.
+        $ns = function_exists('request') && request() !== null ? request()->query('ns') : null;
+        if ($ns !== null && method_exists(\FluxFiles\I18n::class, 'parseNs')) {
+            $names = \FluxFiles\I18n::parseNs($ns);
+            if ($names === null) {
+                return $this->error('Invalid ns parameter', 400);
+            }
+            $data = (new \FluxFiles\I18n($this->fluxfilesBasePath() . '/lang', $locale))->subset($names);
+        } else {
+            $data = json_decode(file_get_contents($path), true);
+        }
 
         return $this->ok([
             'locale'   => $data['_meta']['locale'] ?? $locale,
@@ -2980,7 +2991,8 @@ class FluxFilesController
         $flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
         $injection = 'window.__FM_LOCALE__ = { locale: ' . json_encode($i18n->locale(), $flags)
             . ', dir: ' . json_encode($i18n->direction(), $flags)
-            . ', messages: ' . $i18n->toJson() . ' };';
+            // The boot strings only, when core can send the rest later (`?ns=`).
+            . ', messages: ' . (method_exists($i18n, 'toBootJson') ? $i18n->toBootJson() : $i18n->toJson()) . ' };';
         $html = str_replace(
             "window.__FM_LOCALE__ = window.__FM_LOCALE__ || { locale: 'en', dir: 'ltr', messages: {} };",
             $injection,
