@@ -519,10 +519,17 @@ test('doctor warns about a leftover web-served _fluxfiles and about files in bot
     assertEqual(['old_bookkeeping', 'two_local_roots'], $ids($disks), 'both hold files');
     // The old root still in use is the exposure check's business, not a leftover.
     assertEqual(['two_local_roots'], $ids(['local' => ['driver' => 'local', 'root' => $linked]]), 'old root active');
-    // Another disk still using the old directory (or one around it) is never "delete me".
-    foreach ([$linked, dirname($linked, 2)] as $used) {
+    // A disk rooted inside the old directory still uses it; one rooted above it keeps
+    // the warning, without the advice to delete.
+    mkdir("$linked/sub", 0755, true);
+    foreach ([$linked, "$linked/sub"] as $used) {
         assertEqual(false, in_array('old_bookkeeping', $ids($disks + ['docs' => ['driver' => 'local', 'root' => $used]]), true), "in use: $used");
     }
+    rmdir("$linked/sub");
+    $above = \FluxFiles\Laravel\Doctor::leftoverChecks(
+        $disks + ['docs' => ['driver' => 'local', 'root' => dirname($linked, 2)]], "$tmp/storage", "$tmp/public");
+    assertEqual('old_bookkeeping', $above[0]['id'], 'disk rooted above: still warned');
+    assertTrue(!str_contains($above[0]['fix'], 'delete'), 'disk rooted above: no delete advice');
     unlink("$linked/a.txt");
     rmdir("$linked/_fluxfiles");
     assertEqual([], $ids($disks), 'clean');

@@ -2378,11 +2378,12 @@ class StorageMetadataHandler implements
     /**
      * Hold `H` and target `P` overlap when they are the same path, `H` is an
      * ancestor of `P`, or — bidirectional only — `P` is an ancestor of `H`.
-     * Case-INSENSITIVE on purpose: on a case-insensitive filesystem (macOS/
-     * Windows local disks) `Contracts/a.pdf` and `contracts/a.pdf` are one file,
-     * so an exact compare would let a differently-cased path slip past the hold.
-     * Over-blocking a same-letters sibling on a case-sensitive disk is the safe
-     * side. Shared with the DB backend so the two can never diverge.
+     * Compared on canonicalHoldPath(), so case-INSENSITIVE on purpose: on a
+     * case-insensitive filesystem (macOS/Windows local disks) `Contracts/a.pdf`
+     * and `contracts/a.pdf` are one file, so an exact compare would let a
+     * differently-cased path slip past the hold. Over-blocking a same-letters
+     * sibling on a case-sensitive disk is the safe side. Shared with the DB
+     * backend so the two can never diverge.
      */
     public static function holdPathOverlaps(string $holdPath, string $scopedPath, bool $bidirectional): bool
     {
@@ -2405,12 +2406,29 @@ class StorageMetadataHandler implements
     }
 
     /**
-     * Lower-cased path with the same dot-segment handling as Claims::scopePath()
-     * (backslash is a separator, "." / ".." / empty segments dropped), so every
-     * spelling of the root ('', '/', '.', './', '..', '\\') is the same '' and
-     * a hand-edited or migrated hold path cannot dodge the comparison.
+     * Comparison form of a hold or target path: holdSegments(), each folded the way
+     * a case-insensitive filesystem compares names (ReservedPaths::fold()) and,
+     * when ext-intl is there, in one Unicode normalization form. For comparisons
+     * only. A local disk does not depend on intl for this: Files\AccessPolicy also
+     * looks at the entry the path opens.
      */
     public static function canonicalHoldPath(string $path): string
+    {
+        return implode('/', array_map(static function (string $segment): string {
+            $folded = self::decomposed(ReservedPaths::fold(self::decomposed($segment)));
+            return $folded !== '' ? $folded : $segment;
+        }, self::holdSegments($path)));
+    }
+
+    /**
+     * Path segments with the same dot-segment handling as Claims::scopePath()
+     * (backslash is a separator, "." / ".." / empty segments dropped), so every
+     * spelling of the root ('', '/', '.', './', '..', '\\') is the same [] and
+     * a hand-edited or migrated hold path cannot dodge the comparison.
+     *
+     * @return list<string>
+     */
+    public static function holdSegments(string $path): array
     {
         $parts = [];
         foreach (explode('/', str_replace(["\0", '\\'], ['', '/'], $path)) as $seg) {
@@ -2418,7 +2436,17 @@ class StorageMetadataHandler implements
                 $parts[] = $seg;
             }
         }
-        return mb_strtolower(implode('/', $parts), 'UTF-8');
+        return $parts;
+    }
+
+    /** NFD, or $name unchanged without ext-intl or for bytes that are not UTF-8. */
+    private static function decomposed(string $name): string
+    {
+        if (!class_exists(\Normalizer::class)) {
+            return $name;
+        }
+        $out = \Normalizer::normalize($name, \Normalizer::FORM_D);
+        return is_string($out) ? $out : $name;
     }
 
     private function saveHolds(string $disk, array $all): void

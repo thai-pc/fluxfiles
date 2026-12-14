@@ -582,7 +582,7 @@ class FileManager
     public function isHeld(string $disk, string $key): bool
     {
         $this->access()->assertDisk($disk);
-        return $this->ctx->meta->holdBlocking($disk, $key) !== null;
+        return $this->access()->blockingHold($disk, $key) !== null;
     }
 
     /**

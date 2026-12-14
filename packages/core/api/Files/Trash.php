@@ -391,7 +391,7 @@ final class Trash
         // (purgeTrash() checks the same key) — restoring is a relocation of the
         // held record, refused like move()'s source. Source-side only, as in
         // move(): the target can't exist yet (assertTargetAvailable below).
-        $this->access->assertNoActiveHold($disk, $origin);
+        $this->access->assertNoActiveHold($disk, $origin, false);
 
         // Restore is a relocation out of the trash, so it gets the same
         // extension rules as rename/move/copy. Without them a caller could
@@ -618,7 +618,7 @@ final class Trash
         // A hold binds to the tenant-visible path, so it must still apply after
         // the file has been soft-deleted — check the trash entry's ORIGINAL key,
         // not the internal _fluxfiles/trash/<id>/… path it currently lives at.
-        $this->access->assertNoActiveHold($disk, (string) ($entry['original_key'] ?? ''));
+        $this->access->assertNoActiveHold($disk, (string) ($entry['original_key'] ?? ''), false);
 
         $fs = $this->ctx->disks->disk($disk);
         // Permanent delete → the version history (Versioning module) goes too,

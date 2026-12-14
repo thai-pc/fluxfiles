@@ -166,7 +166,7 @@ final class ModuleHost
     public function isHeld(string $disk, string $key): bool
     {
         $this->fm->access()->assertDisk($disk);
-        return $this->meta->holdBlocking($disk, $key) !== null;
+        return $this->fm->access()->blockingHold($disk, $key) !== null;
     }
 
     // ── Storage ─────────────────────────────────────────────────────────────
