@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 1.3.14
+Stable tag: 1.3.15
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -186,6 +186,14 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.15 =
+* Security: reserved file and folder names, and blocked file types, are matched more strictly.
+* Security: legal holds apply to the file or folder itself and are matched more strictly.
+* Fix: on S3 and R2, non-English titles, alt text, captions and tags are no longer read back as encoded text, long metadata no longer makes the save fail, and captions with line breaks can be saved. Do not edit metadata with an older version of the plugin after this update: long text could be cut.
+* Fix: after switching account or disk, dialogs, uploads and late answers from the previous one are dropped.
+* Improvement: the file manager loads less on first open; panels, editors and translations are fetched when used.
+* Updates the bundled FluxFiles core to 1.15.0.
 
 = 1.3.14 =
 * Fix (data loss): saving a title, alt text or caption no longer erases the file's tags or the other fields that were not edited.
@@ -420,6 +428,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.15 =
+Security update: stricter matching of reserved names and legal holds. Fixes non-English file details on S3/R2 (do not edit them with an older version afterwards). Bundles core 1.15.0.
 
 = 1.3.14 =
 Fixes data loss: metadata saves erasing tags, editor and permissions writes landing on the wrong file, and unconfirmed permanent delete. Security updates for phpseclib and Guzzle. Bundles core 1.14.0.

@@ -6,7 +6,32 @@ release tag (`core-vX.Y.Z`, `react-vX.Y.Z`, `wordpress-vX.Y.Z`, …). The `[X.Y.
 headings below are this changelog's own entry counter, **not** a package version: each
 entry's `> Released:` line names the exact tags it shipped.
 
-## [Unreleased]
+## [1.0.86] — 2026-12-14
+
+> Released: `core-v1.15.0`, `laravel-v1.3.0`, `wordpress-v1.3.15` (bundles core 1.15.0).
+
+**Security fixes, upgrade recommended.**
+
+- **Laravel:** new installs keep the default `local` disk, including FluxFiles' own records, outside the web root. **Existing installs are not changed by the update and need the steps below.**
+- Reserved file and folder names, and blocked file types, are matched more strictly.
+- Legal holds apply to the file or folder itself and are matched more strictly.
+
+**Laravel: if you already run FluxFiles, do this.** An install whose `local` disk is under `storage/app/public` or `public/` keeps that directory and its file URLs, so its `_fluxfiles/` folder (activity log, file index, metadata, trashed files) **stays downloadable until you act**.
+
+1. Update both packages: `composer update fluxfiles/laravel fluxfiles/fluxfiles`.
+2. Run `php artisan fluxfiles:doctor`.
+3. Then either [block `_fluxfiles/` at the web server](packages/laravel/README.md#keep-_fluxfiles-off-the-web) (keeps files and URLs as they are), or [move the disk outside the web root](packages/laravel/README.md#moving-an-existing-install-outside-the-web-root) (old `/storage/...` URLs then need the redirect shown there; with a published `config/fluxfiles.php`, also edit the `local` disk as described).
+4. Run `fluxfiles:doctor` again until it reports no problem.
+
+**Upgrade notes.**
+
+- **S3/R2 and downgrading:** metadata headers are written in a new ASCII form. **Do not edit metadata on an older core after upgrading**: saving there can permanently cut long non-English text (details under Compatibility).
+- On a local disk with an active legal hold, a change that names an existing file with a different letter case or Unicode form is now refused with `path_case_mismatch`.
+- Laravel: in your own code read disks with `FluxFiles\Laravel\LocalDisk::disks()`; in a newly published config the `local` disk's `root` and `url` are `null` unless `FLUXFILES_LOCAL_ROOT` is set. New installs must persist `storage/app/fluxfiles`.
+- The UI now ships more of itself in `assets/ui/`: deploy the whole `assets/` directory.
+- PHP floor unchanged (8.1). No storage migration, no new claim or environment variable.
+
+**Also new:** a much lighter first load (panels, editors and translations are fetched when used), faster legal-hold checks, and fixes for non-English titles and tags on S3/R2 and for switching accounts or disks while something is loading.
 
 ### Security
 - **Laravel: the default `local` disk exposed `_fluxfiles/`** (audit log, file index, metadata and trashed files) to anonymous requests once `storage:link` had run, on nginx, `php artisan serve` and Apache without `AllowOverride`. New installs now keep the disk outside the web root. **Existing installs are not moved and stay exposed until you act:** run `php artisan fluxfiles:doctor`, then deny `_fluxfiles` at the web server or move the files, both described in the [Laravel README](packages/laravel/README.md#keep-_fluxfiles-off-the-web).
@@ -15,11 +40,6 @@ entry's `> Released:` line names the exact tags it shipped.
 ### Changed
 - **Legal-hold checks are fast again.** With an active hold on a local disk, bulk operations in large folders (delete, trash, retention, unzip over existing files) no longer read the whole folder once per item, matching many holds costs less, and one check reads the hold manifest once instead of up to five times. What is refused is unchanged where a rename updates a file's change time (ext4, XFS, APFS and the like). HFS+, exFAT and FAT32 do not: there, if something other than FluxFiles' file operations renames a file during a request that already listed its folder, the old spelling can still be accepted. Held files stay refused either way. On Windows the folder is still read for every item.
 - Laravel, new installs only: the `local` disk defaults to `storage/app/fluxfiles/uploads`, with permanent public URLs under `/fluxfiles-media/` served by the package (no `storage:link` needed). An install with files in `storage/app/public/fluxfiles/uploads`, or whose published config names a root, keeps its directory and URLs. `php artisan fluxfiles:doctor` warns about a leftover web-served `_fluxfiles/` and about files in both default directories. Persist `storage/app/fluxfiles` in deployments. In a config published from now on, `disks.local.root` and `url` are `null` unless `FLUXFILES_LOCAL_ROOT` is set; read `FluxFiles\Laravel\LocalDisk::disks()` if your own code needs the resolved values.
-
-### Added
-- **UI modules (experimental): `window.FluxFilesUI.register()`** in the manager UI. The definition may still change and is not part of the stable contract. A module UI is now declared as data (id, module, claim, the name of a UI chunk FluxFiles ships, and per-file actions) and its panel is loaded on first use; the three-state module gate decides whether the actions are offered. It accepts no URL, markup or function, so it cannot load anything from outside the build. Third-party module UIs are not supported yet. See [Integration contract: UI modules](docs/reference/INTEGRATION-CONTRACT.md#ui-modules).
-
-### Changed
 - Stricter reserved-name matching: names that are reserved for FluxFiles, and blocked file types, are now compared the way case-insensitive filesystems compare them. Ordinary non-ASCII names are not affected.
 - The OCR panel is the first such module: it moved out of the first-load bundle into `assets/ui/mod-ocr.min.js`. It looks and behaves as before; a second file opened while a text extraction is still running can now be run at once, and switching disks while the panel is loading cancels the opening.
 - The AI Vision, virus scan, backup, legal hold and retention panels moved out of the first-load bundle too (`assets/ui/mod-ai-vision`, `mod-virus`, `mod-backup`, `legal-hold`, `retention`): about 3.6 KB less gzip on first load. AI Vision, virus scan and backup are registered UI modules; legal hold and retention load the same way without `register()`. Each panel is bound to the disk it was opened on, and switching disks or users while one is loading cancels the opening. The retention panel now closes on a disk or user switch, like the others.
@@ -36,6 +56,9 @@ entry's `> Released:` line names the exact tags it shipped.
 - UI modules (experimental): `register()` logs a console warning for an action label that the page does not carry.
 - The language menus and the About dialog read one list of UI languages instead of three copies of it. Nothing looks or behaves differently.
 
+### Added
+- **UI modules (experimental): `window.FluxFilesUI.register()`** in the manager UI. The definition may still change and is not part of the stable contract. A module UI is now declared as data (id, module, claim, the name of a UI chunk FluxFiles ships, and per-file actions) and its panel is loaded on first use; the three-state module gate decides whether the actions are offered. It accepts no URL, markup or function, so it cannot load anything from outside the build. Third-party module UIs are not supported yet. See [Integration contract: UI modules](docs/reference/INTEGRATION-CONTRACT.md#ui-modules).
+
 ### Fixed
 - After a switch of user, tenant or server, a running multipart or resumable upload stops before its next request, a long optimize batch sends no further files, and a zip download, extract, optimize or host-API crop that answers late is ignored. A request or plain upload whose `401` arrives after the switch is no longer repeated under the new token, and neither is the plain upload that stands in for a missing resumable-upload endpoint.
 - Replace in the crop editor could use the previous image's size when pressed before the new image had loaded.
@@ -50,7 +73,9 @@ entry's `> Released:` line names the exact tags it shipped.
 - **S3 metadata over 2 KB** (several long fields) made AWS refuse the save. The headers now share the 2 KB; the full text is kept in the search index and returned by reads.
 - A caption with a line break could not be saved on S3/R2.
 
-**Compatibility.** No migration. Anything else that reads `x-amz-meta-fm-*` directly must decode the `fm64:` prefix. **Do not edit metadata on an older core after upgrading.** It shows `fm64:...` for non-ASCII fields, and only the start of a long one; saving there writes that over the full value in the search index, so the text past the header's cut is **permanently lost**. A short non-ASCII value saved unchanged reads correctly again after upgrading. A move to the database metadata backend copies the JSON index as it is, so open and save polluted files before migrating. The search index is now the only full copy of long text: keep it with the bucket. A presigned upload over an existing file with cut text also signs `x-amz-meta-fm-cut`, so a bucket CORS rule that lists allowed headers one by one needs it.
+### Compatibility
+
+No migration. Anything else that reads `x-amz-meta-fm-*` directly must decode the `fm64:` prefix. **Do not edit metadata on an older core after upgrading.** It shows `fm64:...` for non-ASCII fields, and only the start of a long one; saving there writes that over the full value in the search index, so the text past the header's cut is **permanently lost**. A short non-ASCII value saved unchanged reads correctly again after upgrading. A move to the database metadata backend copies the JSON index as it is, so open and save polluted files before migrating. The search index is now the only full copy of long text: keep it with the bucket. A presigned upload over an existing file with cut text also signs `x-amz-meta-fm-cut`, so a bucket CORS rule that lists allowed headers one by one needs it.
 
 ## [1.0.85] — 2026-12-13
 
