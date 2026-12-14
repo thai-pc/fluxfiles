@@ -26,6 +26,8 @@ class DiskManager
     /** @var array<string,true> names registered by registerByobDisk() this request */
     private array $byobNames = [];
 
+    private ?DirListings $dirListings = null;
+
     public function __construct(array $configs)
     {
         $this->configs = $configs;
@@ -33,6 +35,12 @@ class DiskManager
         // A BYOB claim is never allowed to shadow one of these later — see
         // registerByobDisk() below.
         $this->staticDiskNames = array_keys($configs);
+    }
+
+    /** Listing cache of the local disks; their adapters report removals to it. */
+    public function dirListings(): DirListings
+    {
+        return $this->dirListings ??= new DirListings();
     }
 
     public function disk(string $name): Filesystem
@@ -196,7 +204,7 @@ class DiskManager
                 [],
                 empty($cfg['private']) ? Visibility::PUBLIC : Visibility::PRIVATE
             );
-            $adapter = new GuardedLocalAdapter(new LocalFilesystemAdapter($root, $visibility), $root);
+            $adapter = new GuardedLocalAdapter(new LocalFilesystemAdapter($root, $visibility), $root, $this->dirListings());
         } elseif ($driver === 's3') {
             $s3Params = [
                 'credentials' => [

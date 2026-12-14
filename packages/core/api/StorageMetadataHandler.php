@@ -24,8 +24,11 @@ class StorageMetadataHandler implements
     Metadata\OwnerInObjectHeaders,
     Metadata\StrictRead,
     Metadata\StrictOwner,
-    Metadata\IndexSnapshot
+    Metadata\IndexSnapshot,
+    PinnedHolds
 {
+    use PinsHolds;
+
     private const INDEX_KEY = '_fluxfiles/index.json';
     private const DIRS_KEY  = '_fluxfiles/dirs.json';
     private const TRASH_KEY = '_fluxfiles/trash.json';
@@ -2227,7 +2230,7 @@ class StorageMetadataHandler implements
      *
      * @return array<string,array>
      */
-    public function allHolds(string $disk): array
+    protected function readHolds(string $disk): array
     {
         try {
             $json = $this->readManifest($disk, self::HOLDS_KEY);
@@ -2261,7 +2264,7 @@ class StorageMetadataHandler implements
     {
         $this->acquireIndexLock($disk);
         try {
-            $all = $this->allHolds($disk);
+            $all = $this->readHolds($disk);
             $all[$id] = $entry;
             $this->saveHolds($disk, $all);
         } finally {
@@ -2278,7 +2281,7 @@ class StorageMetadataHandler implements
     {
         $this->acquireIndexLock($disk);
         try {
-            $all = $this->allHolds($disk);
+            $all = $this->readHolds($disk);
             if (!isset($all[$id])) {
                 return; // caller already validated existence before calling
             }
@@ -2414,7 +2417,17 @@ class StorageMetadataHandler implements
      */
     public static function canonicalHoldPath(string $path): string
     {
-        return implode('/', array_map(static function (string $segment): string {
+        // Memoized: matching N holds folds the same N paths on every check. The
+        // result depends on the argument only, so it cannot go stale; the cap
+        // keeps a long-running worker from growing without end.
+        static $memo = [];
+        if (isset($memo[$path])) {
+            return $memo[$path];
+        }
+        if (count($memo) >= 20000) {
+            $memo = [];
+        }
+        return $memo[$path] = implode('/', array_map(static function (string $segment): string {
             $folded = self::decomposed(ReservedPaths::fold(self::decomposed($segment)));
             return $folded !== '' ? $folded : $segment;
         }, self::holdSegments($path)));
