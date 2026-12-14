@@ -233,9 +233,11 @@ test('Replace pressed before the next image has loaded sends nothing', async ({ 
   await expect(page.locator('.ff-crop-selection')).toBeVisible();
   let release!: () => void;
   const gate = new Promise<void>((r) => { release = r; });
-  await page.route('**/__files/b.png*', async (r) => { await gate; await r.fulfill({ contentType: 'image/png', body: PNG }); });
+  await page.route('**/__files/b-slow.png', async (r) => { await gate; await r.fulfill({ contentType: 'image/png', body: PNG }); });
   const saved = await hold(page, '**/api/fm/crop', { key: 'b.png', width: 1, height: 1 });
   await openDetail(page, 'b.png');
+  // The grid already fetched b.png, so the browser may reuse it without a request: give the editor a URL of its own.
+  await vm(page, "vm.detailFile.url = '/__files/b-slow.png';");
   await tab(page, 'Crop').click();
   await vm(page, 'await new Promise((r) => vm.$nextTick(r));');
   expect(await vm(page, 'return [vm._cropNatW, vm._cropNatH];')).toEqual([0, 0]);
