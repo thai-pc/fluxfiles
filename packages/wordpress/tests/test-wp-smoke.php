@@ -1238,6 +1238,9 @@ if (!class_exists('WP_REST_Response')) {
         public function __construct($data, int $status = 200) { $this->data = $data; $this->status = $status; }
         public function get_data() { return $this->data; }
         public function get_status(): int { return $this->status; }
+        private array $headers = [];
+        public function header(string $key, string $value): void { $this->headers[$key] = $value; }
+        public function get_headers(): array { return $this->headers; }
     }
 }
 
@@ -5170,6 +5173,7 @@ test('the build\'s template transform produces a page uiPageHtml() can include; 
     $some = $lang(['locale' => 'vi', 'ns' => 'retention'])->get_data()['data']['messages'] ?? [];
     assertTrue(isset($some['retention']['rule_delete']), 'the asked namespace, whole');
     assertTrue(isset($lang(['locale' => 'vi'])->get_data()['data']['messages']['common']), 'no ns → the whole file');
+    assertEqual('no-cache, must-revalidate', $lang(['locale' => 'vi', 'ns' => 'retention'])->get_headers()['Cache-Control'] ?? null, 'revalidated on every use');
     if (method_exists(\FluxFiles\I18n::class, 'parseNs')) {   // a core at the floor knows whole files only
         assertEqual(['retention', '_meta'], array_keys($some), 'only the asked namespace');
         assertEqual(400, $lang(['locale' => 'vi', 'ns' => '../en'])->get_status(), 'a path is refused');

@@ -3853,10 +3853,13 @@ class FluxFilesApi
         if (!is_array($data)) {
             return $this->error('Invalid locale file', 500);
         }
-        return $this->ok([
+        $response = $this->ok([
             'locale'   => $data['_meta']['locale'] ?? $locale,
             'dir'      => $data['_meta']['direction'] ?? 'ltr',
             'messages' => $data,
         ]);
+        // As core's route: these strings change with an update and the URL carries no version.
+        $response->header('Cache-Control', 'no-cache, must-revalidate');
+        return $response;
     }
 }
