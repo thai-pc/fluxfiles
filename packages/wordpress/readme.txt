@@ -105,6 +105,7 @@ Only when a developer sets `pdf_tools_url`, `office_url` or `esign_url`: the UI 
 * Source code and issue tracker: https://github.com/thai-pc/fluxfiles (this plugin is `packages/wordpress`, the bundled file manager is `packages/core`, the browser SDK is `packages/sdk`).
 * Build the plugin ZIP from a checkout with `bash scripts/build-wordpress.sh`. It needs PHP 8.1+, Composer, rsync and zip.
 * `assets/fm.js` and `assets/fm.css` are the readable sources of `assets/fm.min.js` and `assets/fm.min.css`, which are produced by `bash scripts/build-ui.sh` (esbuild, minify only).
+* The bundled `public/index.html` is whitespace-compacted (HTML comments and indentation removed, nothing else). Its source is `packages/core/public/index.html` in the repository above.
 * [Alpine.js](https://github.com/alpinejs/alpine) 3.15.12 ships unmodified as `assets/vendor/alpine/alpine.min.js`.
 * PHP dependencies in `vendor/` are installed from `packages/core/composer.lock`; their licences ship in their folders. See `docs/THIRD-PARTY-NOTICES.md`.
 

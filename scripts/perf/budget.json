@@ -1,0 +1,12 @@
+{
+    "bytes_gzip9": {
+        "index.html": 22700,
+        "fm.min.js": 29800,
+        "alpine.min.js": 16800,
+        "total": 69000
+    },
+    "timing": {
+        "baseline": "baseline-core-1.12.json",
+        "factor": 2.0
+    }
+}

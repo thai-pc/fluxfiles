@@ -21,11 +21,15 @@ entry's `> Released:` line names the exact tags it shipped.
 - The code for large uploads (resumable tus and S3/R2 multipart) and for zip download, extract and optimize moved out of the first-load bundle into `assets/ui/large-upload.min.js` and `zip-optimize.min.js`: about 1.2 KB less gzip on first load. They work as before. A file over 8 MB whose upload code cannot be loaded fails with a message; it is not sent as a plain upload instead.
 - **The page no longer carries every translation.** It holds the strings shown at start; the rest of each panel's strings are fetched with the panel: about 6.7 KB less gzip on first load in English. A panel whose strings cannot be fetched shows the "could not load" message and is retried on the next use; it is never shown with raw keys.
 - `GET /api/fm/lang/{locale}` takes an optional `?ns=` (comma-separated namespaces) and answers only those, proxied by Laravel and WordPress as well. Without it the answer is unchanged. The route now sends `Cache-Control: no-cache`. An adapter or plugin older than this core keeps sending the whole language file, which the UI accepts.
-- The UI page is served without the source's HTML comments and indentation: about 5 KB less gzip on first load. `FLUXFILES_DEBUG=1` serves it as written.
+- The UI page is served without the source's HTML comments and indentation: about 5 KB less gzip on first load. In core and Laravel, `FLUXFILES_DEBUG=1` serves it as written; this does not apply to WordPress, which always serves the compacted page.
 - The legal hold panel names the file or folder it is about.
+- CI now holds the first load to a byte budget (served page, `fm.min.js`, Alpine and their total, gzip -9) and checks the time to the first file row and to interactive on folders of 1,000 and 10,000 files. See `scripts/perf/README.md`.
+- UI modules (experimental): `register()` logs a console warning for an action label that the page does not carry.
 - The language menus and the About dialog read one list of UI languages instead of three copies of it. Nothing looks or behaves differently.
 
 ### Fixed
+- A custom language file without `_meta.locale` was reported as English when the UI switched to it or fetched a panel's strings.
+- The page compaction read `<!-->` as the start of a longer comment, and took seconds on many unclosed `<script>` tags. The shipped page had neither.
 - After a switch of user, tenant or server, a running multipart or resumable upload stops before its next request, a long optimize batch sends no further files, and a zip download, extract, optimize or host-API crop that answers late is ignored. A request or plain upload whose `401` arrives after the switch is no longer repeated under the new token, and neither is the plain upload that stands in for a missing resumable-upload endpoint.
 - Replace in the crop editor could use the previous image's size when pressed before the new image had loaded.
 - After a switch of user, tenant or server, the watermark editor no longer keeps the previous user's logo and text, the URL import dialog drops the typed URL, and a crop, watermark or import from the editors or the dialog that finishes late shows nothing and sends no event.

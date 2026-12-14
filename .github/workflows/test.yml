@@ -202,6 +202,60 @@ jobs:
             || { echo "::error::UI assets are stale - run 'bash scripts/build-ui.sh' and commit"; exit 1; }
           git status --porcelain -- packages/core/assets | grep -q '^??' && { echo "::error::untracked UI assets - commit them"; exit 1; } || true
 
+  # First-load budget of the standalone UI (scripts/perf/budget.json): gzip -9 bytes of the served
+  # page and its two scripts (deterministic), then the time to the first file row and to interactive
+  # on 1k and 10k folders, held to a wide multiple of the 1.12 baseline so runner noise cannot fail it.
+  ui-budget:
+    name: UI first-load budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.2'
+          extensions: gd, curl, json, openssl, mbstring, fileinfo, zip, pdo, pdo_sqlite, opcache
+          coverage: none
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('**/composer.json', '**/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install core dependencies
+        run: composer update -d packages/core --prefer-dist --no-interaction --no-progress
+
+      - name: Check the first-load bytes
+        run: php scripts/perf/budget.php
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Cache npm downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('**/package.json', '**/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+
+      - name: Install Playwright + Chromium
+        working-directory: packages/core/tests/browser
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci-retry.sh" npm install --no-audit --no-fund
+          bash "$GITHUB_WORKSPACE/scripts/ci-retry.sh" npx playwright install --with-deps chromium
+
+      - name: Measure the UI on 1k and 10k folders
+        run: PERF_BACKENDS=json PERF_RUNS=1 PERF_WARMUP=0 PERF_UI_RUNS=5 PERF_OUT="$RUNNER_TEMP/perf" bash scripts/perf/run.sh
+
+      - name: Check the timings against the 1.12 baseline
+        run: php scripts/perf/budget.php --ui="$RUNNER_TEMP/perf/ui.json"
+
   iframe-allow:
     name: iframe allow parity
     runs-on: ubuntu-latest

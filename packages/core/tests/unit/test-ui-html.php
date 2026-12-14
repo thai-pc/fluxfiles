@@ -31,6 +31,20 @@ same('a multi-line comment holding tags', "<b></b><!--\n <script>x</script>\n --
 same('spaces on one line stay', '<b>a</b>  <b>b</b>', '<b>a</b>  <b>b</b>');
 same('CRLF', "<p>\r\n  a\r\n</p>", "<p>\na\n</p>");
 
+same('`<!-->` is a whole comment', 'a<!-->b<p>keep</p><!-- c -->d', 'ab<p>keep</p>d');
+same('so is `<!--->`', 'a<!--->b<!-- c -->d', 'abd');
+same('an unclosed comment stays', "a<!-- b\n  <p>", "a<!-- b\n<p>");
+same('an unclosed script keeps the rest as written', "<b></b>\n  <script>\n  <!-- x -->\n  a", "<b></b>\n<script>\n  <!-- x -->\n  a");
+
+echo "\nunclosed input stays linear\n";
+foreach (['<script>', '<!--', '<textarea x>'] as $open) {
+    $in = str_repeat($open . "\n  x", 20000);
+    $t = microtime(true);
+    $got = UiHtml::compact($in);
+    $s = microtime(true) - $t;
+    check("20k unclosed {$open}: under a second", $s < 1.0 && $got !== '', sprintf('took %.2f s', $s));
+}
+
 echo "\nwhat is kept byte for byte\n";
 foreach ([
     'a multi-line attribute' => "<div x-data=\"{\n    a: `\n      x`,\n}\"\n     :class='{ on: a > 1 }'></div>",

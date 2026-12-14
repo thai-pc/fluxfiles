@@ -251,3 +251,20 @@ test('register(): accepts data naming a shipped chunk, refuses everything else',
   await expect(menu(page).locator('img, script')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
 });
+
+test('register(): a label the page does not carry is accepted with a warning', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'warning') warnings.push(m.text()); });
+  await setup(page, { allow_ocr: true });
+  // The built-in module labels are all boot strings.
+  expect(warnings.filter((w) => w.includes('register()'))).toEqual([]);
+  const results = await page.evaluate(() => {
+    const ui = (window as any).FluxFilesUI;
+    const def = (id: string, label: string) => ({ id, module: 'ocr', claim: 'allow_ocr', chunk: 'mod-ocr', actions: [{ id, label, perm: 'read' }] });
+    return [ui.register(def('x-boot', 'trash.title')), ui.register(def('x-late', 'trash.restore'))];
+  });
+  expect(results).toEqual([true, true]);
+  await expect.poll(() => warnings.filter((w) => w.includes('register()'))).toEqual([
+    expect.stringContaining('"trash.restore" of action "x-late"'),
+  ]);
+});

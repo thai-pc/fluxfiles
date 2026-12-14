@@ -121,8 +121,18 @@ copy("$core/lang/en.json", "$dir/en.json");
 file_put_contents("$dir/xx.json", json_encode(['_meta' => ['locale' => 'xx'], 'trash' => ['title' => 'X']]));
 $xx = (new I18n($dir, 'xx'))->subset(['trash']);
 check('a partial locale falls back to English per key', $xx['trash']['title'] === 'X' && ($xx['trash']['restore'] ?? null) === ($en['trash']['restore'] ?? false));
+// Without its own _meta it is still itself, not English: the UI takes the locale from here.
+file_put_contents("$dir/yy.json", json_encode(['trash' => ['title' => 'Y']]));
+$yy = (new I18n($dir, 'yy'))->subset(['trash']);
+check('a locale without _meta keeps its code', $yy['_meta']['locale'] === 'yy' && $yy['_meta']['direction'] === 'ltr', json_encode($yy['_meta']));
+file_put_contents("$dir/en.json", json_encode(['_meta' => ['locale' => 'en', 'direction' => 'rtl']] + $en));
+check('nor does it take English\'s direction', (new I18n($dir, 'yy'))->subset(['boot'])['_meta']['direction'] === 'ltr');
+file_put_contents("$dir/zz.json", json_encode(['_meta' => ['locale' => 'zz', 'direction' => 'rtl']]));
+check('its own _meta wins', array_slice((new I18n($dir, 'zz'))->subset(['boot'])['_meta'], 0, 2) === ['locale' => 'zz', 'direction' => 'rtl']);
 unlink("$dir/en.json");
 unlink("$dir/xx.json");
+unlink("$dir/yy.json");
+unlink("$dir/zz.json");
 rmdir($dir);
 
 echo "\n{$pass} passed, {$fail} failed\n";

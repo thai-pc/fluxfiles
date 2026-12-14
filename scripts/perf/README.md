@@ -29,6 +29,29 @@ install chromium`, once).
 | `PERF_INSTALL` | 0 | 1 = install Playwright + Chromium when missing (network) |
 | `PHP` | `php` | PHP binary (e.g. to compare PHP versions) |
 
+## The first-load budget (CI job `ui-budget`)
+
+`budget.php` enforces `budget.json` on every pull request:
+
+```bash
+php scripts/perf/budget.php                      # bytes; needs only composer install -d packages/core
+php scripts/perf/budget.php --ui=<out>/ui.json   # timings of a run.sh run
+```
+
+- **Bytes** (`bytes_gzip9`): gzip -9 of the page as core serves it (English, compacted, boot
+  strings), of `assets/fm.min.js`, of the vendored Alpine, and their total. No server and no
+  network, so the numbers repeat (a different zlib may differ by a few bytes). The check also fails
+  when the page gains another `<script src>`. CSS and lazy chunks are not in this budget
+  (`scripts/build-ui.sh` caps each chunk).
+- **Timings** (`timing`): p50 of the time to the first file row and to interactive on the 1k and 10k
+  folders may not exceed `baseline-core-1.12.json` times `factor` (2). The baseline was taken on a
+  loaded laptop, so this catches a large regression, not a small one; compare two `run.sh` runs on
+  one machine for that.
+
+**Updating a limit.** When the growth is wanted, set the limit to the measured value (the check
+prints it) plus about 2 %, in the same pull request, and say why in its description. When the page
+shrinks, lower the limit the same way.
+
 ## What it does, and what it never touches
 
 - **The checkout is only read.** Core runs from a throwaway copy of the working tree's
