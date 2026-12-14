@@ -79,9 +79,7 @@ class FluxFilesCli
             $name = basename($key);
 
             // Skip FluxFiles internals and sidecar metadata
-            if (str_contains($key, '_fluxfiles/')
-                || str_contains($key, '_variants/')
-                || str_ends_with($name, '.meta.json')) {
+            if (\FluxFiles\ReservedPaths::isReserved($key)) {
                 continue;
             }
 

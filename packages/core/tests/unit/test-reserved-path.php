@@ -288,6 +288,90 @@ test('JSON backend: listing hides a case-variant _FLUXFILES folder like the real
     assertTrue(!in_array('_FLUXFILES', $names, true), '_FLUXFILES hidden');
 });
 
+test('reserved names are folded as a case-insensitive filesystem folds them, not only ASCII', function () {
+    [$fm] = rpEnv();
+    $keys = [
+        "_fluxfile\u{017F}/audit.jsonl",       // long s
+        "_flux\u{FB01}les/index.json",         // fi ligature
+        "_\u{FB02}uxfiles/meta/a.txt.json",    // fl ligature
+        "a/_variant\u{017F}/x.webp",
+        "_fluxf\u{0131}les",                   // dotless i (NTFS upcase table)
+        "_flux\u{200C}files/x",                // HFS+ ignorable
+        "\u{FEFF}_variants",
+        "a\\_FLUXFILES\\trash.json",
+        '_F1A2B~1/x',                          // NTFS hashed short name
+        "_flux\u{00AD}files/x",                // default-ignorable (ext4 casefold)
+        "_fluxfiles\u{FE0F}",
+        "\xFF/_fluxfile\u{017F}",              // a non-UTF-8 byte elsewhere in the key
+    ];
+    foreach ($keys as $k) {
+        assertTrue(ReservedPaths::isReservedKey($k), bin2hex($k) . ' must be reserved');
+        assertTrue($fm->isReservedSystemPath($k), bin2hex($k) . ' must be a system path');
+    }
+    foreach (["a.txt.meta.j\u{017F}on", 'a.txt.META.jsoN', 'a.txt.meta.json.', 'a.txt.meta.json::$DATA', "a.txt.me\u{200D}ta.json"] as $k) {
+        assertTrue(ReservedPaths::isReserved($k), bin2hex($k) . ' is the sidecar shape');
+    }
+});
+
+test('ordinary non-ASCII names stay usable', function () {
+    [$fm, , , $root] = rpEnv();
+    $names = ['Báo cáo tài chính.txt', 'Ảnh đại diện.png', 'straße.txt', 'ﬁle.txt', 'İstanbul.txt', 'ملف.txt', '写真.jpg', 'o_fluxfiles.txt'];
+    $tmp = tempnam(sys_get_temp_dir(), 'rp');
+    foreach ($names as $name) {
+        assertTrue(!ReservedPaths::isReserved('Tài liệu/' . $name), "{$name} must not be reserved");
+        file_put_contents($tmp, 'x');
+        $fm->upload('local', 'Tài liệu', ['name' => $name, 'size' => 1, 'tmp_name' => $tmp], true);
+        assertTrue(is_file($root . '/Tài liệu/' . $name), "{$name} uploaded");
+    }
+    @unlink($tmp);
+});
+
+test('dangerous names are folded the same way', function () {
+    [$fm] = rpEnv();
+    $tmp = tempnam(sys_get_temp_dir(), 'rp');
+    file_put_contents($tmp, 'x');
+    $bad = [
+        "a.\u{017F}html", "a.a\u{017F}px", "a.ph\u{200C}p", ".htacce\u{017F}\u{017F}", "web.con\u{FB01}g",
+        "a.cg\u{0131}.jpg", ".u\u{017F}er.ini",
+        "a\xC3.php.jpg", "a\xFF.\u{017F}html",   // non-UTF-8 byte before the dot
+    ];
+    foreach ($bad as $name) {
+        try {
+            $fm->upload('local', '', ['name' => $name, 'size' => 1, 'tmp_name' => $tmp], true);
+            throw new \RuntimeException('accepted ' . bin2hex($name));
+        } catch (ApiException $e) {
+            assertTrue($e->getErrorCode() === 'ext_dangerous', bin2hex($name) . ': got ' . $e->getErrorCode());
+        }
+    }
+    @unlink($tmp);
+});
+
+test('show_hidden=false also covers a dotfile behind an ignorable code point', function () {
+    [$fm] = rpEnv();
+    try {
+        $fm->assertCanReadScopedPath("\u{200C}.env", 'local');
+        throw new \RuntimeException('allowed');
+    } catch (ApiException $e) {
+        assertTrue($e->getErrorCode() === 'path_denied', 'got ' . $e->getErrorCode());
+    }
+});
+
+test('the disk root protection files are matched folded', function () {
+    [, $meta] = rpEnv();
+    $root = sys_get_temp_dir() . '/fluxfiles-rp-guard-' . uniqid();
+    @mkdir($root, 0777, true);
+    $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $root, 'url' => '/storage', 'hidden_files' => ['.htaccess', 'index.php']]]);
+    $fm = new FileManager($dm, new Claims('u', ['read', 'write', 'delete'], ['local'], '', 50, null, 0, false), $meta);
+    foreach (['.HTACCESS', ".htacce\u{017F}\u{017F}", 'INDEX.php.'] as $p) {
+        try {
+            $fm->validateScopedPath($p, 'local');
+            throw new \RuntimeException('allowed ' . bin2hex($p));
+        } catch (ApiException $e) {
+            assertTrue($e->getErrorCode() === 'system_path', bin2hex($p) . ': got ' . $e->getErrorCode());
+        }
+    }
+});
+
 test('every isReserved*/isInternal*/isSystem* helper under api/ goes through ReservedPaths', function () {
     $api = realpath(__DIR__ . '/../../api');
     $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($api, \FilesystemIterator::SKIP_DOTS));

@@ -346,9 +346,10 @@ final class AccessPolicy
         // one turns the guard off. Case-folded, as the disk may be case-insensitive.
         if ($disk !== '') {
             $cfg = $this->ctx->disks->config($disk);
-            if (ReservedPaths::isGuardKey($cfg, $scopedPath) || ReservedPaths::isGuardKey($cfg, strtolower($scopedPath))
+            $canonical = implode('/', array_map([ReservedPaths::class, 'canonicalName'], explode('/', trim($scopedPath, '/'))));
+            if (ReservedPaths::isGuardKey($cfg, $scopedPath) || ReservedPaths::isGuardKey($cfg, $canonical)
                 || (is_array($cfg['hidden_files'] ?? null)
-                    && in_array(strtolower(trim($scopedPath, '/')), array_map('strtolower', $cfg['hidden_files']), true))) {
+                    && in_array($canonical, array_map([ReservedPaths::class, 'fold'], $cfg['hidden_files']), true))) {
                 throw new ApiException('Access denied: system path', 403, 'system_path');
             }
         }
@@ -385,6 +386,7 @@ final class AccessPolicy
             return false;
         }
         foreach (explode('/', trim($this->claims->unscopePath($scopedPath), '/')) as $seg) {
+            $seg = ReservedPaths::fold($seg); // a leading ignorable code point is not part of the name
             if ($seg !== '' && $seg[0] === '.') {
                 return true;
             }
@@ -404,7 +406,8 @@ final class AccessPolicy
     public static function isGitInternalSegment(string $key): bool
     {
         foreach (explode('/', trim($key, '/')) as $seg) {
-            if (strcasecmp($seg, '.git') === 0) {
+            // `git~1` is the NTFS short name of `.git`.
+            if (in_array(ReservedPaths::canonicalName($seg), ['.git', 'git~1'], true)) {
                 return true;
             }
         }

@@ -114,13 +114,14 @@ if (strncmp($uri, '/api/', 5) === 0) {
 // refused outright: that dir holds locks, rate-limit state and the licence key.
 $routerHiddenSegment = static function (array $segs): bool {
     foreach ($segs as $seg) {
+        $seg = \FluxFiles\ReservedPaths::fold($seg);
         if ($seg !== '' && $seg[0] === '.') {
             return true;
         }
     }
     return false;
 };
-$routerScriptExt = static fn (string $ext): bool => preg_match('/^(php[0-9]?|pht|phtml?|phar|phps|inc|sh|cgi|pl|py)$/', $ext) === 1;
+$routerScriptExt = static fn (string $ext): bool => preg_match('/^(php[0-9]?|pht|phtml?|phar|phps|inc|sh|cgi|pl|py)$/', \FluxFiles\ReservedPaths::fold($ext)) === 1;
 
 require_once __DIR__ . '/autoload.php';
 $uploadMounts = []; // URL path prefix (no trailing slash) => realpath of the disk root
@@ -186,7 +187,7 @@ foreach ($uploadMounts as $mountPrefix => $mountRoot) {
         $checkSegs = array_merge($checkSegs, explode(DIRECTORY_SEPARATOR, substr($file, strlen($mountRoot) + 1)));
     }
     foreach ($checkSegs as $segment) {
-        if (strcasecmp($segment, '_fluxfiles') === 0) {
+        if (\FluxFiles\ReservedPaths::canonicalName($segment) === '_fluxfiles') {
             http_response_code(403);
             header('Content-Type: text/plain; charset=utf-8');
             echo 'Forbidden';
@@ -211,7 +212,7 @@ foreach ($uploadMounts as $mountPrefix => $mountRoot) {
             'txt' => 'text/plain', 'doc' => 'application/msword', 'zip' => 'application/zip',
             'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         ];
-        $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+        $ext = \FluxFiles\ReservedPaths::fold(pathinfo($file, PATHINFO_EXTENSION));
         $mime = $mimeTypes[$ext] ?? mime_content_type($file) ?: 'application/octet-stream';
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . filesize($file));
@@ -254,7 +255,7 @@ if ($realUri !== false && $realStorage !== false && strncasecmp($realUri, $realS
     $inUploads = $realUploads !== false && strncasecmp($realUri, $realUploads . DIRECTORY_SEPARATOR, strlen($realUploads) + 1) === 0;
     $hasBookkeeping = false;
     foreach (explode(DIRECTORY_SEPARATOR, $realUri) as $seg) {
-        if (strcasecmp($seg, '_fluxfiles') === 0) { $hasBookkeeping = true; }
+        if (\FluxFiles\ReservedPaths::canonicalName($seg) === '_fluxfiles') { $hasBookkeeping = true; }
     }
     if (!$inUploads || $hasBookkeeping) {
         http_response_code(403);

@@ -66,7 +66,7 @@ class ExistingFileIndexer
             $key = $item->path();
             $name = basename($key);
 
-            if ($this->isInternalPath($key) || ReservedPaths::isGuardKey($this->diskManager->config($disk), $key) || str_ends_with($name, '.meta.json')) {
+            if ($this->isInternalPath($key) || ReservedPaths::isGuardKey($this->diskManager->config($disk), $key) || ReservedPaths::isReserved($key)) {
                 continue;
             }
 
