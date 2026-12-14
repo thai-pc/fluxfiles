@@ -37,7 +37,7 @@ The default `local` disk needs no setup (no `storage:link`):
 | Install | Disk root | File URLs |
 | --- | --- | --- |
 | New | `storage/app/fluxfiles/uploads` (outside the web root) | `/fluxfiles-media/…`, served by the package |
-| Existing (`storage/app/public/fluxfiles/uploads` is there, or a published `config/fluxfiles.php` names it) | unchanged | unchanged: `/storage/fluxfiles/uploads/…` through `storage:link` |
+| Existing (`storage/app/public/fluxfiles/uploads` holds files and `storage/app/fluxfiles/uploads` holds none, or a published `config/fluxfiles.php` names it) | unchanged | unchanged: `/storage/fluxfiles/uploads/…` through `storage:link` |
 
 `/fluxfiles-media` URLs are permanent and public, like the `public/storage` ones: anyone
 with the URL can fetch the file. The route never serves `_fluxfiles/` or dotfiles, and it
@@ -46,6 +46,12 @@ sends `nosniff` and a CSP sandbox, so this works the same on nginx, Apache, Vale
 falling back to `index.php`, add `location ^~ /fluxfiles-media/ { try_files $uri /index.php?$query_string; }`.
 **Back up and persist `storage/app/fluxfiles`** (a volume or shared directory that only
 covered `storage/app/public` does not include it).
+
+Differences from a static file: each request boots the app and is revalidated, so it
+occupies a PHP worker and answers 503 in maintenance mode, and a symlink inside the root
+that points outside it is not followed. In your own code, read the disk config with
+`FluxFiles\Laravel\LocalDisk::disks()`, not `config('fluxfiles.disks')`, whose `local`
+`root` may be `null`.
 
 Set `FLUXFILES_LOCAL_ROOT` to use another directory (its URL defaults to
 `/storage/fluxfiles/uploads`; set the disk's `url` to match where your server serves it).
@@ -711,12 +717,20 @@ rely on it.
 
 ##### Moving an existing install outside the web root
 
-Nothing is moved for you. In a maintenance window:
+Nothing is moved for you. Take the app down first, so nothing is uploaded mid-move:
 
 ```bash
+php artisan down
 mkdir -p storage/app/fluxfiles
+ls -A storage/app/fluxfiles/uploads   # must say "No such file or directory"
 mv storage/app/public/fluxfiles/uploads storage/app/fluxfiles/uploads
+php artisan up                        # after the config step below, if it applies
 ```
+
+If `storage/app/fluxfiles/uploads` already exists, `mv` would put the old folder inside it
+(`uploads/uploads`). Remove it first if it holds no files of yours; if it does, merge the
+two folders instead. Move rather than copy: a copy leaves the old `_fluxfiles/` web-served
+(`fluxfiles:doctor` warns about that).
 
 With no published config that is all: the package picks up the new directory and file URLs
 become `/fluxfiles-media/…`. With a published `config/fluxfiles.php`, also set the `local`

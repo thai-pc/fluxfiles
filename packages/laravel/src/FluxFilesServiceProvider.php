@@ -107,8 +107,7 @@ class FluxFilesServiceProvider extends ServiceProvider
         // Public file URLs of a `local` disk kept outside the web root (LocalDisk).
         // No middleware: anonymous like the static files it replaces. Always
         // registered (route:cache); it answers 404 unless the disk publishes here.
-        Route::get(ltrim(LocalDisk::MEDIA_URL, '/') . '/{path}', [Http\Controllers\PublicMediaController::class, 'show'])
-            ->where('path', '.*');
+        Http\Controllers\PublicMediaController::register($this->app['router']);
 
         // Static asset routes (no auth required)
         Route::get('fluxfiles.js', [FluxFilesController::class, 'sdkJs']);

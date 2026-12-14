@@ -121,6 +121,48 @@ final class Doctor
     }
 
     /**
+     * What a moved `local` disk leaves behind: the old web-served root still holding
+     * `_fluxfiles/`, and files in both default roots (only one of them is in use).
+     *
+     * @param array<string,array<string,mixed>> $disks resolved (LocalDisk::disks())
+     * @return list<array{id:string,status:string,message:string,fix:?string}>
+     */
+    public static function leftoverChecks(array $disks, string $storagePath, ?string $publicPath, bool $showRoot = false): array
+    {
+        [$private, $linked] = LocalDisk::defaultRoots($storagePath);
+        $active = realpath((string) ($disks['local']['root'] ?? ''));
+        $old    = realpath($linked);
+        $checks = [];
+
+        // Never suggest deleting a directory a configured disk still uses (as its root, inside it or around it).
+        $inUse = false;
+        foreach ($disks as $cfg) {
+            $root = ($cfg['driver'] ?? 'local') === 'local' ? realpath((string) ($cfg['root'] ?? '')) : false;
+            if ($old !== false && $root !== false && (str_starts_with($root . DIRECTORY_SEPARATOR, $old . DIRECTORY_SEPARATOR)
+                || str_starts_with($old . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR))) {
+                $inUse = true;
+            }
+        }
+        $url = $old !== false && !$inUse && is_dir($old . '/_fluxfiles') ? self::webPath($linked, $publicPath) : null;
+        if ($url !== null) {
+            $checks[] = ['id' => 'old_bookkeeping', 'status' => 'warn',
+                'message' => 'The old local root' . ($showRoot ? " ({$linked})" : '') . " is not in use any more but its "
+                    . "_fluxfiles/ is still web-served at {$url}/_fluxfiles/ (audit log, file index, trashed files).",
+                'fix'   => 'Once you have checked that the new root has everything, delete the old '
+                    . 'storage/app/public/fluxfiles/uploads directory (or move it outside storage/app/public).'];
+        }
+        if ($active !== false && ($active === $old || $active === realpath($private))
+            && LocalDisk::hasUserFiles($private) && LocalDisk::hasUserFiles($linked)) {
+            $checks[] = ['id' => 'two_local_roots', 'status' => 'warn',
+                'message' => 'Both storage/app/fluxfiles/uploads and storage/app/public/fluxfiles/uploads hold files; '
+                    . 'the local disk uses only one of them.',
+                'fix'   => 'Merge them into storage/app/fluxfiles/uploads and remove the old directory (see '
+                    . '"Where files live" in the README).'];
+        }
+        return $checks;
+    }
+
+    /**
      * Compare the app's top-level config keys with the package's own config.
      *
      * @param array<string,mixed> $app

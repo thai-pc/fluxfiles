@@ -460,20 +460,76 @@ test('a new install keeps the local disk outside the web root; an existing one k
     $d = LocalDisk::resolve($default, $tmp)['local'];
     assertEqual([$private, '/fluxfiles-media'], [$d['root'], $d['url']], 'new install');
 
-    mkdir($linked, 0775, true);
-    $d = LocalDisk::resolve($default, $tmp)['local'];
-    assertEqual([$linked, '/storage/fluxfiles/uploads'], [$d['root'], $d['url']], 'existing data stays put');
+    $expect = static function (string $root, string $url, string $why) use ($default, $tmp): void {
+        $d = LocalDisk::resolve($default, $tmp)['local'];
+        assertEqual([$root, $url], [$d['root'], $d['url']], $why);
+    };
 
-    mkdir($private, 0775, true);   // moved across (README migration)
-    $d = LocalDisk::resolve($default, $tmp)['local'];
-    assertEqual([$private, '/fluxfiles-media'], [$d['root'], $d['url']], 'migrated install');
+    mkdir($linked, 0775, true);
+    $expect($linked, '/storage/fluxfiles/uploads', 'existing install, nothing uploaded yet');
+
+    mkdir("$linked/photos", 0775, true);
+    file_put_contents("$linked/photos/a.txt", 'x');
+    $expect($linked, '/storage/fluxfiles/uploads', 'existing data stays put');
+
+    // An empty new directory (bookkeeping and guard files only) must not hide the files.
+    mkdir("$private/_fluxfiles", 0775, true);
+    mkdir("$private/empty", 0775, true);
+    foreach (["$private/_fluxfiles/index.json", "$private/.htaccess", "$private/.gitignore"] as $f) {
+        file_put_contents($f, 'x');
+    }
+    $expect($linked, '/storage/fluxfiles/uploads', 'empty new directory');
+
+    file_put_contents("$private/b.txt", 'x');
+    $expect($private, '/fluxfiles-media', 'both hold files: the new one');
+
+    unlink("$linked/photos/a.txt");
+    rmdir("$linked/photos");
+    unlink("$private/b.txt");
+    $expect($private, '/fluxfiles-media', 'neither holds files and the new one exists');
 
     // A published config's literal values are never rewritten.
     $own = ['local' => ['driver' => 'local', 'root' => '/srv/up', 'url' => '/up'], 's3' => ['driver' => 's3']];
     assertEqual($own, LocalDisk::resolve($own, $tmp), 'explicit config');
     assertEqual('/storage/fluxfiles/uploads', LocalDisk::resolve(['local' => ['driver' => 'local', 'root' => '/srv/up']], $tmp)['local']['url'], 'root only');
 
-    foreach ([$linked, dirname($linked), dirname($linked, 2), $private, dirname($private), dirname($private, 2), $tmp] as $dir) {
+    foreach (["$private/_fluxfiles/index.json", "$private/.htaccess", "$private/.gitignore"] as $f) {
+        unlink($f);
+    }
+    foreach (["$private/_fluxfiles", "$private/empty", $linked, dirname($linked), dirname($linked, 2), $private, dirname($private), dirname($private, 2), $tmp] as $dir) {
+        rmdir($dir);
+    }
+});
+
+test('doctor warns about a leftover web-served _fluxfiles and about files in both roots', function () {
+    require_once __DIR__ . '/../src/Doctor.php';
+    $tmp = sys_get_temp_dir() . '/ff-leftover-' . bin2hex(random_bytes(4));
+    [$private, $linked] = LocalDisk::defaultRoots("$tmp/storage");
+    mkdir("$private", 0775, true);
+    mkdir("$linked/_fluxfiles", 0775, true);
+    mkdir("$tmp/public", 0775, true);
+    symlink("$tmp/storage/app/public", "$tmp/public/storage");
+    $disks = ['local' => ['driver' => 'local', 'root' => $private]];
+    $ids = static fn (array $disks): array => array_column(
+        \FluxFiles\Laravel\Doctor::leftoverChecks($disks, "$tmp/storage", "$tmp/public"), 'id');
+
+    assertEqual(['old_bookkeeping'], $ids($disks), 'old bookkeeping');
+    file_put_contents("$private/a.txt", 'x');
+    file_put_contents("$linked/a.txt", 'x');
+    assertEqual(['old_bookkeeping', 'two_local_roots'], $ids($disks), 'both hold files');
+    // The old root still in use is the exposure check's business, not a leftover.
+    assertEqual(['two_local_roots'], $ids(['local' => ['driver' => 'local', 'root' => $linked]]), 'old root active');
+    // Another disk still using the old directory (or one around it) is never "delete me".
+    foreach ([$linked, dirname($linked, 2)] as $used) {
+        assertEqual(false, in_array('old_bookkeeping', $ids($disks + ['docs' => ['driver' => 'local', 'root' => $used]]), true), "in use: $used");
+    }
+    unlink("$linked/a.txt");
+    rmdir("$linked/_fluxfiles");
+    assertEqual([], $ids($disks), 'clean');
+
+    unlink("$private/a.txt");
+    unlink("$tmp/public/storage");
+    foreach ([$linked, dirname($linked), dirname($linked, 2), $private, dirname($private), dirname($private, 2), "$tmp/storage", "$tmp/public", $tmp] as $dir) {
         rmdir($dir);
     }
 });
@@ -500,7 +556,11 @@ test('the public media route never serves bookkeeping, dotfiles or anything outs
     $refused = ['_fluxfiles/audit.jsonl', '_FluxFiles/audit.jsonl', '_fluxfiles./audit.jsonl', '_FLUXF~1/audit.jsonl',
         '_fluxfiles::$INDEX_ALLOCATION/audit.jsonl', '_fluxfiles/trash/1/x.txt', 'users/bob/_fluxfiles/index.json',
         'users/../_fluxfiles/audit.jsonl', '../outside.txt', './a.txt', 'users//bob/b.txt', 'users\\bob\\b.txt',
-        ".htaccess", "a.txt\0", 'inner.txt', 'outer.txt', 'users', 'nope.txt', ''];
+        ".htaccess", "a.txt\0", 'inner.txt', 'outer.txt', 'users', 'nope.txt', '',
+        // Other spellings a case-insensitive filesystem may resolve to the same folder.
+        "_fluxfile\u{017F}/audit.jsonl", "_flux\u{FB01}les/audit.jsonl", "_\u{FB02}uxfiles/audit.jsonl",
+        "_fluxf\u{0131}les/audit.jsonl", "_flux\u{200C}files/audit.jsonl", "_flux\u{00AD}files/audit.jsonl",
+        '_F1A2B~1/audit.jsonl', "\u{200C}.htaccess"];
     foreach ($refused as $no) {
         assertEqual(null, LocalDisk::publicFile($cfg, $no), 'refused: ' . addslashes($no));
     }

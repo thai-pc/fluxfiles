@@ -215,8 +215,8 @@ return [
             'driver' => 'local',
             // null = storage/app/fluxfiles/uploads, outside the web root, with
             // permanent public URLs served by the app under /fluxfiles-media. An
-            // install that already has storage/app/public/fluxfiles/uploads keeps
-            // it (and its /storage URLs); see "Where files live" in the README.
+            // install with files in storage/app/public/fluxfiles/uploads keeps that
+            // directory (and its /storage URLs); see "Where files live" in the README.
             'root'   => env('FLUXFILES_LOCAL_ROOT'),
             'url'    => env('FLUXFILES_LOCAL_ROOT') ? '/storage/fluxfiles/uploads' : null,
             // true = files are NOT served from the public 'url' above; the UI's

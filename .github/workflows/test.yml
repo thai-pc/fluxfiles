@@ -148,6 +148,9 @@ jobs:
       - name: Laravel DB metadata handler (SQLite via illuminate/database)
         run: php packages/laravel/tests/test-laravel-db-metadata.php
 
+      - name: Laravel public media route over real HTTP (php -S, illuminate/routing)
+        run: php packages/laravel/tests/test-laravel-media-http.php
+
   adapter-core-floor:
     name: Adapter ↔ core floor guard
     runs-on: ubuntu-latest

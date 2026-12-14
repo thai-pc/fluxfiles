@@ -6,6 +6,7 @@ namespace FluxFiles\Laravel\Http\Controllers;
 
 use FluxFiles\Laravel\LocalDisk;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Router;
 use League\MimeTypeDetection\ExtensionMimeTypeDetector;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -17,6 +18,11 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 final class PublicMediaController
 {
+    public static function register(Router $router): void
+    {
+        $router->get(ltrim(LocalDisk::MEDIA_URL, '/') . '/{path}', [self::class, 'show'])->where('path', '.*');
+    }
+
     public function show(Request $request, string $path): BinaryFileResponse
     {
         $file = LocalDisk::publicFile((array) (LocalDisk::disks()['local'] ?? []), $path);

@@ -27,7 +27,10 @@ class DoctorCommand extends Command
         $disks  = \FluxFiles\Laravel\LocalDisk::disks();
         $public = function_exists('public_path') ? public_path() : null;
 
-        $checks = Doctor::exposureChecks($disks, $public, null, true);
+        $checks = array_merge(
+            Doctor::exposureChecks($disks, $public, null, true),
+            Doctor::leftoverChecks($disks, storage_path(), $public, true)
+        );
         $checks = array_merge($checks, Doctor::driftChecks(
             (array) config('fluxfiles'),
             (array) require __DIR__ . '/../../config/fluxfiles.php'

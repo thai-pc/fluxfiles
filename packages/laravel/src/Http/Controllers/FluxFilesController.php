@@ -1735,6 +1735,11 @@ class FluxFilesController
                     function_exists('public_path') ? public_path() : null,
                     $disk
                 ),
+                $disk === 'local' ? \FluxFiles\Laravel\Doctor::leftoverChecks(
+                    LocalDisk::disks(),
+                    storage_path(),
+                    function_exists('public_path') ? public_path() : null
+                ) : [],
                 \FluxFiles\Laravel\Doctor::driftChecks(
                     (array) config('fluxfiles'),
                     (array) require __DIR__ . '/../../../config/fluxfiles.php'
