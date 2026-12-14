@@ -64,7 +64,7 @@ class NotifyRunCommand extends Command
             $this->error('FLUXFILES_SECRET is not configured (32+ characters); the sweep cannot open the sealed recipients.');
             return self::FAILURE;
         }
-        $disks = (array) config('fluxfiles.disks', []);
+        $disks = \FluxFiles\Laravel\LocalDisk::disks();
         if (!isset($disks[$disk])) {
             $this->error("Disk '{$disk}' is not configured.");
             return self::FAILURE;

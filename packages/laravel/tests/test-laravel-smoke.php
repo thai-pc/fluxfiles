@@ -442,10 +442,141 @@ test('endpoint() resolves by mode (standalone → fluxfiles.endpoint, else app.u
 });
 
 
-test("default local disk root matches public storage URL", function () {
-    $cfg = require __DIR__ . "/../config/fluxfiles.php";
-    assertEqual("/app/storage/app/public/fluxfiles/uploads", $cfg["disks"]["local"]["root"], "local root");
-    assertEqual("/storage/fluxfiles/uploads", $cfg["disks"]["local"]["url"], "local url");
+test('the default local disk leaves root/url to LocalDisk; FLUXFILES_LOCAL_ROOT keeps its old url', function () {
+    $cfg = require __DIR__ . '/../config/fluxfiles.php';
+    assertEqual(null, $cfg['disks']['local']['root'], 'local root');
+    assertEqual(null, $cfg['disks']['local']['url'], 'local url');
+});
+
+require_once __DIR__ . '/../src/LocalDisk.php';
+use FluxFiles\Laravel\LocalDisk;
+
+test('a new install keeps the local disk outside the web root; an existing one keeps its directory and URLs', function () {
+    $tmp = sys_get_temp_dir() . '/ff-localdisk-' . bin2hex(random_bytes(4));
+    $default = ['local' => ['driver' => 'local', 'root' => null, 'url' => null]];
+    $linked = $tmp . '/app/public/fluxfiles/uploads';
+    $private = $tmp . '/app/fluxfiles/uploads';
+
+    $d = LocalDisk::resolve($default, $tmp)['local'];
+    assertEqual([$private, '/fluxfiles-media'], [$d['root'], $d['url']], 'new install');
+
+    $expect = static function (string $root, string $url, string $why) use ($default, $tmp): void {
+        $d = LocalDisk::resolve($default, $tmp)['local'];
+        assertEqual([$root, $url], [$d['root'], $d['url']], $why);
+    };
+
+    mkdir($linked, 0775, true);
+    $expect($linked, '/storage/fluxfiles/uploads', 'existing install, nothing uploaded yet');
+
+    mkdir("$linked/photos", 0775, true);
+    file_put_contents("$linked/photos/a.txt", 'x');
+    $expect($linked, '/storage/fluxfiles/uploads', 'existing data stays put');
+
+    // An empty new directory (bookkeeping and guard files only) must not hide the files.
+    mkdir("$private/_fluxfiles", 0775, true);
+    mkdir("$private/empty", 0775, true);
+    foreach (["$private/_fluxfiles/index.json", "$private/.htaccess", "$private/.gitignore"] as $f) {
+        file_put_contents($f, 'x');
+    }
+    $expect($linked, '/storage/fluxfiles/uploads', 'empty new directory');
+
+    file_put_contents("$private/b.txt", 'x');
+    $expect($private, '/fluxfiles-media', 'both hold files: the new one');
+
+    unlink("$linked/photos/a.txt");
+    rmdir("$linked/photos");
+    unlink("$private/b.txt");
+    $expect($private, '/fluxfiles-media', 'neither holds files and the new one exists');
+
+    // A published config's literal values are never rewritten.
+    $own = ['local' => ['driver' => 'local', 'root' => '/srv/up', 'url' => '/up'], 's3' => ['driver' => 's3']];
+    assertEqual($own, LocalDisk::resolve($own, $tmp), 'explicit config');
+    assertEqual('/storage/fluxfiles/uploads', LocalDisk::resolve(['local' => ['driver' => 'local', 'root' => '/srv/up']], $tmp)['local']['url'], 'root only');
+
+    foreach (["$private/_fluxfiles/index.json", "$private/.htaccess", "$private/.gitignore"] as $f) {
+        unlink($f);
+    }
+    foreach (["$private/_fluxfiles", "$private/empty", $linked, dirname($linked), dirname($linked, 2), $private, dirname($private), dirname($private, 2), $tmp] as $dir) {
+        rmdir($dir);
+    }
+});
+
+test('doctor warns about a leftover web-served _fluxfiles and about files in both roots', function () {
+    require_once __DIR__ . '/../src/Doctor.php';
+    $tmp = sys_get_temp_dir() . '/ff-leftover-' . bin2hex(random_bytes(4));
+    [$private, $linked] = LocalDisk::defaultRoots("$tmp/storage");
+    mkdir("$private", 0775, true);
+    mkdir("$linked/_fluxfiles", 0775, true);
+    mkdir("$tmp/public", 0775, true);
+    symlink("$tmp/storage/app/public", "$tmp/public/storage");
+    $disks = ['local' => ['driver' => 'local', 'root' => $private]];
+    $ids = static fn (array $disks): array => array_column(
+        \FluxFiles\Laravel\Doctor::leftoverChecks($disks, "$tmp/storage", "$tmp/public"), 'id');
+
+    assertEqual(['old_bookkeeping'], $ids($disks), 'old bookkeeping');
+    file_put_contents("$private/a.txt", 'x');
+    file_put_contents("$linked/a.txt", 'x');
+    assertEqual(['old_bookkeeping', 'two_local_roots'], $ids($disks), 'both hold files');
+    // The old root still in use is the exposure check's business, not a leftover.
+    assertEqual(['two_local_roots'], $ids(['local' => ['driver' => 'local', 'root' => $linked]]), 'old root active');
+    // Another disk still using the old directory (or one around it) is never "delete me".
+    foreach ([$linked, dirname($linked, 2)] as $used) {
+        assertEqual(false, in_array('old_bookkeeping', $ids($disks + ['docs' => ['driver' => 'local', 'root' => $used]]), true), "in use: $used");
+    }
+    unlink("$linked/a.txt");
+    rmdir("$linked/_fluxfiles");
+    assertEqual([], $ids($disks), 'clean');
+
+    unlink("$private/a.txt");
+    unlink("$tmp/public/storage");
+    foreach ([$linked, dirname($linked), dirname($linked, 2), $private, dirname($private), dirname($private, 2), "$tmp/storage", "$tmp/public", $tmp] as $dir) {
+        rmdir($dir);
+    }
+});
+
+test('the public media route never serves bookkeeping, dotfiles or anything outside the root', function () {
+    $tmp = sys_get_temp_dir() . '/ff-media-' . bin2hex(random_bytes(4));
+    $root = $tmp . '/root';
+    foreach (['_fluxfiles/trash/1', 'users/bob/_fluxfiles', '_variants'] as $dir) {
+        mkdir("$root/$dir", 0775, true);
+    }
+    $files = ['a.txt', '_variants/a.webp', 'users/bob/b.txt', '.htaccess', '_fluxfiles/audit.jsonl',
+        '_fluxfiles/trash/1/x.txt', 'users/bob/_fluxfiles/index.json'];
+    foreach ($files as $f) {
+        file_put_contents("$root/$f", 'x');
+    }
+    file_put_contents("$tmp/outside.txt", 'x');
+    symlink("$root/_fluxfiles/audit.jsonl", "$root/inner.txt");
+    symlink("$tmp/outside.txt", "$root/outer.txt");
+    $cfg = ['driver' => 'local', 'root' => $root, 'url' => '/fluxfiles-media'];
+
+    foreach (['a.txt', '_variants/a.webp', 'users/bob/b.txt'] as $ok) {
+        assertEqual(realpath("$root/$ok"), LocalDisk::publicFile($cfg, $ok), "served: $ok");
+    }
+    $refused = ['_fluxfiles/audit.jsonl', '_FluxFiles/audit.jsonl', '_fluxfiles./audit.jsonl', '_FLUXF~1/audit.jsonl',
+        '_fluxfiles::$INDEX_ALLOCATION/audit.jsonl', '_fluxfiles/trash/1/x.txt', 'users/bob/_fluxfiles/index.json',
+        'users/../_fluxfiles/audit.jsonl', '../outside.txt', './a.txt', 'users//bob/b.txt', 'users\\bob\\b.txt',
+        ".htaccess", "a.txt\0", 'inner.txt', 'outer.txt', 'users', 'nope.txt', '',
+        // Other spellings a case-insensitive filesystem may resolve to the same folder.
+        "_fluxfile\u{017F}/audit.jsonl", "_flux\u{FB01}les/audit.jsonl", "_\u{FB02}uxfiles/audit.jsonl",
+        "_fluxf\u{0131}les/audit.jsonl", "_flux\u{200C}files/audit.jsonl", "_flux\u{00AD}files/audit.jsonl",
+        '_F1A2B~1/audit.jsonl', "\u{200C}.htaccess"];
+    foreach ($refused as $no) {
+        assertEqual(null, LocalDisk::publicFile($cfg, $no), 'refused: ' . addslashes($no));
+    }
+    // Only a disk that publishes its files here: never a private, relocated or remote one.
+    foreach ([['private' => true], ['url' => '/storage/fluxfiles/uploads'], ['driver' => 's3']] as $over) {
+        assertEqual(null, LocalDisk::publicFile($over + $cfg, 'a.txt'), 'disk ' . json_encode($over));
+    }
+
+    foreach (array_merge($files, ['inner.txt', 'outer.txt']) as $f) {
+        unlink("$root/$f");
+    }
+    unlink("$tmp/outside.txt");
+    foreach (['_fluxfiles/trash/1', '_fluxfiles/trash', '_fluxfiles', 'users/bob/_fluxfiles', 'users/bob', 'users', '_variants', ''] as $dir) {
+        rmdir(rtrim("$root/$dir", '/'));
+    }
+    rmdir($tmp);
 });
 
 test('Laravel registers exactly the core routes the route manifest gives it, each with a controller method (stage 3)', function () {
@@ -1404,8 +1535,10 @@ test('A-M1: /img composites the overlay watermark for a watermarked token instea
             $GLOBALS["LARAVEL_CONFIG"] = ' . var_export($GLOBALS['LARAVEL_CONFIG'], true) . ';
             function config($k, $d = null) { return $GLOBALS["LARAVEL_CONFIG"][$k] ?? $d; }
             function env($k, $d = null) { return $d; }
+            function storage_path($p = "") { return "/app/storage/" . $p; }
             require ' . var_export(getenv('FLUXFILES_CORE_AUTOLOAD') ?: __DIR__ . '/../../core/vendor/autoload.php', true) . ';
             require ' . var_export(__DIR__ . '/laravel-http-stubs.php', true) . ';
+            require ' . var_export(__DIR__ . '/../src/LocalDisk.php', true) . ';
             require ' . var_export(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php', true) . ';
             (new FluxFiles\Laravel\Http\Controllers\FluxFilesController())->img(
                 new Illuminate\Http\Request("GET", ["token" => ' . var_export($token, true) . ', "format" => "webp", "width" => 100], ["Accept" => "image/webp"])

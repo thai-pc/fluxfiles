@@ -44,7 +44,7 @@ class SeedMetadataCommand extends Command
         $variants        = (bool) $this->option('variants');
         $persistMetadata = (bool) $this->option('persist-metadata');
 
-        $diskConfigs = config('fluxfiles.disks');
+        $diskConfigs = \FluxFiles\Laravel\LocalDisk::disks();
         if (!isset($diskConfigs[$disk])) {
             $this->error("Disk '{$disk}' is not configured in config/fluxfiles.php.");
             return self::FAILURE;

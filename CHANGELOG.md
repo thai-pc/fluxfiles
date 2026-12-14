@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+### Security
+- **Laravel: the default `local` disk exposed `_fluxfiles/`** (audit log, file index, metadata and trashed files) to anonymous requests once `storage:link` had run, on nginx, `php artisan serve` and Apache without `AllowOverride`. New installs now keep the disk outside the web root. **Existing installs are not moved and stay exposed until you act:** run `php artisan fluxfiles:doctor`, then deny `_fluxfiles` at the web server or move the files, both described in the [Laravel README](packages/laravel/README.md#keep-_fluxfiles-off-the-web).
+
+### Changed
+- Laravel, new installs only: the `local` disk defaults to `storage/app/fluxfiles/uploads`, with permanent public URLs under `/fluxfiles-media/` served by the package (no `storage:link` needed). An install with files in `storage/app/public/fluxfiles/uploads`, or whose published config names a root, keeps its directory and URLs. `php artisan fluxfiles:doctor` warns about a leftover web-served `_fluxfiles/` and about files in both default directories. Persist `storage/app/fluxfiles` in deployments. In a config published from now on, `disks.local.root` and `url` are `null` unless `FLUXFILES_LOCAL_ROOT` is set; read `FluxFiles\Laravel\LocalDisk::disks()` if your own code needs the resolved values.
+
 ### Added
 - **UI modules (experimental): `window.FluxFilesUI.register()`** in the manager UI. The definition may still change and is not part of the stable contract. A module UI is now declared as data (id, module, claim, the name of a UI chunk FluxFiles ships, and per-file actions) and its panel is loaded on first use; the three-state module gate decides whether the actions are offered. It accepts no URL, markup or function, so it cannot load anything from outside the build. Third-party module UIs are not supported yet. See [Integration contract: UI modules](docs/reference/INTEGRATION-CONTRACT.md#ui-modules).
 
