@@ -87,9 +87,12 @@ for (const phone of [false, true]) {
       await page.keyboard.press('Escape');
       await expect(panel(page)).toBeHidden();
       await open();
+      // The panel opens one frame later (a dialog painted meanwhile wins), and the old rows
+      // are still in the hidden DOM: wait for the panel and for its list request.
+      await expect(panel(page)).toBeVisible();
+      await expect.poll(() => lists.length).toBe(2);
       await expect(rows(page)).toHaveCount(2);
       expect(chunks).toEqual(['links']);
-      expect(lists.length).toBe(2);
     });
   });
 }

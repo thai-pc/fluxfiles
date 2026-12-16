@@ -2366,6 +2366,7 @@
   }
 
   // src/core/modules.js
+  var painted = () => new Promise((done) => document.visibilityState === "visible" ? requestAnimationFrame(() => done()) : setTimeout(done));
   var openDialogs = () => [...document.querySelectorAll('[aria-modal="true"]')].filter((el) => el.getClientRects().length > 0);
   function registerBuiltinModules() {
     const images = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
@@ -2431,6 +2432,7 @@
         const before = new Set(openDialogs());
         if (!await this.ensureFeature(name)) return;
         const chunk = await loader.load(name);
+        await painted();
         if (seq !== env._moduleSeq || typeof chunk.open !== "function") return;
         const other = (el) => !before.has(el) && !el.closest(`[data-ff-host="${name}"]`);
         if (!allowed() || openDialogs().some(other)) return;
