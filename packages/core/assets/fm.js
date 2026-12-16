@@ -677,6 +677,14 @@
         }
         return base + path;
       },
+      // Bearer header(s). Through the WordPress proxy a twin header rides along: plain
+      // permalinks on Apache/CGI/FastCGI strip `Authorization` before PHP, the plugin
+      // reads the twin only when Authorization is absent.
+      _authHdr(h = {}) {
+        h["Authorization"] = "Bearer " + this.token;
+        if ((this.endpoint || "").indexOf("/fluxfiles/v1") !== -1) h["X-FluxFiles-Authorization"] = h["Authorization"];
+        return h;
+      },
       // Authenticated fetch shared by api() and apiRaw(): the bearer header, then on a
       // 401 one token refresh (the shared queue) and a single retry. The retry is only for
       // the account the request was made as, whenever the switch happened.
@@ -684,9 +692,7 @@
         const opts = {
           method,
           signal,
-          headers: {
-            "Authorization": "Bearer " + this.token
-          }
+          headers: this._authHdr()
         };
         if (body instanceof FormData) {
           opts.body = body;
@@ -2748,7 +2754,7 @@
           form.append("file", file);
           const xhr = new XMLHttpRequest();
           xhr.open("POST", this.joinUrl("/api/fm/upload"));
-          xhr.setRequestHeader("Authorization", "Bearer " + this.token);
+          Object.entries(this._authHdr()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
           xhr.upload.onprogress = (e) => {
             if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
           };

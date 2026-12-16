@@ -1012,6 +1012,30 @@ test('the reference update server reads the licence from the header, both spelli
         'the server never accepts the licence from the query string');
 });
 
+test('Authorization stripped by the host: the X-FluxFiles-Authorization twin is the last-resort carrier', function () {
+    // Plain permalinks on Apache leave WordPress without its .htaccess rewrite block, so
+    // `Authorization` never reaches PHP and every proxied call answered 401. The UI sends a twin
+    // header there; it is read only when no real Authorization variable exists.
+    require_once __DIR__ . '/../includes/FluxFilesApi.php';
+    $keep = [$_SERVER['HTTP_AUTHORIZATION'] ?? null, $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null, $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] ?? null];
+    unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+    $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] = 'Bearer twin.jwt.value';
+    assertEqual('Bearer twin.jwt.value', FluxFilesApi::serverAuthorization(), 'twin used when Authorization is absent');
+    $_SERVER['HTTP_AUTHORIZATION'] = '';   // WordPress's .htaccess block exports an empty value when the header was not sent
+    assertEqual('Bearer twin.jwt.value', FluxFilesApi::serverAuthorization(), 'an empty HTTP_AUTHORIZATION does not mask the twin');
+    unset($_SERVER['HTTP_AUTHORIZATION']);
+    $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer redirect.jwt.value';
+    assertEqual('Bearer redirect.jwt.value', FluxFilesApi::serverAuthorization(), 'real (redirected) Authorization wins');
+    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer real.jwt.value';
+    assertEqual('Bearer real.jwt.value', FluxFilesApi::serverAuthorization(), 'real Authorization wins over the twin');
+    foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION', 'HTTP_X_FLUXFILES_AUTHORIZATION'] as $i => $k) {
+        $keep[$i] === null ? (function () use ($k) { unset($_SERVER[$k]); })() : ($_SERVER[$k] = $keep[$i]);
+    }
+    // The UI sends the twin only through the WordPress proxy endpoint, never in a URL.
+    $ui = (string) file_get_contents(__DIR__ . '/../../core/assets/src/core/api.js');
+    assertTrue(strpos($ui, "'X-FluxFiles-Authorization'") !== false && strpos($ui, '/fluxfiles/v1') !== false, 'UI sends the twin for the WP endpoint');
+});
+
 test('plugin no longer declares Update URI (updates come from wordpress.org)', function () {
     $head = (string) file_get_contents(__DIR__ . '/../fluxfiles.php');
     assertTrue(strpos($head, 'Update URI:') === false, 'Update URI header absent');

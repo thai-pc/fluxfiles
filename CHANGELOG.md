@@ -6,6 +6,10 @@ release tag (`core-vX.Y.Z`, `react-vX.Y.Z`, `wordpress-vX.Y.Z`, …). The `[X.Y.
 headings below are this changelog's own entry counter, **not** a package version: each
 entry's `> Released:` line names the exact tags it shipped.
 
+## [Unreleased]
+
+- **WordPress:** the file manager now works on sites with plain permalinks on hosts that do not pass the `Authorization` header to PHP (Apache with CGI/FastCGI): every call used to answer 401. The UI also sends the token in an `X-FluxFiles-Authorization` header through the plugin's REST routes, which the plugin uses only when `Authorization` is missing. Nothing changes where `Authorization` arrives.
+
 ## [1.0.87] — 2026-12-16
 
 > Released: `wordpress-v1.3.16` (bundles core 1.15.0).

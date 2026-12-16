@@ -191,7 +191,7 @@ export function upload() {
 
                 const xhr = new XMLHttpRequest();
                 xhr.open('POST', this.joinUrl('/api/fm/upload'));
-                xhr.setRequestHeader('Authorization', 'Bearer ' + this.token);
+                Object.entries(this._authHdr()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
 
                 xhr.upload.onprogress = (e) => {
                     if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
