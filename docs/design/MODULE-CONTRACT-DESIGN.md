@@ -1,6 +1,6 @@
 # Versioned module contract: `ModuleHost`, a core module API level, one capability interface per module
 
-> Status: **steps 4 and 5 done (core 4a/4b-1/4b-2; Laravel + WordPress dual path); what remains = the 13 module releases to level 2, the floor bumps once the core minor is released and split, and removal of level 1 in core 2.0.** 4a = interfaces + dual-path dispatch for the nine route groups in `ModuleHandlers`/`SharingHandlers`; 4b-1 = audit-export, legal-hold and sso routes, plus the retention and fixity routes through `RetentionProvider` / `FixityProvider`; 4b-2 = `DlpScanner`, the versioning keep/purge/move and webhook dispatch hooks in `FileManagerFactory` as NEW small interfaces (`VersionHooks`, `WebhookEvents`), and a fail-closed capability check on the `$virus->scanPath` / `$dlp->scanPath` calls there; 5 = the Laravel `FluxFilesController` and WordPress `FluxFilesApi` module routes and `webhookDispatcher()` calls (see "Adapters" below). Proposed 2026-12-11. Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
+> Status: **steps 4 and 5 done (core 4a/4b-1/4b-2; Laravel + WordPress dual path); all 13 modules released at level 2 (2026-12-17); what remains = the adapter floor bumps and removal of level 1 in core 2.0.** 4a = interfaces + dual-path dispatch for the nine route groups in `ModuleHandlers`/`SharingHandlers`; 4b-1 = audit-export, legal-hold and sso routes, plus the retention and fixity routes through `RetentionProvider` / `FixityProvider`; 4b-2 = `DlpScanner`, the versioning keep/purge/move and webhook dispatch hooks in `FileManagerFactory` as NEW small interfaces (`VersionHooks`, `WebhookEvents`), and a fail-closed capability check on the `$virus->scanPath` / `$dlp->scanPath` calls there; 5 = the Laravel `FluxFilesController` and WordPress `FluxFilesApi` module routes and `webhookDispatcher()` calls (see "Adapters" below). Proposed 2026-12-11. Part of the 2.0 plan (phase 3, item 4). Comes before item 6 (`WriteGuard`, splitting `FileManager`), which it unblocks.
 > Free/core record: this covers the core side of the boundary, meaning what core offers modules and how it calls them. It names each paid module's interface but not its design. Those designs live in `fluxfiles-private-docs`.
 
 ## Problem
@@ -154,6 +154,10 @@ Modules are released on their own, against core floors (see the paid-module rele
    - share and intake last, together with WordPress Pro.
    - Each module goes through the modules-live rig with a throwaway key, `pack-modules.php`, and a check of its floor by hand.
 8. **Core 2.0:** remove level 1 (see Transition, stage 3). Update the integration contract: `ModuleHost`, the interfaces and the static list are covered by the module API level.
+
+## Left at level 2 on purpose
+
+- **Intake's public upload still builds its own `FileManager`.** `forPublic()` measures quota over the owner claims' path prefix; a portal token is scoped to the destination folder, so a portal upload would be checked against that folder instead of the tenant (the quota bypass `portalQuotaManager()` closes). Moving it needs `wireForPublic()` to take the tenant prefix and the host's licence.
 
 ## Not in scope
 
