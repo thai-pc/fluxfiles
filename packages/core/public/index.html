@@ -610,6 +610,8 @@
                                 <span class="ff-upload-name" x-show="uploadCurrentName" x-text="uploadCurrentName" :title="uploadCurrentName"></span>
                                 <span class="ff-upload-count" x-show="uploadTotal > 1" x-text="'(' + uploadCurrentIndex + '/' + uploadTotal + ')'"></span>
                                 <span class="ff-upload-pct" x-text="uploadProgress + '%'"></span>
+                                <button type="button" class="ff-upload-cancel" @click.stop="cancelUpload()" :disabled="uploadPhase === 'processing'" x-text="t('upload.cancel')"></button>
+                                <button type="button" class="ff-upload-cancel" x-show="uploadTotal > 1" @click.stop="cancelUpload(true)" x-text="t('upload.cancel_all')"></button>
                             </div>
                             <div class="progress-bar-wrap"><div class="progress-bar" :style="'width:' + uploadProgress + '%'"></div></div>
                         </div>

@@ -9,8 +9,10 @@ window.FluxFilesUI.__define('large-upload', {
         // body-size limit halves the chunk. Returns the finished file (from the
         // X-FluxFiles-Result header), or null when the server has no tus endpoint.
         // `session` is the batch's _sessionScope(): nothing is sent or resumed once it changed.
-        async tusUpload(file, disk, path, onFrac, session, _isRetry = false) {
-            const alive = () => this._assertSession(session);
+        // `signal` is the user's cancel: it aborts the request in flight and the upload is
+        // terminated on the server (tus DELETE), so no partial file is left staged.
+        async tusUpload(file, disk, path, onFrac, session, signal, _isRetry = false) {
+            const alive = () => { signal.throwIfAborted(); this._assertSession(session); };
             const b64 = (str) => btoa(unescape(encodeURIComponent(str)));
             const hdrs = (extra = {}) => ({ 'Authorization': 'Bearer ' + this.token, 'Tus-Resumable': '1.0.0', ...extra });
             const fail = async (r) => {
@@ -28,6 +30,7 @@ window.FluxFilesUI.__define('large-upload', {
             const created = await this._retryRateLimited(async () => {
                 alive();
                 const r = await fetch(this.joinUrl('/api/fm/tus'), {
+                    signal,
                     method: 'POST',
                     headers: hdrs({
                         'Upload-Length': String(file.size),
@@ -41,14 +44,22 @@ window.FluxFilesUI.__define('large-upload', {
                     throw err;
                 }
                 return r;
-            });
+            }, signal);
             if (created.status === 404 || created.status === 405 || created.status === 501) return null;
             if (created.status === 401 && !_isRetry && await this._handleTokenExpired()) {
-                return this.tusUpload(file, disk, path, onFrac, session, true);
+                return this.tusUpload(file, disk, path, onFrac, session, signal, true);
             }
             if (created.status !== 201) throw await fail(created);
             const url = this.joinUrl(created.headers.get('Location'));
+            try {
+                return await this._tusSend(url, file, onFrac, signal, alive, hdrs, fail);
+            } catch (err) {
+                if (signal.aborted) fetch(url, { method: 'DELETE', headers: hdrs(), keepalive: true }).catch(() => {});
+                throw err;
+            }
+        },
 
+        async _tusSend(url, file, onFrac, signal, alive, hdrs, fail) {
             let offset = 0;
             let chunk = 5 * 1024 * 1024;
             let retries = 0;
@@ -60,8 +71,10 @@ window.FluxFilesUI.__define('large-upload', {
                         method: 'PATCH',
                         headers: hdrs({ 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': String(offset) }),
                         body: file.slice(offset, offset + chunk),
+                        signal,
                     });
                 } catch (_) {
+                    alive();
                     r = null; // network drop — resync below
                 }
                 if (r && r.status === 204) {
@@ -80,22 +93,23 @@ window.FluxFilesUI.__define('large-upload', {
                 if (++retries > 5) throw (r ? await fail(r) : new Error(this.t('error.generic')));
                 await new Promise((z) => setTimeout(z, 500 * retries));
                 alive();
-                const head = await fetch(url, { method: 'HEAD', headers: hdrs() }).catch(() => null);
+                const head = await fetch(url, { method: 'HEAD', headers: hdrs(), signal }).catch(() => null);
                 if (head && head.status === 200) offset = parseInt(head.headers.get('Upload-Offset') || '0', 10);
             }
             return {};
         },
 
         // Chunk upload for large files (>10MB) on S3/R2
-        async chunkUpload(file, disk, path, onProgress, session) {
+        async chunkUpload(file, disk, path, onProgress, session, signal) {
             const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
             const MAX_CONCURRENT = 3;
             let key = (path ? path + '/' : '') + file.name;
             // Every API call checks that the account that started the batch is still signed in.
-            const send = (url, body) => this._retryRateLimited(() => {
+            // A cancel (signal) stops them all except the abort call that cleans up after it.
+            const send = (url, body, sig = signal) => this._retryRateLimited(() => {
                 this._assertSession(session);
-                return this.api('POST', url, body);
-            });
+                return this.api('POST', url, body, false, sig);
+            }, sig);
 
             // Initiate multipart upload
             const initData = await send('/api/fm/chunk/init', { disk, path: key, size: file.size });
@@ -126,14 +140,16 @@ window.FluxFilesUI.__define('large-upload', {
                 let res, lastErr;
                 for (let attempt = 1; attempt <= 3; attempt++) {
                     this._assertSession(session);
+                    signal.throwIfAborted();
                     try {
-                        res = await fetch(presignData.url, { method: 'PUT', body: chunk });
+                        res = await fetch(presignData.url, { method: 'PUT', body: chunk, signal });
                         if (res.ok) { lastErr = null; break; }
                         lastErr = new Error(`Part ${partNumber} upload failed (HTTP ${res.status})`);
                     } catch (err) {
                         res = null;
                         lastErr = err;
                     }
+                    if (signal.aborted) throw lastErr;
                     if (attempt < 3) await new Promise(r => setTimeout(r, 500 * attempt));
                 }
                 if (lastErr) throw lastErr;
@@ -168,7 +184,7 @@ window.FluxFilesUI.__define('large-upload', {
                 // Abort on failure
                 try {
                     // Skipped after an account switch (send() refuses): the parts are left to the bucket's lifecycle rule.
-                    await send('/api/fm/chunk/abort', { disk, key, upload_id: uploadId });
+                    await send('/api/fm/chunk/abort', { disk, key, upload_id: uploadId }, null);
                 } catch (_) {}
                 throw err;
             }

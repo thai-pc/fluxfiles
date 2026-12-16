@@ -162,7 +162,11 @@
     "complete": "上传完成",
     "error": "上传失败：{message}",
     "duplicate": "文件已存在，是否继续使用？",
-    "quota_exceeded": "存储空间已满（已用 {used} / 共 {max}）"
+    "quota_exceeded": "存储空间已满（已用 {used} / 共 {max}）",
+    "cancel": "取消",
+    "cancel_all": "全部取消",
+    "cancelled": "上传已取消：{name}",
+    "cancelled_many": "已取消 {count} 个上传"
   },
   "metadata": {
     "tab_info": "信息",

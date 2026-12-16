@@ -162,7 +162,11 @@
     "complete": "Upload abgeschlossen",
     "error": "Upload fehlgeschlagen: {message}",
     "duplicate": "Datei existiert bereits. Trotzdem verwenden?",
-    "quota_exceeded": "Speicherkontingent überschritten ({used} / {max})"
+    "quota_exceeded": "Speicherkontingent überschritten ({used} / {max})",
+    "cancel": "Abbrechen",
+    "cancel_all": "Alle abbrechen",
+    "cancelled": "Upload abgebrochen: {name}",
+    "cancelled_many": "{count} Uploads abgebrochen"
   },
   "metadata": {
     "tab_info": "Info",

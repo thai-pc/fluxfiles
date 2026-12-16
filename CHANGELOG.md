@@ -6,6 +6,12 @@ release tag (`core-vX.Y.Z`, `react-vX.Y.Z`, `wordpress-vX.Y.Z`, …). The `[X.Y.
 headings below are this changelog's own entry counter, **not** a package version: each
 entry's `> Released:` line names the exact tags it shipped.
 
+## [Unreleased]
+
+- **Uploads can be cancelled:** the upload bar has a Cancel button for the file being sent and, for a batch, Cancel all. It works for plain, resumable (tus) and S3/R2 multipart uploads: the request stops, no further chunks or files are sent, the partial upload is removed on the server (tus termination, multipart abort), and a cancelled file is reported as cancelled rather than failed. Files that already finished stay. Once a file's last byte is sent and the server is finishing it, only the rest of the queue can be cancelled. Two new `FM_EVENT` names, `upload:start` and `upload:end`, tell an embedding page when a batch runs.
+- **Leave warning while uploading:** the browser asks for confirmation before the page is closed or navigated away only while an upload is running.
+- **Touch drag in the image editors:** the crop selection and the watermark (move and resize) now follow a finger or pen as well as the mouse, and the corner handles are larger on touch screens. Mouse behaviour is unchanged.
+
 ## [1.0.87] — 2026-12-16
 
 > Released: `wordpress-v1.3.16` (bundles core 1.15.0).

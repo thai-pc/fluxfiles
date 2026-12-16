@@ -2617,18 +2617,19 @@
       // Run one upload request, waiting out the server's per-minute write limit.
       // Only that request is repeated, so a multipart upload keeps its parts.
       // A rejected request is not counted by the limiter, so waiting is enough.
-      async _retryRateLimited(request) {
+      async _retryRateLimited(request, signal) {
         const session = this._sessionScope();
         for (let attempt = 1; ; attempt++) {
           try {
             return await request();
           } catch (err) {
             if (!err || err.code !== "rate_limited" || attempt > 5) throw err;
-            for (let left = Math.min(err.retryAfter || 60, 120); left > 0; left--) {
+            for (let left = Math.min(err.retryAfter || 60, 120); left > 0 && !(signal && signal.aborted); left--) {
               this.uploadWait = left;
               await new Promise((z) => setTimeout(z, 1e3));
             }
             this.uploadWait = 0;
+            if (signal) signal.throwIfAborted();
             this._assertSession(session);
           }
         }
@@ -2664,6 +2665,14 @@
         this.uploading = true;
         this.uploadProgress = 0;
         this.uploadTotal = total;
+        const batch = { stop: false, ctl: null };
+        (this._uploadBatches ||= /* @__PURE__ */ new Set()).add(batch);
+        const leaveGuard = (e) => {
+          e.preventDefault();
+          e.returnValue = "";
+        };
+        window.addEventListener("beforeunload", leaveGuard);
+        this.postMessage("FM_EVENT", { event: "upload:start", total });
         const setOverall = (index, frac) => {
           this.uploadProgress = Math.min(100, Math.round((index + frac) / total * 100));
         };
@@ -2671,9 +2680,15 @@
         let autoSavedBytes = 0;
         let scannedClean = 0;
         let aiFailCode = "";
+        const cancelled = [];
         for (let i = 0; i < total; i++) {
           if (this._sessionScope() !== session) break;
+          if (batch.stop) {
+            cancelled.push(...files.slice(i).map((f) => f.name));
+            break;
+          }
           const file = files[i];
+          const signal = (batch.ctl = new AbortController()).signal;
           this.uploadCurrentIndex = i + 1;
           this.uploadCurrentName = file.name;
           this.uploadPhase = "uploading";
@@ -2689,11 +2704,11 @@
               if (this._sessionScope() !== session) break;
             }
             let res = null;
-            const plain = () => this._retryRateLimited(() => this.uploadOne(file, disk, path, onFrac));
+            const plain = () => this._retryRateLimited(() => this.uploadOne(file, disk, path, onFrac, false, signal), signal);
             if (multipart) {
-              res = await this.chunkUpload(file, disk, path, onFrac, session);
+              res = await this.chunkUpload(file, disk, path, onFrac, session, signal);
             } else if (file.size > 8 * 1024 * 1024) {
-              res = await this.tusUpload(file, disk, path, onFrac, session);
+              res = await this.tusUpload(file, disk, path, onFrac, session, signal);
               if (res === null) {
                 this._assertSession(session);
                 res = await plain();
@@ -2708,12 +2723,20 @@
             setOverall(i + 1, 0);
             this.postMessage("FM_EVENT", { event: "upload:done", name: file.name });
           } catch (err) {
+            if (signal.aborted) {
+              cancelled.push(file.name);
+              setOverall(i + 1, 0);
+              continue;
+            }
             console.error("FluxFiles: Upload failed", file.name, err);
             this.showToast(err && err.message || this.t("error.generic"), "error", 4e3);
             setOverall(i + 1, 0);
           }
         }
-        this.uploading = false;
+        window.removeEventListener("beforeunload", leaveGuard);
+        this._uploadBatches.delete(batch);
+        this.postMessage("FM_EVENT", { event: "upload:end", cancelled: cancelled.length });
+        this.uploading = this._uploadBatches.size > 0;
         this.uploadProgress = 0;
         this.uploadCurrentName = "";
         this.uploadCurrentIndex = 0;
@@ -2728,6 +2751,9 @@
             "success"
           );
         }
+        if (cancelled.length) {
+          this.showToast(cancelled.length === 1 ? this.t("upload.cancelled", { name: cancelled[0] }) : this.t("upload.cancelled_many", { count: cancelled.length }), "info", 4e3);
+        }
         if (aiFailCode) {
           const k = "error." + aiFailCode;
           const m = this.t(k);
@@ -2739,9 +2765,10 @@
       // Single-file upload over XHR so we get real byte-level upload progress
       // (fetch() can't report upload progress). Mirrors api()'s 401 token-refresh
       // retry and i18n error-code mapping.
-      uploadOne(file, disk, path, onProgress, _isRetry = false) {
+      uploadOne(file, disk, path, onProgress, _isRetry = false, signal = void 0) {
         const session = this._sessionScope();
         return new Promise((resolve, reject) => {
+          if (signal) signal.throwIfAborted();
           const form = new FormData();
           form.append("disk", disk);
           form.append("path", path);
@@ -2755,13 +2782,17 @@
           xhr.upload.onload = () => {
             if (onProgress) onProgress(1);
           };
+          if (signal) {
+            signal.addEventListener("abort", () => xhr.abort(), { once: true });
+            xhr.onabort = () => reject(signal.reason);
+          }
           xhr.onerror = () => reject(new Error(this.t("error.generic") || "Upload failed"));
           xhr.onload = async () => {
             if (xhr.status === 401 && !_isRetry) {
               const refreshed = this._sessionScope() === session && await this._handleTokenExpired();
               if (refreshed) {
                 try {
-                  resolve(await this.uploadOne(file, disk, path, onProgress, true));
+                  resolve(await this.uploadOne(file, disk, path, onProgress, true, signal));
                 } catch (e) {
                   reject(e);
                 }
@@ -2794,6 +2825,15 @@
           };
           xhr.send(form);
         });
+      },
+      // Cancel button: this file (`all` false) or it and every file still queued. Once the whole
+      // body is sent (phase 'processing') the server is finishing the file, so that one is let
+      // through; the rest of the queue is still dropped.
+      cancelUpload(all = false) {
+        for (const b of this._uploadBatches || []) {
+          if (all) b.stop = true;
+          if (this.uploadPhase !== "processing" && b.ctl) b.ctl.abort();
+        }
       },
       handleDrop(event) {
         event.preventDefault();
@@ -4869,7 +4909,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "f665437d22", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "2862ecdfc0", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624", "zip-optimize": "38f060421c" };
+  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "34aa9385c3", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "4444fd3237", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "1211566ca6", "zip-optimize": "38f060421c" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

@@ -162,7 +162,11 @@
     "complete": "Caricamento completato",
     "error": "Caricamento fallito: {message}",
     "duplicate": "Il file esiste già. Usare comunque?",
-    "quota_exceeded": "Quota di archiviazione superata ({used} / {max})"
+    "quota_exceeded": "Quota di archiviazione superata ({used} / {max})",
+    "cancel": "Annulla",
+    "cancel_all": "Annulla tutto",
+    "cancelled": "Caricamento annullato: {name}",
+    "cancelled_many": "{count} caricamenti annullati"
   },
   "metadata": {
     "tab_info": "Info",

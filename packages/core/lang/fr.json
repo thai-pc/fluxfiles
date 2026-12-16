@@ -162,7 +162,11 @@
     "complete": "Import terminé",
     "error": "Échec de l'import : {message}",
     "duplicate": "Ce fichier existe déjà. L'utiliser quand même ?",
-    "quota_exceeded": "Quota de stockage dépassé ({used} / {max})"
+    "quota_exceeded": "Quota de stockage dépassé ({used} / {max})",
+    "cancel": "Annuler",
+    "cancel_all": "Tout annuler",
+    "cancelled": "Envoi annulé : {name}",
+    "cancelled_many": "{count} envois annulés"
   },
   "metadata": {
     "tab_info": "Infos",

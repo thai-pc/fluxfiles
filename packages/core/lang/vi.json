@@ -162,7 +162,11 @@
     "complete": "Tải lên thành công",
     "error": "Tải lên thất bại: {message}",
     "duplicate": "File đã tồn tại. Vẫn tiếp tục?",
-    "quota_exceeded": "Đã đạt giới hạn dung lượng ({used} / {max})"
+    "quota_exceeded": "Đã đạt giới hạn dung lượng ({used} / {max})",
+    "cancel": "Hủy",
+    "cancel_all": "Hủy tất cả",
+    "cancelled": "Đã hủy tải lên: {name}",
+    "cancelled_many": "Đã hủy {count} lượt tải lên"
   },
   "metadata": {
     "tab_info": "Thông tin",

@@ -162,7 +162,11 @@
     "complete": "อัปโหลดเสร็จสิ้น",
     "error": "อัปโหลดล้มเหลว: {message}",
     "duplicate": "ไฟล์นี้มีอยู่แล้ว ใช้ต่อหรือไม่?",
-    "quota_exceeded": "พื้นที่จัดเก็บเต็ม ({used} / {max})"
+    "quota_exceeded": "พื้นที่จัดเก็บเต็ม ({used} / {max})",
+    "cancel": "ยกเลิก",
+    "cancel_all": "ยกเลิกทั้งหมด",
+    "cancelled": "ยกเลิกการอัปโหลดแล้ว: {name}",
+    "cancelled_many": "ยกเลิกการอัปโหลด {count} รายการแล้ว"
   },
   "metadata": {
     "tab_info": "ข้อมูล",

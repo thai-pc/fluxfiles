@@ -75,6 +75,7 @@
   "canOpenOffice",
   "canOptimizeFile",
   "cancelCrossDisk",
+  "cancelUpload",
   "closeActionSheet",
   "closeDesktopContextMenu",
   "closeEsign",
