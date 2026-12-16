@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 1.3.16
+Stable tag: 1.3.17
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -189,6 +189,13 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.17 =
+* Fix: the file manager works again on sites with plain permalinks on Apache hosts that do not pass the Authorization header to PHP (CGI/FastCGI); every request used to answer 401.
+* New: uploads can be cancelled (Cancel and Cancel all), and the browser asks before the page is left while an upload is running.
+* New: the crop selection and the watermark follow a finger or pen as well as the mouse.
+* Fix: a line break or another control character in a title, alt text, caption or tag no longer makes saving the details fail on S3 and R2.
+* Fix: the UI's links to its own files are right with plain permalinks. Bundles FluxFiles core 1.16.0.
 
 = 1.3.16 =
 * New: Tools > Site Health tells sites that still keep their files in the older wp-content/fluxfiles folder how to move them to the uploads folder by hand. Nothing is moved automatically.
@@ -435,6 +442,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.17 =
+Fixes 401 errors on sites with plain permalinks on Apache (CGI/FastCGI), and adds upload cancel, touch drag in the image editors and a fix for control characters in S3/R2 metadata. Bundles core 1.16.0.
 
 = 1.3.16 =
 Adds a Site Health note for sites still using the older wp-content/fluxfiles folder and updates the bundled dotenv library. Bundles core 1.15.0.
