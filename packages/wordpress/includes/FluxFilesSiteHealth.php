@@ -16,6 +16,10 @@ use FluxFiles\DiskManager;
  * test only LOOKS UP the model at the provider (never sends an image, so it costs nothing).
  * Results are cached in transients and dropped when the relevant settings change.
  *
+ * A third, synchronous test only reads the stored location token: it tells an install that
+ * still keeps its files in the legacy `wp-content/fluxfiles` folder how to move them to
+ * `uploads/fluxfiles` by hand. It never moves anything and does no I/O.
+ *
  * It also builds the DiskManager the Cloud tab's "Test connection" runs on, so the two share
  * one place that turns the SAVED options into a disk, with no token involved.
  */
@@ -78,7 +82,37 @@ class FluxFilesSiteHealth
                 'has_rest'          => true,
             ];
         }
+        if (FluxFilesStorage::isLegacyContent()) {
+            $tests['direct']['fluxfiles_legacy_storage'] = [
+                'label' => __('FluxFiles storage folder location', 'fluxfiles'),
+                'test'  => [self::class, 'testLegacyStorage'],
+            ];
+        }
         return $tests;
+    }
+
+    /**
+     * Informational: this site keeps FluxFiles' files in the legacy wp-content/fluxfiles folder
+     * (installs that predate the uploads-based layout). Nothing is moved automatically: a move
+     * changes the public URLs of files already inserted into content, so it stays the admin's call.
+     *
+     * @return array<string,mixed> a Site Health result
+     */
+    public static function testLegacyStorage(): array
+    {
+        if (!FluxFilesStorage::isLegacyContent()) {
+            return self::result('fluxfiles_legacy_storage', __('FluxFiles storage is in the uploads folder', 'fluxfiles'), 'good',
+                '<p>' . esc_html__('FluxFiles does not keep files outside the WordPress uploads folder.', 'fluxfiles') . '</p>', '');
+        }
+        $desc = '<p>' . esc_html__('FluxFiles keeps its files in the wp-content/fluxfiles folder, which this site has used since before FluxFiles moved new installs into the uploads folder. It works as it is and nothing needs to change. If you would rather have everything under wp-content/uploads/fluxfiles (the folder most hosts back up and keep across deployments), you can move it by hand; FluxFiles never moves it for you.', 'fluxfiles') . '</p>'
+            . '<ol>'
+            . '<li>' . esc_html__('Back up wp-content/fluxfiles and put the site in maintenance mode.', 'fluxfiles') . '</li>'
+            . '<li>' . esc_html__('From the wp-content folder run:', 'fluxfiles') . ' <code>[ -e uploads/fluxfiles ] || mv fluxfiles uploads/fluxfiles</code> ' . esc_html__('(if uploads/fluxfiles already exists, stop and inspect it first)', 'fluxfiles') . '</li>'
+            . '<li>' . esc_html__('Point FluxFiles at the new folder:', 'fluxfiles') . ' <code>wp eval \'update_site_option("fluxfiles_storage_base", "uploads");\'</code></li>'
+            . '<li>' . esc_html__('The public URLs of files already inserted into posts, pages and page-builder data change from /wp-content/fluxfiles/ to /wp-content/uploads/fluxfiles/. Rewrite them (try --dry-run first):', 'fluxfiles') . ' <code>wp search-replace /wp-content/fluxfiles/ /wp-content/uploads/fluxfiles/ --all-tables --dry-run</code> ' . esc_html__('Repeat with the JSON-escaped form', 'fluxfiles') . ' <code>\\/wp-content\\/fluxfiles\\/</code> ' . esc_html__('(stored by block and page-builder data), and add --skip-tables for FluxFiles\' own tables. If WP_CONTENT_URL or WP_CONTENT_DIR are customised, use your own paths.', 'fluxfiles') . '</li>'
+            . '<li>' . esc_html__('If your web server has custom rules for /wp-content/fluxfiles/ (nginx), update them to the new path, then leave maintenance mode.', 'fluxfiles') . '</li>'
+            . '</ol>';
+        return self::result('fluxfiles_legacy_storage', __('FluxFiles storage is in the legacy wp-content folder', 'fluxfiles'), 'recommended', $desc, '');
     }
 
     public static function registerRoutes(): void

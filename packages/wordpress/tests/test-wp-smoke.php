@@ -4393,6 +4393,30 @@ test('Site Health: two async tests registered (storage always, AI only with a pr
     } finally { $GLOBALS['WP_CAPS'] = $keep; }
 });
 
+test('Site Health: legacy wp-content/fluxfiles storage gets a direct, read-only note with the manual move steps; uploads installs get none', function () {
+    $rp = new ReflectionProperty(FluxFilesStorage::class, 'decided');
+    $rp->setAccessible(true);
+    $keep = $rp->getValue();
+    try {
+        $rp->setValue(null, [WP_CONTENT_DIR . '/fluxfiles', 'option', 'uploads']);
+        $t = apply_filters('site_status_tests', ['async' => [], 'direct' => []]);
+        assertTrue(!isset($t['direct']['fluxfiles_legacy_storage']), 'uploads token: no test registered');
+        $rp->setValue(null, [WP_CONTENT_DIR . '/fluxfiles', 'option', 'content']);
+        $t = apply_filters('site_status_tests', ['async' => [], 'direct' => []]);
+        assertEqual([FluxFilesSiteHealth::class, 'testLegacyStorage'], $t['direct']['fluxfiles_legacy_storage']['test'], 'content token: direct test');
+        assertTrue(!isset($t['async']['fluxfiles_legacy_storage']), 'never async');
+        $r = FluxFilesSiteHealth::testLegacyStorage();
+        assertEqual('recommended', $r['status']);
+        assertEqual('fluxfiles_legacy_storage', $r['test']);
+        foreach (['mv fluxfiles uploads/fluxfiles', 'fluxfiles_storage_base', 'wp search-replace', '--dry-run', '/wp-content/uploads/fluxfiles/', 'nginx', 'Back up'] as $needle) {
+            assertTrue(strpos($r['description'], $needle) !== false, "recipe mentions {$needle}");
+        }
+        assertTrue(strpos($r['description'], 'update_site_option') !== false, 'token command present');
+        $rp->setValue(null, [WP_CONTENT_DIR . '/x', 'option', 'uploads']);
+        assertEqual('good', FluxFilesSiteHealth::testLegacyStorage()['status'], 'direct call on an uploads install is good');
+    } finally { $rp->setValue(null, $keep); }
+});
+
 test('Site Health storage: good / critical / recommended / local-only, read-only list of one item, cached and cleared on save', function () use ($ffHealthWith, $ffHealthClient) {
     $ok = new \Aws\Result(['Contents' => []]);
     // 1. S3 + R2 enabled, both answer: good; the call is a ListObjectsV2 with MaxKeys=1 and nothing else.

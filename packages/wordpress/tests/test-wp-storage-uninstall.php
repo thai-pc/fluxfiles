@@ -759,5 +759,47 @@ test('private local storage: the uploads folder is denied (Apache), the rule fli
     rrm($t);
 });
 
+test('isLegacyContent: only the stored content token (not uploads, not an override)', function () {
+    $t = tmpTree();
+    mkdir($t . '/wp-content/fluxfiles', 0777, true);
+    $b = 'fx_out(["legacy" => FluxFilesStorage::isLegacyContent(), "src" => FluxFilesStorage::source()]);';
+    $r = scenario(['content' => $t . '/wp-content'], $b);
+    assertTrue($r['legacy'] === true, 'existing folder decides content');
+    $r = scenario(['content' => $t . '/wp-content', 'site_options' => ['fluxfiles_storage_base' => 'uploads']], $b);
+    assertTrue($r['legacy'] === false, 'uploads token');
+    $r = scenario(['content' => $t . '/wp-content', 'site_options' => ['fluxfiles_storage_base' => 'content'], 'const' => $t . '/elsewhere'], $b);
+    assertTrue($r['legacy'] === false, 'FLUXFILES_STORAGE_DIR wins over the token');
+    $r = scenario(['content' => $t . '/wp-content', 'site_options' => ['fluxfiles_storage_base' => 'content'], 'filter' => $t . '/filtered'], $b);
+    assertTrue($r['legacy'] === false, 'the filter wins over the token');
+    rrm($t);
+});
+
+test('manual move recipe: mv wp-content/fluxfiles into uploads + token "uploads" keeps every file and changes only the URL', function () use ($probe) {
+    $t = tmpTree();
+    $old = $t . '/wp-content/fluxfiles';
+    mkdir($old . '/uploads/2026', 0777, true);
+    mkdir($old . '/_fluxfiles/meta', 0777, true);
+    file_put_contents($old . '/uploads/2026/a.txt', 'A');
+    file_put_contents($old . '/_fluxfiles/meta/k.json', '{}');
+    $before = scenario(['content' => $t . '/wp-content'], $probe);
+    assertEqual('http://wp.test/wp-content/fluxfiles/uploads', $before['disk']['url']);
+    // step 2 of the recipe (uploads/ exists on a real site; mv into it)
+    mkdir($t . '/wp-content/uploads', 0777, true);
+    assertTrue(rename($old, $t . '/wp-content/uploads/fluxfiles'), 'mv');
+    // step 3: wp eval 'update_site_option("fluxfiles_storage_base", "uploads");'
+    $after = scenario(['content' => $t . '/wp-content', 'site_options' => ['fluxfiles_storage_base' => 'uploads']], $probe);
+    assertEqual($t . '/wp-content/uploads/fluxfiles', $after['path']);
+    assertEqual($t . '/wp-content/uploads/fluxfiles/uploads', $after['disk']['root']);
+    assertEqual('http://wp.test/wp-content/uploads/fluxfiles/uploads', $after['disk']['url'], 'URL changes (the search-replace step)');
+    assertEqual('A', file_get_contents($after['disk']['root'] . '/2026/a.txt'), 'file reachable at the new root');
+    assertTrue(is_file($after['path'] . '/_fluxfiles/meta/k.json'), 'bookkeeping moved with it');
+    assertTrue(!is_dir($old), 'nothing left behind');
+    // rollback line from the README
+    mkdir($old, 0777, true);
+    $back = scenario(['content' => $t . '/wp-content', 'site_options' => ['fluxfiles_storage_base' => 'content']], $probe);
+    assertEqual($old, $back['path']);
+    rrm($t);
+});
+
 echo "\n  " . ($failed === 0 ? $green : $red) . "{$passed} passed, {$failed} failed{$reset}\n\n";
 exit($failed === 0 ? 0 : 1);
