@@ -30,4 +30,5 @@ services:
     volumes: ["./fixtures/localstack-init.sh:/etc/localstack/init/ready.d/init.sh:ro"]
   ff-presidio:       # Microsoft Presidio analyzer — the DLP module's real engine
     image: mcr.microsoft.com/presidio-analyzer:latest
-    environment: { PORT: "3000" }
+    # gunicorn 25.1 can deadlock at boot on its control socket (worker never loads).
+    environment: { PORT: "3000", GUNICORN_CMD_ARGS: "--no-control-socket" }
