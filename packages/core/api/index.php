@@ -375,7 +375,7 @@ try {
         throw new ApiException('FLUXFILES_SECRET is not configured', 500);
     }
 
-    $token = JwtMiddleware::tokenFromHeader($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    $token = JwtMiddleware::tokenFromHeader(JwtMiddleware::serverAuthorization($_SERVER));
     $claims = JwtMiddleware::handle($token, $secret);
 
     // Dependencies

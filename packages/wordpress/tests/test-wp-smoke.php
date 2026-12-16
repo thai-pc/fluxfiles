@@ -1012,6 +1012,30 @@ test('the reference update server reads the licence from the header, both spelli
         'the server never accepts the licence from the query string');
 });
 
+test('Authorization stripped by the host: the X-FluxFiles-Authorization twin is the last-resort carrier', function () {
+    // Plain permalinks on Apache leave WordPress without its .htaccess rewrite block, so
+    // `Authorization` never reaches PHP and every proxied call answered 401. The UI sends a twin
+    // header there; it is read only when no real Authorization variable exists.
+    require_once __DIR__ . '/../includes/FluxFilesApi.php';
+    $keep = [$_SERVER['HTTP_AUTHORIZATION'] ?? null, $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null, $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] ?? null];
+    unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+    $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] = 'Bearer twin.jwt.value';
+    assertEqual('Bearer twin.jwt.value', FluxFilesApi::serverAuthorization(), 'twin used when Authorization is absent');
+    $_SERVER['HTTP_AUTHORIZATION'] = '';   // WordPress's .htaccess block exports an empty value when the header was not sent
+    assertEqual('Bearer twin.jwt.value', FluxFilesApi::serverAuthorization(), 'an empty HTTP_AUTHORIZATION does not mask the twin');
+    unset($_SERVER['HTTP_AUTHORIZATION']);
+    $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer redirect.jwt.value';
+    assertEqual('Bearer redirect.jwt.value', FluxFilesApi::serverAuthorization(), 'real (redirected) Authorization wins');
+    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer real.jwt.value';
+    assertEqual('Bearer real.jwt.value', FluxFilesApi::serverAuthorization(), 'real Authorization wins over the twin');
+    foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION', 'HTTP_X_FLUXFILES_AUTHORIZATION'] as $i => $k) {
+        $keep[$i] === null ? (function () use ($k) { unset($_SERVER[$k]); })() : ($_SERVER[$k] = $keep[$i]);
+    }
+    // The UI sends the twin only through the WordPress proxy endpoint, never in a URL.
+    $ui = (string) file_get_contents(__DIR__ . '/../../core/assets/src/core/api.js');
+    assertTrue(strpos($ui, "'X-FluxFiles-Authorization'") !== false && strpos($ui, '/fluxfiles/v1') !== false, 'UI sends the twin for the WP endpoint');
+});
+
 test('plugin no longer declares Update URI (updates come from wordpress.org)', function () {
     $head = (string) file_get_contents(__DIR__ . '/../fluxfiles.php');
     assertTrue(strpos($head, 'Update URI:') === false, 'Update URI header absent');
@@ -5819,6 +5843,24 @@ test('Bearer JWT: a deleted or demoted WordPress user no longer authenticates (w
     assertEqual('upload_files', $payload['wp_cap'] ?? null, 'the implicit (shortcode/editor) token carries wp_cap');
     $GLOBALS['WP_CAPS'] = $prevCaps;
     unset($_SERVER['HTTP_AUTHORIZATION']);
+});
+
+test('checkAuth: the twin carries a valid Bearer, an invalid twin is refused, a valid Authorization wins over a bad twin', function () {
+    $keep = [$_SERVER['HTTP_AUTHORIZATION'] ?? null, $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null, $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] ?? null];
+    unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+    $good = 'Bearer ' . FluxFilesPlugin::generateToken(8999, ['role' => 'viewer']);
+    $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] = $good;
+    assertTrue(FluxFilesApi::checkAuth(new WP_REST_Request()) === true, 'valid Bearer in the twin only is accepted');
+    $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] = 'Bearer not.a.jwt';
+    assertTrue(FluxFilesApi::checkAuth(new WP_REST_Request()) === false, 'invalid twin is refused');
+    $_SERVER['HTTP_AUTHORIZATION'] = $good;
+    assertTrue(FluxFilesApi::checkAuth(new WP_REST_Request()) === true, 'valid Authorization wins over a bad twin');
+    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer not.a.jwt';
+    $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] = $good;
+    assertTrue(FluxFilesApi::checkAuth(new WP_REST_Request()) === false, 'a present (invalid) Authorization is never replaced by the twin');
+    foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION', 'HTTP_X_FLUXFILES_AUTHORIZATION'] as $i => $k) {
+        if ($keep[$i] === null) { unset($_SERVER[$k]); } else { $_SERVER[$k] = $keep[$i]; }
+    }
 });
 
 test('review 2026-12-11 A4: a token_overrides filter that replaces `claims` cannot drop wp_cap', function () {

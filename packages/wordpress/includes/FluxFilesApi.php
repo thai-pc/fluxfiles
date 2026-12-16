@@ -102,17 +102,21 @@ class FluxFilesApi
     /**
      * The raw Authorization header from the server vars, for hosts that strip it from
      * the request headers (Apache + suexec) but keep the (REDIRECT_)HTTP_AUTHORIZATION
-     * variable mod_rewrite preserves. Only used where no WP_REST_Request exists yet
-     * (the rest_authentication_errors filter) or as the fallback after
+     * variable mod_rewrite preserves, then the `X-FluxFiles-Authorization` twin. Only used
+     * where no WP_REST_Request exists yet (the rest_authentication_errors filter) or as the fallback after
      * `$request->get_header()`. A Bearer JWT is [A-Za-z0-9-_.], so sanitizing is lossless.
      */
     public static function serverAuthorization(): string
     {
-        if (isset($_SERVER['HTTP_AUTHORIZATION']) && is_string($_SERVER['HTTP_AUTHORIZATION'])) {
-            return sanitize_text_field(wp_unslash($_SERVER['HTTP_AUTHORIZATION']));
-        }
-        if (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) && is_string($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
-            return sanitize_text_field(wp_unslash($_SERVER['REDIRECT_HTTP_AUTHORIZATION']));
+        // The first NON-empty spelling wins: WordPress's own .htaccess block exports
+        // HTTP_AUTHORIZATION as an empty string when the header was not sent, which must not
+        // mask the twin below. Last resort is the UI's `X-FluxFiles-Authorization` twin,
+        // for hosts that drop the real header (plain permalinks on Apache leave WordPress
+        // without that block); it is judged exactly like Authorization (same JWT checks).
+        foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION', 'HTTP_X_FLUXFILES_AUTHORIZATION'] as $key) {
+            if (isset($_SERVER[$key]) && is_string($_SERVER[$key]) && $_SERVER[$key] !== '') {
+                return sanitize_text_field(wp_unslash($_SERVER[$key]));
+            }
         }
         return '';
     }
