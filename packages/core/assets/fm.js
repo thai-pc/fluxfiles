@@ -2681,62 +2681,67 @@
         let scannedClean = 0;
         let aiFailCode = "";
         const cancelled = [];
-        for (let i = 0; i < total; i++) {
-          if (this._sessionScope() !== session) break;
-          if (batch.stop) {
-            cancelled.push(...files.slice(i).map((f) => f.name));
-            break;
-          }
-          const file = files[i];
-          const signal = (batch.ctl = new AbortController()).signal;
-          this.uploadCurrentIndex = i + 1;
-          this.uploadCurrentName = file.name;
-          this.uploadPhase = "uploading";
-          setOverall(i, 0);
-          try {
-            const onFrac = (frac) => {
-              this.uploadPhase = frac >= 1 ? "processing" : "uploading";
-              setOverall(i, Math.max(0, Math.min(1, frac)));
-            };
-            const multipart = file.size > 10 * 1024 * 1024 && disk !== "local" && driver === "s3" && this.tokenAllows("allow_chunk_upload", true);
-            if (multipart || file.size > 8 * 1024 * 1024) {
-              if (!await this.ensureFeature("large-upload", ["tusUpload", "chunkUpload"])) throw new Error(this.t("error.feature_load_failed"));
-              if (this._sessionScope() !== session) break;
+        try {
+          for (let i = 0; i < total; i++) {
+            if (this._sessionScope() !== session) break;
+            if (batch.stop) {
+              cancelled.push(...files.slice(i).map((f) => f.name));
+              break;
             }
-            let res = null;
-            const plain = () => this._retryRateLimited(() => this.uploadOne(file, disk, path, onFrac, false, signal), signal);
-            if (multipart) {
-              res = await this.chunkUpload(file, disk, path, onFrac, session, signal);
-            } else if (file.size > 8 * 1024 * 1024) {
-              res = await this.tusUpload(file, disk, path, onFrac, session, signal);
-              if (res === null) {
-                this._assertSession(session);
+            const file = files[i];
+            const signal = (batch.ctl = new AbortController()).signal;
+            this.uploadCurrentIndex = i + 1;
+            this.uploadCurrentName = file.name;
+            this.uploadPhase = "uploading";
+            setOverall(i, 0);
+            try {
+              const onFrac = (frac) => {
+                this.uploadPhase = frac >= 1 ? "processing" : "uploading";
+                setOverall(i, Math.max(0, Math.min(1, frac)));
+              };
+              const multipart = file.size > 10 * 1024 * 1024 && disk !== "local" && driver === "s3" && this.tokenAllows("allow_chunk_upload", true);
+              if (multipart || file.size > 8 * 1024 * 1024) {
+                if (!await this.ensureFeature("large-upload", ["tusUpload", "chunkUpload"])) throw new Error(this.t("error.feature_load_failed"));
+                if (this._sessionScope() !== session) break;
+              }
+              let res = null;
+              const plain = () => this._retryRateLimited(() => this.uploadOne(file, disk, path, onFrac, false, signal), signal);
+              if (multipart) {
+                res = await this.chunkUpload(file, disk, path, onFrac, session, signal);
+              } else if (file.size > 8 * 1024 * 1024) {
+                res = await this.tusUpload(file, disk, path, onFrac, session, signal);
+                if (res === null) {
+                  this._assertSession(session);
+                  res = await plain();
+                }
+              } else {
                 res = await plain();
               }
-            } else {
-              res = await plain();
-            }
-            if (res && res.optimized && res.saved_bytes > 0) autoSavedBytes += res.saved_bytes;
-            if (res && res.virus_scanned) scannedClean++;
-            if (res && res.ai_error && !aiFailCode) aiFailCode = String(res.ai_error);
-            succeeded++;
-            setOverall(i + 1, 0);
-            this.postMessage("FM_EVENT", { event: "upload:done", name: file.name });
-          } catch (err) {
-            if (signal.aborted) {
-              cancelled.push(file.name);
+              if (res && res.optimized && res.saved_bytes > 0) autoSavedBytes += res.saved_bytes;
+              if (res && res.virus_scanned) scannedClean++;
+              if (res && res.ai_error && !aiFailCode) aiFailCode = String(res.ai_error);
+              succeeded++;
               setOverall(i + 1, 0);
-              continue;
+              this.postMessage("FM_EVENT", { event: "upload:done", name: file.name });
+            } catch (err) {
+              if (signal.aborted) {
+                cancelled.push(file.name);
+                setOverall(i + 1, 0);
+                continue;
+              }
+              console.error("FluxFiles: Upload failed", file.name, err);
+              this.showToast(err && err.message || this.t("error.generic"), "error", 4e3);
+              setOverall(i + 1, 0);
             }
-            console.error("FluxFiles: Upload failed", file.name, err);
-            this.showToast(err && err.message || this.t("error.generic"), "error", 4e3);
-            setOverall(i + 1, 0);
           }
+        } finally {
+          window.removeEventListener("beforeunload", leaveGuard);
+          this._uploadBatches.delete(batch);
+          const had = document.activeElement && document.activeElement.classList.contains("ff-upload-cancel");
+          this.postMessage("FM_EVENT", { event: "upload:end", cancelled: cancelled.length });
+          this.uploading = this._uploadBatches.size > 0;
+          if (had) this.$nextTick(() => this.$refs.dropzone && this.$refs.dropzone.focus());
         }
-        window.removeEventListener("beforeunload", leaveGuard);
-        this._uploadBatches.delete(batch);
-        this.postMessage("FM_EVENT", { event: "upload:end", cancelled: cancelled.length });
-        this.uploading = this._uploadBatches.size > 0;
         this.uploadProgress = 0;
         this.uploadCurrentName = "";
         this.uploadCurrentIndex = 0;
@@ -4909,7 +4914,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "34aa9385c3", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "4444fd3237", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "1211566ca6", "zip-optimize": "38f060421c" };
+  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "fd92cb7fea", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "c2817d57bc", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "b340411712", "zip-optimize": "38f060421c" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

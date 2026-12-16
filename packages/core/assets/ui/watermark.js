@@ -9,7 +9,7 @@
     </div>
 
     <!-- Drag canvas: image with a draggable, resizable watermark overlay -->
-    <div class="ff-wm-stage" x-ref="wmStage" @pointermove="wmDragMove($event)" @pointerup="wmDragEnd()" @pointercancel="wmDragEnd()" @pointerleave="wmDragEnd()">
+    <div class="ff-wm-stage" x-ref="wmStage" @pointermove="wmDragMove($event)" @pointerup="wmDragEnd($event)" @pointercancel="wmDragEnd($event)" @pointerleave="wmDragEnd($event)">
         <img :src="activeTab === 'watermark' ? detailFile?.url : null" @load="wmLoaded++" :alt="detailFile?.name" draggable="false" style="width:100%;display:block;user-select:none;">
         <!-- logo overlay (left/top clamped by width so it mirrors the server's
              in-canvas clamp and never overflows the clipped stage) -->
@@ -130,8 +130,8 @@
           this.wm.y = clamp((e.clientY - d.rect.top) / d.rect.height - d.oy);
         }
       },
-      wmDragEnd() {
-        this._wmDrag = null;
+      wmDragEnd(e) {
+        if (!e || e.isPrimary) this._wmDrag = null;
       },
       async saveWatermark(mode) {
         if (!this.wmReady || this.wmSaving) return;

@@ -33,7 +33,6 @@
         const created = await this._retryRateLimited(async () => {
           alive();
           const r = await fetch(this.joinUrl("/api/fm/tus"), {
-            signal,
             method: "POST",
             headers: hdrs({
               "Upload-Length": String(file.size),
@@ -54,21 +53,27 @@
         }
         if (created.status !== 201) throw await fail(created);
         const url = this.joinUrl(created.headers.get("Location"));
+        const st = { last: false };
         try {
-          return await this._tusSend(url, file, onFrac, signal, alive, hdrs, fail);
+          return await this._tusSend(url, file, onFrac, signal, alive, hdrs, fail, st);
         } catch (err) {
-          if (signal.aborted) fetch(url, { method: "DELETE", headers: hdrs(), keepalive: true }).catch(() => {
-          });
+          if (!signal.aborted) throw err;
+          const del = await fetch(url, { method: "DELETE", headers: hdrs() }).catch(() => null);
+          if (st.last && del && (del.status === 423 || del.status === 404)) return {};
           throw err;
         }
       },
-      async _tusSend(url, file, onFrac, signal, alive, hdrs, fail) {
+      async _tusSend(url, file, onFrac, signal, alive, hdrs, fail, st) {
         let offset = 0;
         let chunk = 5 * 1024 * 1024;
         let retries = 0;
         while (offset < file.size) {
           alive();
           let r = null;
+          if (offset + chunk >= file.size) {
+            st.last = true;
+            onFrac(1);
+          }
           try {
             r = await fetch(url, {
               method: "PATCH",
@@ -109,11 +114,11 @@
         const CHUNK_SIZE = 5 * 1024 * 1024;
         const MAX_CONCURRENT = 3;
         let key = (path ? path + "/" : "") + file.name;
-        const send = (url, body, sig = signal) => this._retryRateLimited(() => {
+        const send = (url, body, sig = signal, req = sig) => this._retryRateLimited(() => {
           this._assertSession(session);
-          return this.api("POST", url, body, false, sig);
+          return this.api("POST", url, body, false, req);
         }, sig);
-        const initData = await send("/api/fm/chunk/init", { disk, path: key, size: file.size });
+        const initData = await send("/api/fm/chunk/init", { disk, path: key, size: file.size }, signal, null);
         const uploadId = initData.upload_id;
         key = initData.key || key;
         const totalParts = Math.ceil(file.size / CHUNK_SIZE);
@@ -157,6 +162,7 @@
           };
         };
         try {
+          signal.throwIfAborted();
           for (let i = 0; i < totalParts; i += MAX_CONCURRENT) {
             const batch = [];
             for (let j = i; j < Math.min(i + MAX_CONCURRENT, totalParts); j++) {

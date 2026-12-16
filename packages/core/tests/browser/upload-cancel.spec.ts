@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mintTokenWithClaims, openManager } from './helpers';
+import { mintToken, mintTokenWithClaims, openManager, cardByName } from './helpers';
 
 /**
  * Cancelling uploads: a cancel button on the file being sent and one for the whole queue, for
@@ -145,4 +145,116 @@ test('the leave prompt is on only while an upload runs', async ({ page }) => {
   await page.route('**/api/fm/upload', (r) => r.fulfill(ok({ key: 'a' })));
   await vm(page, `await vm.uploadFiles([${small('b.txt')}]);`);
   expect(await prevented()).toBe(false);
+});
+
+// The last tus chunk is the one the server finalizes the file on, so it cannot be cancelled any more.
+const RESULT = Buffer.from(JSON.stringify({ key: 'a.bin' })).toString('base64');
+
+test('tus: the last chunk can no longer be cancelled; a late abort that finds the file made counts as uploaded', async ({ page }) => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route('**/api/fm/tus**', async (r) => {
+    const m = r.request().method();
+    calls.push(m);
+    if (m === 'POST') return r.fulfill({ status: 201, headers: { Location: '/api/fm/tus/u1' }, body: '' });
+    if (m === 'DELETE') return r.fulfill({ status: 423, body: '' });   // finalizing
+    if (calls.filter((c) => c === 'PATCH').length === 1) return r.fulfill({ status: 204, headers: { 'Upload-Offset': '5242880' } });
+    await gate;                                                         // the last chunk, held
+    await r.fulfill({ status: 204, headers: { 'Upload-Offset': '9437184', 'X-FluxFiles-Result': RESULT } }).catch(() => {});
+  });
+  await vm(page, `window.__up = vm.uploadFiles([${big('a.bin')}]);`);
+  await expect.poll(() => calls.filter((c) => c === 'PATCH').length).toBe(2);
+  await expect(cancelBtn(page)).toBeDisabled();
+  await cancelBtn(page).click({ force: true }).catch(() => {});
+  expect(calls).not.toContain('DELETE');
+  // Force the race the button now prevents: abort while the server is finalizing.
+  await vm(page, 'for (const b of vm._uploadBatches) b.ctl.abort();');
+  await vm(page, 'await window.__up;');
+  expect(calls).toContain('DELETE');
+  await expect(page.locator('.ff-toast')).not.toContainText('cancelled');
+  release();
+});
+
+test('tus (real server): Cancel is disabled while the last chunk is finalizing, and the file is created', async ({ page }) => {
+  await openManager(page, mintToken());
+  const name = `cancel-last-${Date.now()}.bin`;
+  let patches = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route('**/api/fm/tus/**', async (r) => {
+    if (r.request().method() === 'PATCH' && ++patches === 2) await gate;
+    await r.continue();
+  });
+  await vm(page, `const b = new Uint8Array(9 * 1024 * 1024); crypto.getRandomValues(b.subarray(0, 4096));
+    window.__up = vm.uploadFiles([new File([b], '${name}')]);`);
+  await expect.poll(() => patches).toBe(2);
+  await expect(cancelBtn(page)).toBeDisabled();
+  release();
+  await vm(page, 'await window.__up;');
+  await expect(cardByName(page, name)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.ff-toast')).not.toContainText('cancelled');
+});
+
+test('tus: a cancel while creation is in flight terminates the upload it creates', async ({ page }) => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route('**/api/fm/tus**', async (r) => {
+    const m = r.request().method();
+    calls.push(m);
+    if (m === 'POST') { await gate; return r.fulfill({ status: 201, headers: { Location: '/api/fm/tus/u1' }, body: '' }); }
+    if (m === 'DELETE') return r.fulfill({ status: 204, body: '' });
+    return r.fulfill({ status: 204, headers: { 'Upload-Offset': '5242880' } });
+  });
+  await vm(page, `window.__up = vm.uploadFiles([${big('a.bin')}]);`);
+  await expect.poll(() => calls.length).toBe(1);
+  await cancelBtn(page).click();
+  release();
+  await vm(page, 'await window.__up;');
+  expect(calls).toEqual(['POST', 'DELETE']);
+});
+
+test('the cancel buttons fit narrow screens in every locale (incl. RTL)', async ({ page }) => {
+  const h = await holdRoute(page, '**/api/fm/upload');
+  await vm(page, `window.__up = vm.uploadFiles([new File(['x'], 'a-rather-long-file-name-for-a-phone.txt'), ${small('b.txt')}]);`);
+  await expect.poll(() => h.hits.length).toBe(1);
+  for (const lang of ['en', 'de', 'fr', 'vi', 'ar']) {
+    await vm(page, `await vm.switchLocale('${lang}');`);
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const m = await page.evaluate(() => {
+        const zone = document.querySelector('.ff-dropzone') as HTMLElement;
+        const btns = [...document.querySelectorAll('.ff-upload-cancel')].filter((b) => (b as HTMLElement).offsetParent) as HTMLElement[];
+        const name = document.querySelector('.ff-upload-name') as HTMLElement;
+        const z = zone.getBoundingClientRect();
+        return {
+          overflow: zone.scrollWidth - zone.clientWidth,
+          buttons: btns.length,
+          out: btns.some((b) => { const r = b.getBoundingClientRect(); return r.left < z.left - 1 || r.right > z.right + 1 || b.scrollWidth > b.clientWidth + 1; }),
+          nameW: name.getBoundingClientRect().width,
+          page: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      expect(m, `${lang} @ ${width}`).toMatchObject({ buttons: 2, out: false });
+      expect(m.overflow, `${lang} @ ${width}`).toBeLessThanOrEqual(1);
+      expect(m.page, `${lang} @ ${width}`).toBeLessThanOrEqual(0);
+      expect(m.nameW, `${lang} @ ${width}`).toBeGreaterThanOrEqual(60);
+    }
+  }
+  await cancelAll(page).click();
+  await vm(page, 'await window.__up;');
+  h.release();
+});
+
+test('the cancel buttons are labelled with the file, and focus moves to the drop zone afterwards', async ({ page }) => {
+  const h = await holdRoute(page, '**/api/fm/upload');
+  await vm(page, `window.__up = vm.uploadFiles([${small('a.txt')}]);`);
+  await expect.poll(() => h.hits.length).toBe(1);
+  await expect(cancelBtn(page)).toHaveAttribute('aria-label', 'Cancel: a.txt');
+  await cancelBtn(page).focus();
+  await cancelBtn(page).press('Enter');
+  await vm(page, 'await window.__up;');
+  await expect(page.locator('.ff-dropzone')).toBeFocused();
+  h.release();
 });

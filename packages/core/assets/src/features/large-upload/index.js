@@ -29,8 +29,9 @@ window.FluxFilesUI.__define('large-upload', {
             // A 429 without Retry-After (too many unfinished uploads) is not waited out.
             const created = await this._retryRateLimited(async () => {
                 alive();
+                // Not aborted in flight: a cancel lets creation finish, then terminates it below
+                // (no half-created upload left staged).
                 const r = await fetch(this.joinUrl('/api/fm/tus'), {
-                    signal,
                     method: 'POST',
                     headers: hdrs({
                         'Upload-Length': String(file.size),
@@ -51,21 +52,28 @@ window.FluxFilesUI.__define('large-upload', {
             }
             if (created.status !== 201) throw await fail(created);
             const url = this.joinUrl(created.headers.get('Location'));
+            const st = { last: false };   // the final chunk is out: the server may be finishing the file
             try {
-                return await this._tusSend(url, file, onFrac, signal, alive, hdrs, fail);
+                return await this._tusSend(url, file, onFrac, signal, alive, hdrs, fail, st);
             } catch (err) {
-                if (signal.aborted) fetch(url, { method: 'DELETE', headers: hdrs(), keepalive: true }).catch(() => {});
+                if (!signal.aborted) throw err;
+                // Cancelled: terminate the upload. 423 (finalizing) or 404 (already finalized) after the
+                // final chunk went out means the server finished the file anyway: report it as uploaded.
+                const del = await fetch(url, { method: 'DELETE', headers: hdrs() }).catch(() => null);
+                if (st.last && del && (del.status === 423 || del.status === 404)) return {};
                 throw err;
             }
         },
 
-        async _tusSend(url, file, onFrac, signal, alive, hdrs, fail) {
+        async _tusSend(url, file, onFrac, signal, alive, hdrs, fail, st) {
             let offset = 0;
             let chunk = 5 * 1024 * 1024;
             let retries = 0;
             while (offset < file.size) {
                 alive();
                 let r = null;
+                // The final chunk: from here the server finishes the file, so it can no longer be cancelled.
+                if (offset + chunk >= file.size) { st.last = true; onFrac(1); }
                 try {
                     r = await fetch(url, {
                         method: 'PATCH',
@@ -106,13 +114,15 @@ window.FluxFilesUI.__define('large-upload', {
             let key = (path ? path + '/' : '') + file.name;
             // Every API call checks that the account that started the batch is still signed in.
             // A cancel (signal) stops them all except the abort call that cleans up after it.
-            const send = (url, body, sig = signal) => this._retryRateLimited(() => {
+            // `sig` interrupts a rate-limit wait; `req` aborts the request itself (the init call is not
+            // aborted in flight, so no upload id is lost before it can be aborted).
+            const send = (url, body, sig = signal, req = sig) => this._retryRateLimited(() => {
                 this._assertSession(session);
-                return this.api('POST', url, body, false, sig);
+                return this.api('POST', url, body, false, req);
             }, sig);
 
             // Initiate multipart upload
-            const initData = await send('/api/fm/chunk/init', { disk, path: key, size: file.size });
+            const initData = await send('/api/fm/chunk/init', { disk, path: key, size: file.size }, signal, null);
             const uploadId = initData.upload_id;
             key = initData.key || key;
             const totalParts = Math.ceil(file.size / CHUNK_SIZE);
@@ -164,6 +174,7 @@ window.FluxFilesUI.__define('large-upload', {
             };
 
             try {
+                signal.throwIfAborted();   // cancelled while the init call was out: abort it below
                 // Process in batches of MAX_CONCURRENT
                 for (let i = 0; i < totalParts; i += MAX_CONCURRENT) {
                     const batch = [];

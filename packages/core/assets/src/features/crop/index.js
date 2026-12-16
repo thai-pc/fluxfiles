@@ -131,7 +131,8 @@ window.FluxFilesUI.__define('crop', {
             e.preventDefault();
         },
 
-        cropMouseUp() {
+        cropMouseUp(e) {
+            if (e && !e.isPrimary) return;   // a second finger lifting does not end the drag
             this._cropDragging = false;
         },
 

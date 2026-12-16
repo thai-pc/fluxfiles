@@ -71,7 +71,7 @@ window.FluxFilesUI.__define('watermark', {
                 this.wm.y = clamp((e.clientY - d.rect.top) / d.rect.height - d.oy);
             }
         },
-        wmDragEnd() { this._wmDrag = null; },
+        wmDragEnd(e) { if (!e || e.isPrimary) this._wmDrag = null; },
 
         async saveWatermark(mode) {
             if (!this.wmReady || this.wmSaving) return;

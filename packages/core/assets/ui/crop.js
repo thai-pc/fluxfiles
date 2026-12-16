@@ -14,10 +14,10 @@
          x-ref="cropContainer"
          @pointerdown="cropMouseDown($event)"
          @pointermove="cropMouseMove($event)"
-         @pointerup="cropMouseUp()"
-         @pointercancel="cropMouseUp()"
-         @pointerleave="cropMouseUp()">
-        <img x-ref="cropImage" :src="activeTab === 'crop' ? detailFile?.url : null" :alt="detailFile?.name" draggable="false" style="width:100%;display:block;user-select:none;">
+         @pointerup="cropMouseUp($event)"
+         @pointercancel="cropMouseUp($event)"
+         @pointerleave="cropMouseUp($event)">
+        <img x-ref="cropImage" :src="activeTab === 'crop' ? detailFile?.url : null" :alt="detailFile?.name" draggable="false">
         <div class="ff-crop-overlay" x-show="cropData.w > 0 && cropData.h > 0"></div>
         <div class="ff-crop-selection" x-show="cropData.w > 0 && cropData.h > 0" :style="cropStyle">
             <div class="ff-crop-handle tl"></div><div class="ff-crop-handle tr"></div>
@@ -153,7 +153,8 @@
         this.cropData = { x, y, w, h };
         e.preventDefault();
       },
-      cropMouseUp() {
+      cropMouseUp(e) {
+        if (e && !e.isPrimary) return;
         this._cropDragging = false;
       },
       setCropAspect(aspect) {
