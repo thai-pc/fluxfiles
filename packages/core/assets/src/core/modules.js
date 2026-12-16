@@ -5,8 +5,7 @@
 
 // Alpine shows an x-show + x-transition element one frame after its flag is set (a timeout in a
 // hidden page), so a dialog asked for just now is not on screen yet. Wait the same way it does.
-const painted = () => new Promise((done) => (document.visibilityState === 'visible'
-    ? requestAnimationFrame(() => done()) : setTimeout(done)));
+const painted = () => new Promise(document.hidden ? setTimeout : requestAnimationFrame);
 
 // The dialogs on screen (all of them carry aria-modal, built-in and chunk ones alike).
 const openDialogs = () => [...document.querySelectorAll('[aria-modal="true"]')].filter((el) => el.getClientRects().length > 0);

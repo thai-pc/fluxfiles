@@ -2366,7 +2366,7 @@
   }
 
   // src/core/modules.js
-  var painted = () => new Promise((done) => document.visibilityState === "visible" ? requestAnimationFrame(() => done()) : setTimeout(done));
+  var painted = () => new Promise(document.hidden ? setTimeout : requestAnimationFrame);
   var openDialogs = () => [...document.querySelectorAll('[aria-modal="true"]')].filter((el) => el.getClientRects().length > 0);
   function registerBuiltinModules() {
     const images = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
