@@ -78,6 +78,17 @@ final class FluxFilesStorage
         return self::resolve()[1];
     }
 
+    /**
+     * True when the base in use is the legacy `WP_CONTENT_DIR/fluxfiles` folder chosen by the
+     * stored 'content' token (an install that predates the uploads-based layout). False for a
+     * constant/filter override or an 'uploads' token. Read-only: nothing is moved or created.
+     */
+    public static function isLegacyContent(): bool
+    {
+        [, $source] = self::resolve();
+        return $source === 'option' && self::$decided !== null && self::$decided[2] === 'content';
+    }
+
     /** @return array{0:string,1:string} [base, source] */
     private static function resolve(): array
     {

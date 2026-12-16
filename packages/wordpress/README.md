@@ -273,6 +273,31 @@ forged id only reaches a site whose signature check rejects the token. Links min
 sub-site before 1.0.4 were broken and must be re-created; single-site links are unchanged.
 This applies to subdirectory and subdomain networks alike.
 
+### Moving a legacy `wp-content/fluxfiles` folder into uploads
+
+Sites that already had `wp-content/fluxfiles/` keep it: FluxFiles never moves it for you
+(Tools > Site Health shows a notice with these steps on such sites). It is optional. A move
+changes the public URL of every file, so links already inserted into posts, pages and
+page-builder data must be rewritten. On a **single site** (the layout is the same under
+`sites/<id>/` on multisite, which moves with the folder), from the site root:
+
+1. Back up `wp-content/fluxfiles/` and activate maintenance mode (`wp maintenance-mode activate`).
+2. `mv wp-content/fluxfiles wp-content/uploads/fluxfiles` (same filesystem, so it is instant;
+   if `wp-content/uploads/fluxfiles` already exists FluxFiles has started writing there, so
+   inspect it and remove only that empty, freshly generated folder first). On multisite the
+   target is the **main site's** uploads folder. If your uploads folder is elsewhere, use its path.
+3. `wp eval 'update_site_option("fluxfiles_storage_base", "uploads");'` points FluxFiles at the
+   new folder. This stores the location token (works on multisite too, where it is network-wide);
+   `FLUXFILES_STORAGE_DIR` is not needed.
+4. Rewrite the old URLs, dry run first:
+   `wp search-replace '/wp-content/fluxfiles/' '/wp-content/uploads/fluxfiles/' --all-tables --dry-run`,
+   then again without `--dry-run`. Media inserted through the block, the media button and
+   attachments is stored the same way. URLs pasted into third-party sites still point at the old path.
+5. nginx: change any custom rule for `/wp-content/fluxfiles/` to the new path (see above).
+   Then `wp maintenance-mode deactivate` and reopen the file manager to check.
+
+To go back, move the folder back and run `wp eval 'update_site_option("fluxfiles_storage_base", "content");'`.
+
 ### Upgrading to 1.0.3 on multisite
 
 Up to 1.0.2 every site of a network shared `wp-content/fluxfiles/uploads/`. From

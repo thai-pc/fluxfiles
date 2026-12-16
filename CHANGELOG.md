@@ -6,6 +6,13 @@ release tag (`core-vX.Y.Z`, `react-vX.Y.Z`, `wordpress-vX.Y.Z`, …). The `[X.Y.
 headings below are this changelog's own entry counter, **not** a package version: each
 entry's `> Released:` line names the exact tags it shipped.
 
+## [1.0.87] — 2026-12-16
+
+> Released: `wordpress-v1.3.16` (bundles core 1.15.0).
+
+- **WordPress:** Tools > Site Health now has a note for sites that still keep their files in the older `wp-content/fluxfiles` folder, with the steps to move it into the uploads folder by hand (nothing is moved automatically, and the public URLs of already inserted files change). The same recipe is in the plugin README and readme FAQ.
+- **WordPress:** the bundled `vlucas/phpdotenv` is 5.8.1 and the Guzzle and phpseclib locks of the WordPress and Laravel packages are on their patched releases (the shipped core lock already was).
+
 ## [1.0.86] — 2026-12-14
 
 > Released: `core-v1.15.0`, `laravel-v1.3.0`, `wordpress-v1.3.15` (bundles core 1.15.0).
