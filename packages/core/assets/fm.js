@@ -2469,6 +2469,15 @@
     }
     return u.href;
   }
+  function assetsBaseOf(scriptSrc) {
+    const u = new URL(scriptSrc, document.baseURI);
+    const route = u.searchParams.get("rest_route");
+    if (route !== null) {
+      return u.origin + u.pathname + "?rest_route=" + route.replace(/\/[^/]*$/, "");
+    }
+    return new URL(".", u.origin + u.pathname).href.replace(/\/$/, "");
+  }
+  var withVer = (url, v) => url + (url.indexOf("?") === -1 ? "?" : "&") + "v=" + v;
   var known = (ver, name) => typeof ver[name] === "string";
   function createLoader({ scriptSrc, assetsBase, ver, vendorVer }) {
     const defs = /* @__PURE__ */ Object.create(null);
@@ -2481,6 +2490,7 @@
       }
     });
     Object.defineProperty(ui, "assetsBase", { get: () => assetsBase });
+    Object.defineProperty(ui, "withVer", { value: withVer });
     Object.defineProperty(ui, "vendorVer", { get: () => vendorVer });
     function load(name) {
       if (!known(ver, name)) return Promise.reject(new Error("unknown UI chunk " + name));
@@ -4866,16 +4876,13 @@
   var FM_SCRIPT_SRC = document.currentScript && document.currentScript.src || "";
   var FM_ASSETS_BASE = (function() {
     try {
-      const src = FM_SCRIPT_SRC;
-      if (src) {
-        return new URL(".", src.split("?")[0]).href.replace(/\/$/, "");
-      }
+      if (FM_SCRIPT_SRC) return assetsBaseOf(FM_SCRIPT_SRC);
     } catch (e) {
     }
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "f665437d22", "doctor": "7af607f52b", "editor": "8840bbd89f", "embeds": "378ab87ad4", "large-upload": "2862ecdfc0", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624", "zip-optimize": "38f060421c" };
+  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "f665437d22", "doctor": "7af607f52b", "editor": "2d66248aaa", "embeds": "378ab87ad4", "large-upload": "2862ecdfc0", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "9696cc19b7", "versions": "7064e47433", "watermark": "6cc4ec8624", "zip-optimize": "38f060421c" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

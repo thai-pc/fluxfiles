@@ -5845,6 +5845,24 @@ test('Bearer JWT: a deleted or demoted WordPress user no longer authenticates (w
     unset($_SERVER['HTTP_AUTHORIZATION']);
 });
 
+test('checkAuth: the twin carries a valid Bearer, an invalid twin is refused, a valid Authorization wins over a bad twin', function () {
+    $keep = [$_SERVER['HTTP_AUTHORIZATION'] ?? null, $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null, $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] ?? null];
+    unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+    $good = 'Bearer ' . FluxFilesPlugin::generateToken(8999, ['role' => 'viewer']);
+    $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] = $good;
+    assertTrue(FluxFilesApi::checkAuth(new WP_REST_Request()) === true, 'valid Bearer in the twin only is accepted');
+    $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] = 'Bearer not.a.jwt';
+    assertTrue(FluxFilesApi::checkAuth(new WP_REST_Request()) === false, 'invalid twin is refused');
+    $_SERVER['HTTP_AUTHORIZATION'] = $good;
+    assertTrue(FluxFilesApi::checkAuth(new WP_REST_Request()) === true, 'valid Authorization wins over a bad twin');
+    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer not.a.jwt';
+    $_SERVER['HTTP_X_FLUXFILES_AUTHORIZATION'] = $good;
+    assertTrue(FluxFilesApi::checkAuth(new WP_REST_Request()) === false, 'a present (invalid) Authorization is never replaced by the twin');
+    foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION', 'HTTP_X_FLUXFILES_AUTHORIZATION'] as $i => $k) {
+        if ($keep[$i] === null) { unset($_SERVER[$k]); } else { $_SERVER[$k] = $keep[$i]; }
+    }
+});
+
 test('review 2026-12-11 A4: a token_overrides filter that replaces `claims` cannot drop wp_cap', function () {
     $prevCaps = $GLOBALS['WP_CAPS'] ?? [];
     $GLOBALS['WP_CAPS']['upload_files'] = true;

@@ -375,7 +375,9 @@ FluxFiles JWT server-side; the signing secret never reaches the browser.
   permalinks, where WordPress writes no `.htaccess` rewrite block). The UI therefore
   also sends the same token in an `X-FluxFiles-Authorization` header on these routes;
   the plugin reads it only when no `Authorization` value reached PHP, and it goes
-  through the identical JWT checks. It is never put in a URL.
+  through the identical JWT checks. It is never put in a URL. It carries the same
+  token as `Authorization`, so any WAF, CDN or APM log redaction rule for
+  `Authorization` must cover `X-FluxFiles-Authorization` too.
 - **Rate limits** mirror core: `import-url` has its own bucket (`import_rate_limit`
   claim, else the `fluxfiles_import_rate_limit` filter, default 10/min, checked
   together with the `write` permission before any outbound fetch); `/duplicates`

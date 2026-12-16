@@ -102,12 +102,12 @@ ui.__define('editor', {
             const base = ui.assetsBase + '/vendor/codemirror';
             const css = (href) => new Promise((res) => {
                 const l = document.createElement('link');
-                l.rel = 'stylesheet'; l.href = href + ('?v=' + ui.vendorVer.codemirror); l.onload = res; l.onerror = res;
+                l.rel = 'stylesheet'; l.href = ui.withVer(href, ui.vendorVer.codemirror); l.onload = res; l.onerror = res;
                 document.head.appendChild(l);
             });
             const js = (src) => new Promise((res, rej) => {
                 const s = document.createElement('script');
-                s.src = src + ('?v=' + ui.vendorVer.codemirror); s.onload = res; s.onerror = rej;
+                s.src = ui.withVer(src, ui.vendorVer.codemirror); s.onload = res; s.onerror = rej;
                 document.head.appendChild(s);
             });
             this._cmLoading = (async () => {

@@ -552,6 +552,17 @@ jobs:
           FXTEST_S3_CREATE_BUCKET: '1'
         run: php tests/e2e/test-s3-encoded-metadata-live.php
 
+      # A line break in a title/alt/caption/tag must not turn the save into a 500.
+      - name: S3 control characters in metadata over HTTP (LocalStack)
+        working-directory: packages/core
+        env:
+          FXTEST_S3_ENDPOINT: http://127.0.0.1:4566
+          FXTEST_S3_REGION: us-east-1
+          FXTEST_S3_BUCKET: fluxfiles-test
+          FXTEST_S3_KEY: test
+          FXTEST_S3_SECRET: test
+        run: php tests/e2e/test-metadata-control-chars-http.php
+
       - name: LocalStack log on failure
         if: failure()
         run: docker logs localstack || true

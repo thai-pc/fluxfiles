@@ -65,6 +65,23 @@ class JwtMiddleware
     }
 
     /**
+     * The Authorization value from the server vars: the first NON-empty of HTTP_AUTHORIZATION
+     * and REDIRECT_HTTP_AUTHORIZATION (Apache with CGI/FastCGI + a rewrite rule re-exposes the
+     * header under the second name, and an empty first one must not mask it).
+     *
+     * @param array<string, mixed> $server
+     */
+    public static function serverAuthorization(array $server): string
+    {
+        foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'] as $key) {
+            if (isset($server[$key]) && is_string($server[$key]) && $server[$key] !== '') {
+                return $server[$key];
+            }
+        }
+        return '';
+    }
+
+    /**
      * The bearer token inside an Authorization header value. The caller reads the
      * header (api/index.php for standalone): this class never touches superglobals.
      *
