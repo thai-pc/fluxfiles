@@ -162,7 +162,11 @@
     "complete": "アップロード完了",
     "error": "アップロード失敗：{message}",
     "duplicate": "同名のファイルが存在します。このまま使用しますか？",
-    "quota_exceeded": "ストレージ容量を超えました（{used} / {max}）"
+    "quota_exceeded": "ストレージ容量を超えました（{used} / {max}）",
+    "cancel": "キャンセル",
+    "cancel_all": "すべてキャンセル",
+    "cancelled": "アップロードをキャンセルしました: {name}",
+    "cancelled_many": "{count} 件のアップロードをキャンセルしました"
   },
   "metadata": {
     "tab_info": "情報",

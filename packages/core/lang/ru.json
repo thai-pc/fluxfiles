@@ -162,7 +162,11 @@
     "complete": "Загрузка завершена",
     "error": "Ошибка загрузки: {message}",
     "duplicate": "Файл уже существует. Использовать?",
-    "quota_exceeded": "Квота хранилища превышена ({used} / {max})"
+    "quota_exceeded": "Квота хранилища превышена ({used} / {max})",
+    "cancel": "Отмена",
+    "cancel_all": "Отменить все",
+    "cancelled": "Загрузка отменена: {name}",
+    "cancelled_many": "Отменено загрузок: {count}"
   },
   "metadata": {
     "tab_info": "Информация",

@@ -162,7 +162,11 @@
     "complete": "Yükleme tamamlandı",
     "error": "Yükleme başarısız: {message}",
     "duplicate": "Dosya zaten mevcut. Yine de kullanılsın mı?",
-    "quota_exceeded": "Depolama kotası aşıldı ({used} / {max})"
+    "quota_exceeded": "Depolama kotası aşıldı ({used} / {max})",
+    "cancel": "İptal",
+    "cancel_all": "Tümünü iptal et",
+    "cancelled": "Yükleme iptal edildi: {name}",
+    "cancelled_many": "{count} yükleme iptal edildi"
   },
   "metadata": {
     "tab_info": "Bilgi",

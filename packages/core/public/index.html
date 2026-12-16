@@ -583,7 +583,7 @@
              @scroll.passive="onContentScroll($event)">
 
             <!-- Drop zone -->
-            <div class="ff-dropzone" x-show="_hasPerm('write')"
+            <div class="ff-dropzone" x-ref="dropzone" tabindex="-1" x-show="_hasPerm('write')"
                  :class="{ active: dragActive }"
                  @click="triggerUpload()"
                  @dragover.prevent="dragActive = true"
@@ -606,10 +606,12 @@
                         <span class="ff-upload-spinner"></span>
                         <div class="ff-upload-info">
                             <div class="ff-upload-line">
-                                <span class="ff-upload-label" x-text="uploadWait > 0 ? t('upload.rate_wait', { seconds: uploadWait }) : (uploadPhase === 'processing' ? t('common.loading') : t('upload.uploading'))"></span>
+                                <span class="ff-upload-label" aria-live="polite" x-text="uploadWait > 0 ? t('upload.rate_wait', { seconds: uploadWait }) : (uploadPhase === 'processing' ? t('common.loading') : t('upload.uploading'))"></span>
                                 <span class="ff-upload-name" x-show="uploadCurrentName" x-text="uploadCurrentName" :title="uploadCurrentName"></span>
                                 <span class="ff-upload-count" x-show="uploadTotal > 1" x-text="'(' + uploadCurrentIndex + '/' + uploadTotal + ')'"></span>
                                 <span class="ff-upload-pct" x-text="uploadProgress + '%'"></span>
+                                <button type="button" class="ff-upload-cancel" @click.stop="cancelUpload()" :aria-label="t('upload.cancel') + ': ' + uploadCurrentName" :disabled="uploadPhase === 'processing'" x-text="t('upload.cancel')"></button>
+                                <button type="button" class="ff-upload-cancel" x-show="uploadTotal > 1" @click.stop="cancelUpload(true)" :aria-label="t('upload.cancel_all')" x-text="t('upload.cancel_all')"></button>
                             </div>
                             <div class="progress-bar-wrap"><div class="progress-bar" :style="'width:' + uploadProgress + '%'"></div></div>
                         </div>

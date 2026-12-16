@@ -162,7 +162,11 @@
     "complete": "Upload voltooid",
     "error": "Upload mislukt: {message}",
     "duplicate": "Bestand bestaat al. Toch gebruiken?",
-    "quota_exceeded": "Opslaglimiet bereikt ({used} / {max})"
+    "quota_exceeded": "Opslaglimiet bereikt ({used} / {max})",
+    "cancel": "Annuleren",
+    "cancel_all": "Alles annuleren",
+    "cancelled": "Upload geannuleerd: {name}",
+    "cancelled_many": "{count} uploads geannuleerd"
   },
   "metadata": {
     "tab_info": "Info",

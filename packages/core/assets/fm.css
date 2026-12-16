@@ -978,15 +978,16 @@ body {
 .ff-upload-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .ff-upload-line {
     display: flex;
+    flex-wrap: wrap;   /* the cancel buttons drop to a second row on a narrow screen */
     align-items: baseline;
-    gap: 6px;
+    gap: 4px 6px;
     font-size: 13px;
     line-height: 1.2;
 }
 .ff-upload-label { flex-shrink: 0; font-weight: 500; }
 .ff-upload-name {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 6em;
+    min-width: 6em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -994,6 +995,10 @@ body {
 }
 .ff-upload-count { flex-shrink: 0; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
 .ff-upload-pct { flex-shrink: 0; margin-inline-start: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ff-upload-cancel { flex-shrink: 0; align-self: center; padding: 2px 8px; font: inherit; font-size: 12px; color: var(--color-text-secondary); background: none; border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer; }
+.ff-upload-cancel:hover:not(:disabled) { color: var(--color-text-primary); background: var(--color-bg-hover, rgba(128,128,128,.12)); }
+.ff-upload-cancel:disabled { opacity: .4; cursor: default; }
+@media (pointer: coarse) { .ff-upload-cancel { min-height: 36px; padding: 4px 12px; } }
 
 .progress-bar-wrap {
     flex: 1;
@@ -1831,14 +1836,17 @@ body {
 /* Watermark editor */
 .ff-wm-type, .ff-wm-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
 .ff-wm-stage { position: relative; user-select: none; border: 0.5px solid var(--color-border-tertiary); border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
-.ff-wm-mark { position: absolute; cursor: move; outline: 1px dashed rgba(255,255,255,0.7); }
+.ff-wm-mark { position: absolute; cursor: move; touch-action: none; outline: 1px dashed rgba(255,255,255,0.7); }
 .ff-wm-mark.ff-wm-text { white-space: nowrap; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,0.4); line-height: 1; padding: 2px; }
-.ff-wm-handle { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; background: var(--ff-primary); border: 2px solid #fff; border-radius: 50%; cursor: nwse-resize; }
+.ff-wm-handle { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; background: var(--ff-primary); border: 2px solid #fff; border-radius: 50%; cursor: nwse-resize; touch-action: none; }
+@media (pointer: coarse) { .ff-wm-handle { right: -14px; bottom: -14px; width: 28px; height: 28px; } }
 .ff-wm-slider { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-text-secondary); }
 .ff-wm-slider input[type=range] { width: 110px; }
+.ff-crop-container img { width: 100%; display: block; user-select: none; }
 .ff-crop-container {
     position: relative;
     cursor: crosshair;
+    touch-action: none;
     user-select: none;
     border: 0.5px solid var(--color-border-tertiary);
     border-radius: 6px;
@@ -1877,6 +1885,17 @@ body {
 .ff-crop-handle.tr { top: -5px; right: -5px; cursor: ne-resize; }
 .ff-crop-handle.bl { bottom: -5px; left: -5px; cursor: sw-resize; }
 .ff-crop-handle.br { bottom: -5px; right: -5px; cursor: se-resize; }
+@media (pointer: coarse) {
+    /* touch-action:none makes the box a scroll trap, so a tall image must not fill the panel:
+       the box shrinks to the capped image (its rect stays the image rect for the crop maths). */
+    .ff-crop-container { width: fit-content; max-width: 100%; margin-inline: auto; }
+    .ff-crop-container img { width: auto; max-width: 100%; max-height: 55vh; }
+    .ff-crop-handle { width: 24px; height: 24px; border-radius: 6px; }
+    .ff-crop-handle.tl { top: -12px; left: -12px; }
+    .ff-crop-handle.tr { top: -12px; right: -12px; }
+    .ff-crop-handle.bl { bottom: -12px; left: -12px; }
+    .ff-crop-handle.br { bottom: -12px; right: -12px; }
+}
 
 .ff-crop-info {
     text-align: center;

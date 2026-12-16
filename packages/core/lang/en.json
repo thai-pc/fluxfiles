@@ -162,7 +162,11 @@
     "complete": "Upload complete",
     "error": "Upload failed: {message}",
     "duplicate": "File already exists. Use anyway?",
-    "quota_exceeded": "Storage quota exceeded ({used} / {max})"
+    "quota_exceeded": "Storage quota exceeded ({used} / {max})",
+    "cancel": "Cancel",
+    "cancel_all": "Cancel all",
+    "cancelled": "Upload cancelled: {name}",
+    "cancelled_many": "{count} uploads cancelled"
   },
   "metadata": {
     "tab_info": "Info",
