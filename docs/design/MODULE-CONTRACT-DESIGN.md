@@ -73,7 +73,7 @@ The copied values become public constants on `ModuleHost`, and the copies are de
 **Module-facing statics.** Some core helpers that modules call statically stay as they are. They are now covered by `ModuleHost::API`, so changing one of them breaks the level:
 - `ApiException`, `JwtCompat`, `Log`, `I18n`;
 - `Mail\*` (`MailMessage`, `MailTransportInterface`, `MailException`), `NotifySupport`;
-- `RangeStreamer`, `ShareGrant`, `ImageToken`, `MediaEndpoint::xaccelUri`;
+- `RangeStreamer`, `ShareGrant`, `ImageToken`, `MediaEndpoint::xaccelUri`, `ImageOptimizer` (`ai` asks `isImage()`);
 - `SsrfGuard`, `OidcDiscovery`, `SsoBootToken`, `SsoStateToken`, `HttpTransportInterface`;
 - `AuditChain`, `AuditLogStorage::exportAll`, `PublicContext`, `fluxfiles_token()`.
 

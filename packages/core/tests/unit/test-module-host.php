@@ -498,7 +498,7 @@ test('module-facing statics: the pinned list exists', function () {
         'Mail\\MailMessage', 'Mail\\MailTransportInterface', 'Mail\\MailException', 'NotifySupport',
         'RangeStreamer', 'ShareGrant', 'ImageToken', 'MediaEndpoint',
         'SsrfGuard', 'OidcDiscovery', 'SsoBootToken', 'SsoStateToken', 'HttpTransportInterface',
-        'AuditChain', 'AuditLogStorage', 'PublicContext',
+        'AuditChain', 'AuditLogStorage', 'PublicContext', 'ImageOptimizer',
         'ModuleHost', 'ModuleInterface', 'VersionedModuleInterface',
     ];
     foreach ($types as $t) {
