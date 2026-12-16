@@ -168,7 +168,7 @@ live on S3/R2 or in FluxFiles' own local storage folder, not in WordPress's date
 New installs use the "fluxfiles" folder inside your WordPress uploads folder (usually wp-content/uploads/fluxfiles/), which most hosts back up and keep across deployments. Sites that already had wp-content/fluxfiles/ keep it; nothing is moved when you update. You can choose another location with the FLUXFILES_STORAGE_DIR constant in wp-config.php or the fluxfiles_storage_base filter. Because FluxFiles stores the location, not a full path, a moved or cloned site follows its own folders. Some media-cleaner plugins may list the files under uploads/fluxfiles as unused media; exclude that folder from them.
 
 = Can I move an older wp-content/fluxfiles folder into uploads? =
-Yes, by hand; FluxFiles never moves it for you, and Tools > Site Health shows these steps on sites that still use it. Back up the folder and turn on maintenance mode, then from the site root run `mv wp-content/fluxfiles wp-content/uploads/fluxfiles` and `wp eval 'update_site_option("fluxfiles_storage_base", "uploads");'`. The public URLs of files already inserted into content change from /wp-content/fluxfiles/ to /wp-content/uploads/fluxfiles/, so rewrite them with `wp search-replace '/wp-content/fluxfiles/' '/wp-content/uploads/fluxfiles/' --all-tables --dry-run` (then without --dry-run) and update any custom nginx rule. The plugin README has the full steps and how to go back.
+Yes, by hand; FluxFiles never moves it for you, and Tools > Site Health shows these steps on sites that still use it. Back up the folder and turn on maintenance mode, then from the site root run `[ -e wp-content/uploads/fluxfiles ] || mv wp-content/fluxfiles wp-content/uploads/fluxfiles` and `wp eval 'update_site_option("fluxfiles_storage_base", "uploads");'`. The public URLs of files already inserted into content change from /wp-content/fluxfiles/ to /wp-content/uploads/fluxfiles/, so rewrite them with `wp search-replace '/wp-content/fluxfiles/' '/wp-content/uploads/fluxfiles/' --all-tables --dry-run` and the same with the JSON-escaped form `\/wp-content\/fluxfiles\/` (then without --dry-run; add --skip-tables for the plugin's own tables) and update any custom nginx rule. The plugin README has the full steps and how to go back.
 
 = What happens to my data when I delete the plugin? =
 By default deleting FluxFiles removes only its settings and rate-limit counters. Your files, their metadata, trash, audit log and legal-hold tables, and the secret key (it signs the audit log) are kept, so reinstalling picks everything up again. To remove everything, tick "Delete all FluxFiles data when the plugin is deleted" in Settings > FluxFiles before deleting the plugin. Then the database tables, the secret, the trash, the generated variants and the other FluxFiles bookkeeping in its storage folder (the `_fluxfiles/` and `_variants/` directories) are permanently removed. The files in the storage folder are never deleted, whoever put them there; remove the folder by hand if you no longer need them. At a custom location set with FLUXFILES_STORAGE_DIR or the fluxfiles_storage_base filter only the rate-limit counters are deleted, and files on S3, R2 or SFTP are never touched.
@@ -192,7 +192,7 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 
 = 1.3.16 =
 * New: Tools > Site Health tells sites that still keep their files in the older wp-content/fluxfiles folder how to move them to the uploads folder by hand. Nothing is moved automatically.
-* Updates the bundled HTTP and SSH libraries (Guzzle, phpseclib) and dotenv to their latest security releases. Bundles FluxFiles core 1.15.0.
+* Updates the bundled dotenv library to 5.8.1. Bundles FluxFiles core 1.15.0.
 
 = 1.3.15 =
 * Security: reserved file and folder names, and blocked file types, are matched more strictly.
@@ -437,7 +437,7 @@ First public release. WordPress adapter for the FluxFiles file manager:
 == Upgrade Notice ==
 
 = 1.3.16 =
-Adds a Site Health note for sites still using the older wp-content/fluxfiles folder and updates bundled libraries. Bundles core 1.15.0.
+Adds a Site Health note for sites still using the older wp-content/fluxfiles folder and updates the bundled dotenv library. Bundles core 1.15.0.
 
 = 1.3.15 =
 Security update: stricter matching of reserved names and legal holds. Fixes non-English file details on S3/R2 (do not edit them with an older version afterwards). Bundles core 1.15.0.

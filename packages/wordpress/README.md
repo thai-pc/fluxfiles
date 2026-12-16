@@ -282,16 +282,19 @@ page-builder data must be rewritten. On a **single site** (the layout is the sam
 `sites/<id>/` on multisite, which moves with the folder), from the site root:
 
 1. Back up `wp-content/fluxfiles/` and activate maintenance mode (`wp maintenance-mode activate`).
-2. `mv wp-content/fluxfiles wp-content/uploads/fluxfiles` (same filesystem, so it is instant;
+2. `[ -e wp-content/uploads/fluxfiles ] || mv wp-content/fluxfiles wp-content/uploads/fluxfiles` (same filesystem, so it is instant;
    if `wp-content/uploads/fluxfiles` already exists FluxFiles has started writing there, so
    inspect it and remove only that empty, freshly generated folder first). On multisite the
    target is the **main site's** uploads folder. If your uploads folder is elsewhere, use its path.
 3. `wp eval 'update_site_option("fluxfiles_storage_base", "uploads");'` points FluxFiles at the
-   new folder. This stores the location token (works on multisite too, where it is network-wide);
+   new folder. This stores the `uploads` location token (a site option, network-wide on multisite);
    `FLUXFILES_STORAGE_DIR` is not needed.
 4. Rewrite the old URLs, dry run first:
    `wp search-replace '/wp-content/fluxfiles/' '/wp-content/uploads/fluxfiles/' --all-tables --dry-run`,
-   then again without `--dry-run`. Media inserted through the block, the media button and
+   then again without `--dry-run`. Repeat both with the JSON-escaped form
+   (`'\/wp-content\/fluxfiles\/' '\/wp-content\/uploads\/fluxfiles\/'`) that block and page-builder data store,
+   and add `--skip-tables=` with FluxFiles' own tables (`wp db tables 'wp_fluxfiles*'`) if the plugin keeps any.
+   If `WP_CONTENT_URL` / `WP_CONTENT_DIR` are customised, use your own URL and paths throughout. Media inserted through the block, the media button and
    attachments is stored the same way. URLs pasted into third-party sites still point at the old path.
 5. nginx: change any custom rule for `/wp-content/fluxfiles/` to the new path (see above).
    Then `wp maintenance-mode deactivate` and reopen the file manager to check.
