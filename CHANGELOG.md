@@ -6,6 +6,11 @@ release tag (`core-vX.Y.Z`, `react-vX.Y.Z`, `wordpress-vX.Y.Z`, …). The `[X.Y.
 headings below are this changelog's own entry counter, **not** a package version: each
 entry's `> Released:` line names the exact tags it shipped.
 
+## [Unreleased]
+
+- **Core:** a line break or another control character in a title, alt text, caption or tag no longer makes the metadata save fail on S3/R2 (covered over HTTP against LocalStack, with the local sidecar backend alongside). The AI-tag route reads the file's current metadata the same strict way a rewrite does, and a presigned upload that carries cut headers indexes the owner with the text.
+- **Core / WordPress:** the UI's base URL for its own assets (the About page's third-party notices link, the vendored code editor files) is now right when WordPress uses plain permalinks (`/?rest_route=...`), as well as with pretty permalinks and in a subdirectory install.
+
 ## [1.0.87] — 2026-12-16
 
 > Released: `wordpress-v1.3.16` (bundles core 1.15.0).
