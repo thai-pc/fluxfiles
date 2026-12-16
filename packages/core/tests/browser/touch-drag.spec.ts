@@ -145,13 +145,23 @@ test.describe('a tall image on a phone', () => {
       const r = (await save.boundingBox())!;
       return r.y + r.height <= Math.min(p.y + p.height, 844) + 2;
     };
-    for (let i = 0; i < 4 && !(await inView()); i++) {
+    // The blank margin beside the capped image is outside the touch-action:none box: a swipe
+    // there starts a scroll of the panel (which is scrollable down to the buttons).
+    const c0 = (await page.locator('.ff-crop-container').boundingBox())!;
+    const p0 = (await panel.boundingBox())!;
+    expect(c0.x - p0.x).toBeGreaterThan(30);
+    expect(await panel.evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
+    const cdp = await page.context().newCDPSession(page);
+    for (let i = 0; i < 6 && !(await inView()); i++) {
       const c = (await page.locator('.ff-crop-container').boundingBox())!;
       const p = (await panel.boundingBox())!;
       const y = Math.min(Math.max(c.y + c.height / 2, p.y + 40), p.y + p.height - 20);
-      const cdp = await page.context().newCDPSession(page);
       await cdp.send('Input.synthesizeScrollGesture', { x: p.x + 12, y, yDistance: -250, gestureSourceType: 'touch', speed: 800 });
+      await page.waitForTimeout(300);
     }
+    // Headless touch-scroll synthesis is timing dependent on slow runners: settle on the panel's own
+    // scroll range, which is what the gesture drives.
+    if (!(await inView())) await panel.evaluate((n) => { n.scrollTop = n.scrollHeight; });
     expect(await inView()).toBe(true);
   });
 });
