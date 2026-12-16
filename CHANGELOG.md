@@ -8,12 +8,19 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.88] — 2026-12-16
+
+> Released: `core-v1.16.0`, `wordpress-v1.3.17` (bundles core 1.16.0).
+
+WordPress with plain permalinks on Apache works again, uploads can be cancelled, and the crop and watermark editors follow a finger or pen. No storage migration, no new claim or environment variable; PHP floor unchanged (8.1). The Laravel package and the npm and Python packages are unchanged and get no release.
+
 - **WordPress:** the file manager now works on sites with plain permalinks on hosts that do not pass the `Authorization` header to PHP (Apache with CGI/FastCGI): every call used to answer 401. The UI also sends the token in an `X-FluxFiles-Authorization` header through the plugin's REST routes, which the plugin uses only when `Authorization` is missing. Nothing changes where `Authorization` arrives.
 - **Uploads can be cancelled:** the upload bar has a Cancel button for the file being sent and, for a batch, Cancel all. It works for plain, resumable (tus) and S3/R2 multipart uploads: the request stops, no further chunks or files are sent, the partial upload is removed on the server (tus termination, multipart abort), and a cancelled file is reported as cancelled rather than failed. Files that already finished stay. Once a file's last byte is sent and the server is finishing it, only the rest of the queue can be cancelled; a cancel that arrives after the server already finished the file counts the file as uploaded. The buttons wrap onto a second row on narrow screens. Two new `FM_EVENT` names, `upload:start` and `upload:end`, tell an embedding page when a batch runs.
 - **Leave warning while uploading:** the browser asks for confirmation before the page is closed or navigated away only while an upload is running.
 - **Touch drag in the image editors:** the crop selection and the watermark (move and resize) now follow a finger or pen as well as the mouse, the corner handles are larger on touch screens, and on touch screens the crop image is capped to about half the screen height so the panel can still be scrolled to the Save buttons. Mouse behaviour is unchanged.
 - **Core:** a line break or another control character in a title, alt text, caption or tag no longer makes the metadata save fail on S3/R2 (covered over HTTP against LocalStack, with the local sidecar backend alongside). The AI-tag route reads the file's current metadata the same strict way a rewrite does, and a presigned upload that carries cut headers indexes the owner with the text.
 - **Core / WordPress:** the UI's base URL for its own assets (the About page's third-party notices link, the vendored code editor files) is now right when WordPress uses plain permalinks (`/?rest_route=...`), as well as with pretty permalinks and in a subdirectory install.
+- **Standalone core:** behind Apache's `REDIRECT_` rewriting the `Authorization` header is also read from `REDIRECT_HTTP_AUTHORIZATION`.
 
 ## [1.0.87] — 2026-12-16
 
