@@ -34,6 +34,25 @@ export function chunkUrl(name, scriptSrc, ver) {
     return u.href;
 }
 
+// Base URL of assets/ (no trailing slash), from the URL fm.js was served from, so that
+// `<base>/<file>` is the file's URL.
+//  * Pretty URLs: <dir>/fm.min.js?ver=x  ->  <dir>.
+//  * WordPress query form (plain permalinks, or a server without rewrites):
+//    <site>/?rest_route=/fluxfiles/v1/assets/fm.min.js&ver=x  ->
+//    <site>/?rest_route=/fluxfiles/v1/assets. Dropping the query, as the pretty form does,
+//    would point at the site root. Such a base has no room for a ?v=: see withVer().
+export function assetsBaseOf(scriptSrc) {
+    const u = new URL(scriptSrc, document.baseURI);
+    const route = u.searchParams.get('rest_route');
+    if (route !== null) {
+        return u.origin + u.pathname + '?rest_route=' + route.replace(/\/[^/]*$/, '');
+    }
+    return new URL('.', u.origin + u.pathname).href.replace(/\/$/, '');
+}
+
+// `url` with a cache-busting version: `?v=` on a plain URL, `&v=` when it already has a query.
+export const withVer = (url, v) => url + (url.indexOf('?') === -1 ? '?' : '&') + 'v=' + v;
+
 // One loader per fm.js instance. `ver` is FM_CHUNK_VER: it is also the allow-list, so
 // only a chunk the build stamped can be requested or defined (a hash is a string, which
 // keeps inherited names such as "constructor" out).
@@ -53,6 +72,7 @@ export function createLoader({ scriptSrc, assetsBase, ver, vendorVer }) {
     });
     // Base URL of assets/, for chunk getters that link to a sibling asset.
     Object.defineProperty(ui, 'assetsBase', { get: () => assetsBase });
+    Object.defineProperty(ui, 'withVer', { value: withVer });
     // Content hashes of the vendored trees (?v= of their files), for a chunk that loads one (editor: CodeMirror).
     Object.defineProperty(ui, 'vendorVer', { get: () => vendorVer });
 

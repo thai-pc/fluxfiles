@@ -631,12 +631,12 @@ final class Uploads
             // the index has to hold the whole text before the URL is handed out.
             $this->ctx->meta->indexFile($disk, $scoped, array_intersect_key(
                 $this->metaSync->headersToCarry($disk, $scoped),
-                array_flip(\FluxFiles\MetadataFields::TEXT)
+                array_flip([...\FluxFiles\MetadataFields::TEXT, 'uploaded_by'])
             ), true);
         }
         return array_filter(
             array_map('strval', $m),
-            static fn ($v) => $v !== '' && preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/', $v) === 1
+            static fn ($v) => $v !== '' && preg_match('/^[\x21-\x7E]([\x20-\x7E]*[\x21-\x7E])?$/D', $v) === 1
         );
     }
 

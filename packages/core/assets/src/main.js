@@ -38,7 +38,7 @@ import { lightbox, pdfViewer } from './core/lightbox.js';
 import { zipOptimize } from './core/zip.js';
 import { quota } from './core/quota.js';
 import { features } from './core/features.js';
-import { createLoader } from './lib/loader.js';
+import { createLoader, assetsBaseOf } from './lib/loader.js';
 
 // Base URL of the assets/ directory this very file was served from. The lazy
 // loader (lib/loader.js, chunks and the vendored CodeMirror) fetches vendored copies relative to it rather
@@ -49,11 +49,7 @@ import { createLoader } from './lib/loader.js';
 const FM_SCRIPT_SRC = (document.currentScript && document.currentScript.src) || '';
 const FM_ASSETS_BASE = (function () {
     try {
-        const src = FM_SCRIPT_SRC;
-        if (src) {
-            // Strip the filename and any ?v= cache-buster.
-            return new URL('.', src.split('?')[0]).href.replace(/\/$/, '');
-        }
+        if (FM_SCRIPT_SRC) return assetsBaseOf(FM_SCRIPT_SRC);
     } catch (e) { /* fall through */ }
     return '../assets';
 })();
@@ -68,7 +64,7 @@ const FM_VENDOR_VER = { codemirror: 'c85a77bda6' }; // vendor-ver
 // Content hashes of the lazy UI chunks (assets/ui/<name>.min.js), the ?v= of their URL and
 // the allow-list of chunk names. Rewritten by scripts/build-ui.sh (stamp-ver.mjs);
 // tests/unit/test-vendor-ver.php fails when they no longer match the files.
-const FM_CHUNK_VER = { 'about': 'ff0d1b5b51', 'audit': '383fbf87d0', 'chmod': 'f0429a752b', 'crop': 'fd92cb7fea', 'doctor': '7af607f52b', 'editor': '8840bbd89f', 'embeds': '378ab87ad4', 'large-upload': 'c2817d57bc', 'legal-hold': '807de94dcc', 'link-create': 'e35893dc60', 'links': '32c6c8393f', 'mod-ai-vision': 'de219bb851', 'mod-backup': '3d7e1a761d', 'mod-ocr': '37359f2d17', 'mod-virus': '6eccb168a0', 'retention': '92beab6038', 'trash': '1feb690645', 'url-import': '321b8017e8', 'usage': '9696cc19b7', 'versions': '7064e47433', 'watermark': 'b340411712', 'zip-optimize': '38f060421c' }; // chunk-ver
+const FM_CHUNK_VER = { 'about': 'ff0d1b5b51', 'audit': '383fbf87d0', 'chmod': 'f0429a752b', 'crop': 'fd92cb7fea', 'doctor': '7af607f52b', 'editor': '2d66248aaa', 'embeds': '378ab87ad4', 'large-upload': 'c2817d57bc', 'legal-hold': '807de94dcc', 'link-create': 'e35893dc60', 'links': '32c6c8393f', 'mod-ai-vision': 'de219bb851', 'mod-backup': '3d7e1a761d', 'mod-ocr': '37359f2d17', 'mod-virus': '6eccb168a0', 'retention': '92beab6038', 'trash': '1feb690645', 'url-import': '321b8017e8', 'usage': '9696cc19b7', 'versions': '7064e47433', 'watermark': 'b340411712', 'zip-optimize': '38f060421c' }; // chunk-ver
 const FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
 // window.FluxFilesUI.register(), then FluxFiles' own module UIs through it.
 const FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);

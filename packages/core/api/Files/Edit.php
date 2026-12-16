@@ -344,7 +344,7 @@ final class Edit
         $mime = $fs->mimeType($scoped);
 
         $aiResult = $this->ctx->aiTagger->analyze($imageData, $mime);
-        $existing = $this->ctx->meta->get($disk, $scoped);
+        $existing = $this->metaSync->headersToCarry($disk, $scoped);
 
         // Merge instead of clobber: a re-tag (or a second AI provider) must not wipe
         // tags the user added by hand. Dedup case-insensitively, keep first-seen casing.
