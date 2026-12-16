@@ -9,20 +9,20 @@
     </div>
 
     <!-- Drag canvas: image with a draggable, resizable watermark overlay -->
-    <div class="ff-wm-stage" x-ref="wmStage" @mousemove="wmDragMove($event)" @mouseup="wmDragEnd()" @mouseleave="wmDragEnd()">
+    <div class="ff-wm-stage" x-ref="wmStage" @pointermove="wmDragMove($event)" @pointerup="wmDragEnd($event)" @pointercancel="wmDragEnd($event)" @pointerleave="wmDragEnd($event)">
         <img :src="activeTab === 'watermark' ? detailFile?.url : null" @load="wmLoaded++" :alt="detailFile?.name" draggable="false" style="width:100%;display:block;user-select:none;">
         <!-- logo overlay (left/top clamped by width so it mirrors the server's
              in-canvas clamp and never overflows the clipped stage) -->
         <div class="ff-wm-mark" x-show="wm.type === 'logo' && wm.logo"
              :style="'left:'+(Math.min(wm.x, 1-wm.scale)*100)+'%;top:'+(Math.min(wm.y, 1-wm.scale)*100)+'%;width:'+(wm.scale*100)+'%;opacity:'+wm.opacity"
-             @mousedown.prevent="wmDragStart($event, false)">
+             @pointerdown.prevent="wmDragStart($event, false)">
             <img :src="wm.logo" draggable="false" style="width:100%;display:block;pointer-events:none;">
-            <div class="ff-wm-handle" @mousedown.prevent.stop="wmDragStart($event, true)"></div>
+            <div class="ff-wm-handle" @pointerdown.prevent.stop="wmDragStart($event, true)"></div>
         </div>
         <!-- text overlay -->
         <div class="ff-wm-mark ff-wm-text" x-show="wm.type === 'text' && wm.text"
              :style="'left:'+(wm.x*100)+'%;top:'+(wm.y*100)+'%;opacity:'+wm.opacity+';color:'+wm.color+';font-size:'+wmTextPx+'px'"
-             @mousedown.prevent="wmDragStart($event, false)" x-text="wm.text"></div>
+             @pointerdown.prevent="wmDragStart($event, false)" x-text="wm.text"></div>
     </div>
 
     <div class="ff-wm-controls">
@@ -102,7 +102,11 @@
         };
         r.readAsDataURL(f);
       },
+      // Pointer Events: mouse, finger and pen. A finger or pen drag is captured so it keeps
+      // tracking outside the stage; a mouse drag still ends when it leaves, as before.
       wmDragStart(e, resize) {
+        if (!e.isPrimary) return;
+        if (e.pointerType !== "mouse") e.currentTarget.setPointerCapture(e.pointerId);
         const rect = this.$refs.wmStage.getBoundingClientRect();
         this._wmDrag = {
           resize,
@@ -116,7 +120,7 @@
       },
       wmDragMove(e) {
         const d = this._wmDrag;
-        if (!d) return;
+        if (!d || !e.isPrimary) return;
         const clamp = (v) => Math.max(0, Math.min(1, v));
         if (d.resize) {
           const delta = (e.clientX - d.startPx) / d.rect.width;
@@ -126,8 +130,8 @@
           this.wm.y = clamp((e.clientY - d.rect.top) / d.rect.height - d.oy);
         }
       },
-      wmDragEnd() {
-        this._wmDrag = null;
+      wmDragEnd(e) {
+        if (!e || e.isPrimary) this._wmDrag = null;
       },
       async saveWatermark(mode) {
         if (!this.wmReady || this.wmSaving) return;

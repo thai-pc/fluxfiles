@@ -74,9 +74,12 @@ window.FluxFilesUI.__define('crop', {
             this.cropActive = false;
         },
 
+        // Pointer Events: mouse, finger and pen share one path. A finger or pen drag is captured
+        // so it keeps tracking outside the box; a mouse drag still ends when it leaves, as before.
         cropMouseDown(e) {
             const container = this.$refs.cropContainer;
-            if (!container) return;
+            if (!container || !e.isPrimary) return;
+            if (e.pointerType !== 'mouse') container.setPointerCapture(e.pointerId);
             this._cropImgRect = container.getBoundingClientRect();
 
             const relX = (e.clientX - this._cropImgRect.left) / this._cropImgRect.width;
@@ -93,7 +96,7 @@ window.FluxFilesUI.__define('crop', {
         },
 
         cropMouseMove(e) {
-            if (!this._cropDragging || !this._cropImgRect) return;
+            if (!this._cropDragging || !this._cropImgRect || !e.isPrimary) return;
 
             const rect = this._cropImgRect;
             const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -128,7 +131,8 @@ window.FluxFilesUI.__define('crop', {
             e.preventDefault();
         },
 
-        cropMouseUp() {
+        cropMouseUp(e) {
+            if (e && !e.isPrimary) return;   // a second finger lifting does not end the drag
             this._cropDragging = false;
         },
 

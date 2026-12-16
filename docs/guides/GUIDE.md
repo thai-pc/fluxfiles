@@ -560,11 +560,15 @@ FluxFiles.on('FM_SELECT', (file) => {
 });
 
 FluxFiles.on('FM_EVENT', (event) => {
-    // event.event: 'upload:done', 'trash:done', 'rename:done',
+    // event.event: 'upload:start', 'upload:end', 'upload:done', 'trash:done', 'rename:done',
     //              'move:done', 'cross-copy:done', 'cross-move:done',
     //              'folder:created', 'crop:done', 'ai_tag:done',
     //              'watermark:done', 'import:done', 'restore:done', …
     console.log(event.event, event.key);
+    // Payloads of the upload batch events: 'upload:start' → { total } (files in the batch),
+    // 'upload:end' → { cancelled } (files the user cancelled); 'upload:done' → { name } per file.
+    // A host can keep its own "leave this page?" guard on between start and end; the manager
+    // itself asks the browser before the page is closed only while a batch runs.
 });
 
 FluxFiles.on('FM_CLOSE', () => {

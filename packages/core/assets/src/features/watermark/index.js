@@ -42,7 +42,11 @@ window.FluxFilesUI.__define('watermark', {
             r.onload = () => { if (seq === this._wmSeq) this.wm.logo = r.result; };
             r.readAsDataURL(f);
         },
+        // Pointer Events: mouse, finger and pen. A finger or pen drag is captured so it keeps
+        // tracking outside the stage; a mouse drag still ends when it leaves, as before.
         wmDragStart(e, resize) {
+            if (!e.isPrimary) return;
+            if (e.pointerType !== 'mouse') e.currentTarget.setPointerCapture(e.pointerId);
             const rect = this.$refs.wmStage.getBoundingClientRect();
             this._wmDrag = {
                 resize: resize,
@@ -56,7 +60,7 @@ window.FluxFilesUI.__define('watermark', {
         },
         wmDragMove(e) {
             const d = this._wmDrag;
-            if (!d) return;
+            if (!d || !e.isPrimary) return;
             const clamp = (v) => Math.max(0, Math.min(1, v));
             if (d.resize) {
                 // Drag right → grow logo width (fraction of stage), clamp 0.05–0.9.
@@ -67,7 +71,7 @@ window.FluxFilesUI.__define('watermark', {
                 this.wm.y = clamp((e.clientY - d.rect.top) / d.rect.height - d.oy);
             }
         },
-        wmDragEnd() { this._wmDrag = null; },
+        wmDragEnd(e) { if (!e || e.isPrimary) this._wmDrag = null; },
 
         async saveWatermark(mode) {
             if (!this.wmReady || this.wmSaving) return;

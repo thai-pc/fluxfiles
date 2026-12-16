@@ -162,7 +162,11 @@
     "complete": "اكتمل الرفع",
     "error": "فشل الرفع: {message}",
     "duplicate": "الملف موجود بالفعل. هل تريد استخدامه؟",
-    "quota_exceeded": "تم تجاوز حصة التخزين ({used} / {max})"
+    "quota_exceeded": "تم تجاوز حصة التخزين ({used} / {max})",
+    "cancel": "إلغاء",
+    "cancel_all": "إلغاء الكل",
+    "cancelled": "تم إلغاء الرفع: {name}",
+    "cancelled_many": "تم إلغاء {count} عمليات رفع"
   },
   "metadata": {
     "tab_info": "معلومات",

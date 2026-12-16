@@ -162,7 +162,11 @@
     "complete": "Envio concluído",
     "error": "Falha no envio: {message}",
     "duplicate": "O arquivo já existe. Usar mesmo assim?",
-    "quota_exceeded": "Cota de armazenamento excedida ({used} / {max})"
+    "quota_exceeded": "Cota de armazenamento excedida ({used} / {max})",
+    "cancel": "Cancelar",
+    "cancel_all": "Cancelar tudo",
+    "cancelled": "Envio cancelado: {name}",
+    "cancelled_many": "{count} envios cancelados"
   },
   "metadata": {
     "tab_info": "Info",

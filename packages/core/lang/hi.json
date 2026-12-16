@@ -162,7 +162,11 @@
     "complete": "अपलोड पूर्ण",
     "error": "अपलोड विफल: {message}",
     "duplicate": "फ़ाइल पहले से मौजूद है। फिर भी उपयोग करें?",
-    "quota_exceeded": "संग्रहण सीमा पार ({used} / {max})"
+    "quota_exceeded": "संग्रहण सीमा पार ({used} / {max})",
+    "cancel": "रद्द करें",
+    "cancel_all": "सभी रद्द करें",
+    "cancelled": "अपलोड रद्द किया गया: {name}",
+    "cancelled_many": "{count} अपलोड रद्द किए गए"
   },
   "metadata": {
     "tab_info": "जानकारी",

@@ -162,7 +162,11 @@
     "complete": "Subida completada",
     "error": "Error al subir: {message}",
     "duplicate": "El archivo ya existe. ¿Usarlo de todos modos?",
-    "quota_exceeded": "Cuota de almacenamiento superada ({used} / {max})"
+    "quota_exceeded": "Cuota de almacenamiento superada ({used} / {max})",
+    "cancel": "Cancelar",
+    "cancel_all": "Cancelar todo",
+    "cancelled": "Subida cancelada: {name}",
+    "cancelled_many": "{count} subidas canceladas"
   },
   "metadata": {
     "tab_info": "Info",

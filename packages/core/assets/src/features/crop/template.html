@@ -9,11 +9,12 @@
 
     <div class="ff-crop-container"
          x-ref="cropContainer"
-         @mousedown="cropMouseDown($event)"
-         @mousemove="cropMouseMove($event)"
-         @mouseup="cropMouseUp()"
-         @mouseleave="cropMouseUp()">
-        <img x-ref="cropImage" :src="activeTab === 'crop' ? detailFile?.url : null" :alt="detailFile?.name" draggable="false" style="width:100%;display:block;user-select:none;">
+         @pointerdown="cropMouseDown($event)"
+         @pointermove="cropMouseMove($event)"
+         @pointerup="cropMouseUp($event)"
+         @pointercancel="cropMouseUp($event)"
+         @pointerleave="cropMouseUp($event)">
+        <img x-ref="cropImage" :src="activeTab === 'crop' ? detailFile?.url : null" :alt="detailFile?.name" draggable="false">
         <div class="ff-crop-overlay" x-show="cropData.w > 0 && cropData.h > 0"></div>
         <div class="ff-crop-selection" x-show="cropData.w > 0 && cropData.h > 0" :style="cropStyle">
             <div class="ff-crop-handle tl"></div><div class="ff-crop-handle tr"></div>

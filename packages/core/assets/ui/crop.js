@@ -12,11 +12,12 @@
 
     <div class="ff-crop-container"
          x-ref="cropContainer"
-         @mousedown="cropMouseDown($event)"
-         @mousemove="cropMouseMove($event)"
-         @mouseup="cropMouseUp()"
-         @mouseleave="cropMouseUp()">
-        <img x-ref="cropImage" :src="activeTab === 'crop' ? detailFile?.url : null" :alt="detailFile?.name" draggable="false" style="width:100%;display:block;user-select:none;">
+         @pointerdown="cropMouseDown($event)"
+         @pointermove="cropMouseMove($event)"
+         @pointerup="cropMouseUp($event)"
+         @pointercancel="cropMouseUp($event)"
+         @pointerleave="cropMouseUp($event)">
+        <img x-ref="cropImage" :src="activeTab === 'crop' ? detailFile?.url : null" :alt="detailFile?.name" draggable="false">
         <div class="ff-crop-overlay" x-show="cropData.w > 0 && cropData.h > 0"></div>
         <div class="ff-crop-selection" x-show="cropData.w > 0 && cropData.h > 0" :style="cropStyle">
             <div class="ff-crop-handle tl"></div><div class="ff-crop-handle tr"></div>
@@ -108,9 +109,12 @@
       cancelCrop() {
         this.cropActive = false;
       },
+      // Pointer Events: mouse, finger and pen share one path. A finger or pen drag is captured
+      // so it keeps tracking outside the box; a mouse drag still ends when it leaves, as before.
       cropMouseDown(e) {
         const container = this.$refs.cropContainer;
-        if (!container) return;
+        if (!container || !e.isPrimary) return;
+        if (e.pointerType !== "mouse") container.setPointerCapture(e.pointerId);
         this._cropImgRect = container.getBoundingClientRect();
         const relX = (e.clientX - this._cropImgRect.left) / this._cropImgRect.width;
         const relY = (e.clientY - this._cropImgRect.top) / this._cropImgRect.height;
@@ -123,7 +127,7 @@
         e.preventDefault();
       },
       cropMouseMove(e) {
-        if (!this._cropDragging || !this._cropImgRect) return;
+        if (!this._cropDragging || !this._cropImgRect || !e.isPrimary) return;
         const rect = this._cropImgRect;
         const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         const relY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
@@ -149,7 +153,8 @@
         this.cropData = { x, y, w, h };
         e.preventDefault();
       },
-      cropMouseUp() {
+      cropMouseUp(e) {
+        if (e && !e.isPrimary) return;
         this._cropDragging = false;
       },
       setCropAspect(aspect) {
