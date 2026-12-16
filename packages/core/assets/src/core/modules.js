@@ -3,6 +3,10 @@
 // by the panels that are not registered: legal hold and retention, core/moddialogs.js).
 // Part of the fluxFilesApp() component; composed in ../main.js (see lib/compose.js).
 
+// Alpine shows an x-show + x-transition element one frame after its flag is set (a timeout in a
+// hidden page), so a dialog asked for just now is not on screen yet. Wait the same way it does.
+const painted = () => new Promise(document.hidden ? setTimeout : requestAnimationFrame);
+
 // The dialogs on screen (all of them carry aria-modal, built-in and chunk ones alike).
 const openDialogs = () => [...document.querySelectorAll('[aria-modal="true"]')].filter((el) => el.getClientRects().length > 0);
 
@@ -54,6 +58,7 @@ export function moduleUi(env, loader, modules) {
             const before = new Set(openDialogs());
             if (!await this.ensureFeature(name)) return;
             const chunk = await loader.load(name);              // already loaded: its definition
+            await painted();                                    // another dialog must be visible to count
             if (seq !== env._moduleSeq || typeof chunk.open !== 'function') return;
             // The panel's own dialog is not "another" one: closed and asked for again within a frame,
             // it can be painted only now.

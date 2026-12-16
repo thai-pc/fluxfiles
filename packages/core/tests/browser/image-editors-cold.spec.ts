@@ -197,6 +197,18 @@ test('URL import: a disk or user switch, or another dialog, while the chunk load
   }
 });
 
+test('URL import: a dialog asked for in the same frame as the opening wins, painted or not', async ({ page }) => {
+  await setup(page);
+  await vm(page, 'vm.openUrlImport();');
+  await expect.poll(() => vm(page, 'return vm.showUrlImport;')).toBe(true);
+  await vm(page, 'vm.closeUrlImport();');
+  await expect(page.getByRole('dialog', { name: 'Import from URL' })).toBeHidden();
+  // The chunk is loaded now, so the opening resolves before Alpine paints the other dialog.
+  await vm(page, 'vm.openUrlImport(); vm.createFolder();');
+  await page.waitForTimeout(300);
+  expect(await vm(page, 'return [vm.showUrlImport, vm.showNewFolder];')).toEqual([false, true]);
+});
+
 test('URL import: reopened while it runs it shows the same request; a disk switch leaves the dialog open', async ({ page }) => {
   await setup(page);
   const req = await hold(page, '**/api/fm/import-url', { key: 'x.png', name: 'x.png' });
