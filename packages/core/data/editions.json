@@ -1,0 +1,19 @@
+{
+  "_comment": "The one definition of the edition presets (docs/design/EDITIONS-DESIGN.md). Generated into core, Laravel, node and python by scripts/gen-editions.php; checked against services/license-server/Plans.php by test-editions-parity.php. `claims` are the allow_* claims a preset turns on; `modules` are what the licence server unlocks for the plan. A module can be in `modules` without a claim here when turning it on is an operational decision, not a default (virus and dlp make every write fail closed, sso needs its own env).",
+  "editions": {
+    "free": { "modules": [], "claims": [] },
+    "pro": {
+      "modules": ["share", "intake"],
+      "claims": ["allow_optimize", "allow_share", "allow_intake"]
+    },
+    "studio": {
+      "modules": ["share", "intake", "versioning", "webhooks", "ai", "ocr"],
+      "claims": ["allow_optimize", "allow_share", "allow_intake", "allow_versioning", "allow_webhooks", "allow_ai_vision", "allow_ocr"]
+    },
+    "enterprise": {
+      "modules": ["share", "intake", "versioning", "webhooks", "ai", "ocr", "virus", "backup", "c2pa", "audit-export", "sso", "dlp", "legal-hold"],
+      "claims": ["allow_optimize", "allow_share", "allow_intake", "allow_versioning", "allow_webhooks", "allow_ai_vision", "allow_ocr", "allow_c2pa", "allow_backup", "allow_audit_export", "allow_legal_hold"]
+    }
+  },
+  "deprecated_aliases": { "agency": "pro" }
+}

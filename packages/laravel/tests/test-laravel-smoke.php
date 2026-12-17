@@ -54,6 +54,7 @@ if (!function_exists('storage_path')) {
 $coreAutoload = getenv('FLUXFILES_CORE_AUTOLOAD') ?: __DIR__ . '/../../core/vendor/autoload.php';
 require_once $coreAutoload;   // FluxFiles\JwtCompat, CredentialEncryptor
 require_once __DIR__ . '/../src/ClaimsResolverRequired.php';
+require_once __DIR__ . '/../src/Editions.php';
 require_once __DIR__ . '/../src/FluxFilesManager.php';
 require_once __DIR__ . '/../src/ModuleBridge.php';
 require_once __DIR__ . '/route-recorder-stub.php';

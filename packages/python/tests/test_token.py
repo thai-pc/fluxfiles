@@ -32,7 +32,7 @@ VECTORS: dict[str, Any] = json.loads(VECTORS_PATH.read_text())
 
 
 VALID_ROLES = {"viewer", "editor", "admin", "superadmin"}
-VALID_EDITIONS = {"free", "pro", "agency", "studio", "enterprise"}
+VALID_EDITIONS = {"free", "pro", "agency", "studio", "enterprise"}  # agency: deprecated alias of pro
 
 
 def _assert_vector(v: dict[str, Any]) -> None:
@@ -168,7 +168,7 @@ def test_unknown_role_or_edition_raises_with_valid_list() -> None:
     being silently ignored; names are case-insensitive and `free` is valid."""
     with pytest.raises(FluxFilesTokenError, match="viewer, editor, admin, superadmin"):
         create_token(secret=SECRET, user_id="u", role="admn")
-    with pytest.raises(FluxFilesTokenError, match="free, pro, agency, studio, enterprise"):
+    with pytest.raises(FluxFilesTokenError, match="free, pro, studio, enterprise"):
         create_token(secret=SECRET, user_id="u", edition="enterprize")
     with pytest.raises(FluxFilesTokenError, match="unknown role"):
         create_byob_token(

@@ -46,7 +46,7 @@ const VECTORS = JSON.parse(readFileSync(VECTORS_PATH, 'utf8')) as {
  * every boolean claim these fixtures cover.
  */
 const VALID_ROLES = ['viewer', 'editor', 'admin', 'superadmin'];
-const VALID_EDITIONS = ['free', 'pro', 'agency', 'studio', 'enterprise'];
+const VALID_EDITIONS = ['free', 'pro', 'agency', 'studio', 'enterprise']; // agency: deprecated alias of pro
 
 function assertVector(v: TokenVector): void {
   // A vector naming an unknown role/edition must now throw (A-N2): a typo used to
@@ -583,7 +583,7 @@ describe('unknown role / edition (A-N2)', () => {
       /unknown role "admn" \(valid: viewer, editor, admin, superadmin\)/,
     );
     expect(() => createToken({ secret: SECRET, userId: 'u', edition: 'enterprize' as any })).toThrow(
-      /unknown edition "enterprize" \(valid: free, pro, agency, studio, enterprise\)/,
+      /unknown edition "enterprize" \(valid: free, pro, studio, enterprise\)/,
     );
     expect(() => createByobToken({ secret: SECRET, userId: 'u', role: 'owner' as any, byobDisks })).toThrow(RangeError);
     expect(() => createByobToken({ secret: SECRET, userId: 'u', edition: 'gold' as any, byobDisks })).toThrow(RangeError);
