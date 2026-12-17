@@ -5,9 +5,33 @@ from __future__ import annotations
 # Edition => the allow_* claims its preset sets (explicit claims still win).
 EDITION_PRESETS: dict[str, dict[str, bool]] = {
     "free": {},
-    "pro": {"allow_optimize": True, "allow_share": True, "allow_intake": True},
-    "studio": {"allow_optimize": True, "allow_share": True, "allow_intake": True, "allow_versioning": True, "allow_webhooks": True, "allow_ai_vision": True, "allow_ocr": True},
-    "enterprise": {"allow_optimize": True, "allow_share": True, "allow_intake": True, "allow_versioning": True, "allow_webhooks": True, "allow_ai_vision": True, "allow_ocr": True, "allow_c2pa": True, "allow_backup": True, "allow_audit_export": True, "allow_legal_hold": True},
+    "pro": {
+        "allow_optimize": True,
+        "allow_share": True,
+        "allow_intake": True,
+    },
+    "studio": {
+        "allow_optimize": True,
+        "allow_share": True,
+        "allow_intake": True,
+        "allow_versioning": True,
+        "allow_webhooks": True,
+        "allow_ai_vision": True,
+        "allow_ocr": True,
+    },
+    "enterprise": {
+        "allow_optimize": True,
+        "allow_share": True,
+        "allow_intake": True,
+        "allow_versioning": True,
+        "allow_webhooks": True,
+        "allow_ai_vision": True,
+        "allow_ocr": True,
+        "allow_c2pa": True,
+        "allow_backup": True,
+        "allow_audit_export": True,
+        "allow_legal_hold": True,
+    },
 }
 
 # Deprecated names that still resolve (with a DeprecationWarning) until the next major.

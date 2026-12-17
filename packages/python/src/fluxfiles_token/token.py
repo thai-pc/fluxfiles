@@ -14,8 +14,8 @@ from typing import Any
 
 import jwt
 
-from .crypto import encrypt_byob, encrypt_secret
 from ._editions import EDITION_ALIASES, EDITION_PRESETS
+from .crypto import encrypt_byob, encrypt_secret
 from .exceptions import FluxFilesByobError, FluxFilesTokenError
 from .types import ByobDiskConfig
 

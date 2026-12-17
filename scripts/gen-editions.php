@@ -117,7 +117,8 @@ $ts .= "};\n";
 $py = "# {$banner}\n\nfrom __future__ import annotations\n\n# Edition => the allow_* claims its preset sets (explicit claims still win).\nEDITION_PRESETS: dict[str, dict[str, bool]] = {\n";
 foreach ($editions as $name => $e) {
     $claims = claimsOf($e);
-    $py .= "    \"{$name}\": {" . implode(', ', array_map(static fn ($c) => "\"{$c}\": True", $claims)) . "},\n";
+    if (!$claims) { $py .= "    \"{$name}\": {},\n"; continue; }
+    $py .= "    \"{$name}\": {\n" . implode('', array_map(static fn ($c) => "        \"{$c}\": True,\n", $claims)) . "    },\n";
 }
 $py .= "}\n\n# Deprecated names that still resolve (with a DeprecationWarning) until the next major.\nEDITION_ALIASES: dict[str, str] = {\n";
 foreach ($aliases as $a => $t) { $py .= "    \"{$a}\": \"{$t}\",\n"; }
