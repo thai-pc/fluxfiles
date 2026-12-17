@@ -62,6 +62,9 @@ test('default (all recipients checked) sends no notify block', async ({ page }) 
 test('E-mail me off sends notify {enabled:false}', async ({ page }) => {
   const bodies = await captureCreate(page, 'share');
   await openShareModal(page, { notify_to: [A, B] }, 'nn-off.png');
+  // The box is in the DOM, hidden and still unchecked, before the form binds it: uncheck() then
+  // sees nothing to do. Wait for the default first.
+  await expect(page.getByTestId('notify-on')).toBeChecked();
   await page.getByTestId('notify-on').uncheck();
   await page.getByRole('button', { name: 'Create share link' }).click();
   await expect(page.locator('[x-ref="linkUrl"]')).toBeVisible();
@@ -72,6 +75,7 @@ test('a recipient subset is sent as notify.to; none selected is refused in the f
   const bodies = await captureCreate(page, 'share');
   await openShareModal(page, { notify_to: [A, B] }, 'nn-subset.png');
   const boxes = page.getByTestId('notify-rcpt');
+  await expect(boxes.nth(1)).toBeChecked();   // same early state as above
   await boxes.nth(1).uncheck();
   await boxes.nth(0).uncheck();
   await page.getByRole('button', { name: 'Create share link' }).click();
