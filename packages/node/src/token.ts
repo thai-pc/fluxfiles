@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { base64url, hmacSha256, encryptByob, encryptSecret } from './crypto';
+import { EDITION_ALIASES, EDITION_PRESETS } from './editions.generated';
 import type { BaseTokenOptions, ByobDiskConfig, CreateByobTokenOptions, CreateTokenOptions } from './types';
 
 const MIN_SECRET_BYTES = 32;
@@ -153,20 +154,19 @@ function sanitizeVariants(v: BaseTokenOptions['variants']): Record<string, numbe
   return Object.keys(out).length ? out : null;
 }
 
-/** Edition preset (DX sugar): default a tier's claims; explicit opts below win. */
-const EDITION_PRESETS: Record<string, Record<string, boolean>> = {
-  pro: { allow_optimize: true, allow_share: true, allow_intake: true },
-  agency: { allow_optimize: true, allow_share: true, allow_intake: true },
-  studio: {
-    allow_optimize: true, allow_share: true, allow_intake: true,
-    allow_versioning: true, allow_webhooks: true, allow_ai_vision: true, allow_ocr: true,
-  },
-  enterprise: {
-    allow_optimize: true, allow_share: true, allow_intake: true,
-    allow_versioning: true, allow_webhooks: true, allow_ai_vision: true, allow_ocr: true,
-    allow_c2pa: true, allow_backup: true, allow_audit_export: true, allow_legal_hold: true,
-  },
-};
+/** Edition preset (DX sugar): default a tier's claims; explicit opts below win. The presets
+ * are generated from packages/core/data/editions.json (editions.generated.ts). */
+const warnedAliases = new Set<string>();
+function resolveEdition(name: unknown): Record<string, boolean> | undefined {
+  if (name === undefined || name === null || name === '') return undefined;
+  const key = String(name).toLowerCase().trim();
+  const target = Object.prototype.hasOwnProperty.call(EDITION_ALIASES, key) ? EDITION_ALIASES[key] : undefined;
+  if (target !== undefined && !warnedAliases.has(key)) {
+    warnedAliases.add(key);
+    console.warn(`FluxFiles: edition "${key}" is deprecated, use "${target}".`);
+  }
+  return resolvePreset('edition', target ?? name, EDITION_PRESETS);
+}
 
 /** Role preset (DX sugar, docs/design/ACL-ROLE-PRESETS-DESIGN.md): default a person's
  * capability level; explicit opts always win. `role` never itself becomes a JWT
@@ -190,7 +190,7 @@ function applyTenantOverrides(
   opts: BaseTokenOptions,
   rolePreset?: Record<string, unknown>,
 ): void {
-  const preset = resolvePreset('edition', opts.edition, EDITION_PRESETS, ['free']);
+  const preset = resolveEdition(opts.edition);
   if (preset) for (const [k, v] of Object.entries(preset)) if (!(k in payload)) payload[k] = v;
   // Role preset: the rest of the bundle, excluding `perms`/`owner_only` — both are
   // already resolved above (in createToken()), before this function ever runs.

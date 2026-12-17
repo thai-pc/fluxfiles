@@ -8,11 +8,13 @@ docs/design/ACL-ROLE-PRESETS-DESIGN.md.
 import os
 import secrets
 import time
+import warnings
 from collections.abc import Mapping
 from typing import Any
 
 import jwt
 
+from ._editions import EDITION_ALIASES, EDITION_PRESETS
 from .crypto import encrypt_byob, encrypt_secret
 from .exceptions import FluxFilesByobError, FluxFilesTokenError
 from .types import ByobDiskConfig
@@ -58,35 +60,23 @@ ROLE_PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
-# Edition preset (DX sugar): defaults a tier's claims; explicit kwargs still
-# win, and the license is still the real gate — a preset just defaults the
-# per-tenant claims for a tier.
-EDITION_PRESETS: dict[str, dict[str, bool]] = {
-    "pro": {"allow_optimize": True, "allow_share": True, "allow_intake": True},
-    "agency": {"allow_optimize": True, "allow_share": True, "allow_intake": True},
-    "studio": {
-        "allow_optimize": True,
-        "allow_share": True,
-        "allow_intake": True,
-        "allow_versioning": True,
-        "allow_webhooks": True,
-        "allow_ai_vision": True,
-        "allow_ocr": True,
-    },
-    "enterprise": {
-        "allow_optimize": True,
-        "allow_share": True,
-        "allow_intake": True,
-        "allow_versioning": True,
-        "allow_webhooks": True,
-        "allow_ai_vision": True,
-        "allow_ocr": True,
-        "allow_c2pa": True,
-        "allow_backup": True,
-        "allow_audit_export": True,
-        "allow_legal_hold": True,
-    },
-}
+# Edition preset (DX sugar): defaults a tier's claims; explicit kwargs still win, and the
+# license is still the real gate. The presets are generated from
+# packages/core/data/editions.json (_editions.py).
+
+
+def _resolve_edition(name: str | None) -> dict[str, Any] | None:
+    if name is None or name == "":
+        return None
+    key = str(name).lower().strip()
+    target = EDITION_ALIASES.get(key)
+    if target is not None:
+        warnings.warn(
+            f'FluxFiles: edition "{key}" is deprecated, use "{target}".',
+            DeprecationWarning,
+            stacklevel=3,
+        )
+    return _resolve_preset("edition", target or name, EDITION_PRESETS)
 
 
 def _resolve_secret(explicit: str | None) -> str:
@@ -187,7 +177,7 @@ def _apply_tenant_overrides(
     (fills absent keys only) -> every typed kwarg in `extras` (explicit,
     always overwrites a preset default) -> `claims` escape hatch (always wins,
     merged last)."""
-    edition_preset = _resolve_preset("edition", edition, EDITION_PRESETS, ("free",))
+    edition_preset = _resolve_edition(edition)
     if edition_preset:
         for k, v in edition_preset.items():
             if k not in payload:

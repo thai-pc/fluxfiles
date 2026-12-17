@@ -8,6 +8,9 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+- **One definition of the edition presets:** `packages/core/data/editions.json` now defines what `edition: 'pro' | 'studio' | 'enterprise'` turns on, and `scripts/gen-editions.php` writes it into core (`FluxFiles\Editions`), the Laravel adapter, `@fluxfiles/node`, `fluxfiles-token` and the WordPress test fixture. Until now five hand-kept copies could drift apart. A new guard (`test-editions-parity.php`) also checks that each preset only turns on claims that exist and belong to its modules, and that the licence server's plans unlock exactly the modules of their edition. Tokens are unchanged.
+- **Deprecated:** the `agency` edition (it never had a plan and set the same claims as `pro`) still works as an alias of `pro`, with a deprecation notice (`E_USER_DEPRECATED`, `console.warn`, `DeprecationWarning`). It is removed in the 2.0 majors.
+
 ## [1.0.88] — 2026-12-16
 
 > Released: `core-v1.16.0`, `wordpress-v1.3.17` (bundles core 1.16.0).

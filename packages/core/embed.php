@@ -238,33 +238,30 @@ function _fluxfiles_build_token(array $o): string
  * claim when it's not already present, so explicit overrides win. The license is
  * still the real gate — a preset just defaults the per-tenant claims for a tier.
  *
- * free → nothing · pro → optimize + share · agency → pro + (future) ·
- * studio → pro + versioning/webhooks + AI/OCR BYO-key throw-ins · enterprise → all.
+ * The presets live in packages/core/data/editions.json (generated into \FluxFiles\Editions).
  *
  * @param array<string,mixed> $payload
  */
 function fluxfiles_apply_edition_preset(array &$payload, ?string $edition): void
 {
-    $presets = [
-        'pro'        => ['allow_optimize' => true, 'allow_share' => true, 'allow_intake' => true],
-        'agency'     => ['allow_optimize' => true, 'allow_share' => true, 'allow_intake' => true],
-        'studio'     => ['allow_optimize' => true, 'allow_share' => true, 'allow_intake' => true, 'allow_versioning' => true, 'allow_webhooks' => true, 'allow_ai_vision' => true, 'allow_ocr' => true],
-        'enterprise' => ['allow_optimize' => true, 'allow_share' => true, 'allow_intake' => true, 'allow_versioning' => true, 'allow_webhooks' => true, 'allow_ai_vision' => true, 'allow_ocr' => true, 'allow_c2pa' => true, 'allow_backup' => true, 'allow_audit_export' => true, 'allow_legal_hold' => true],
-    ];
     $key = strtolower(trim((string) $edition));
-    if ($key === '' || $key === 'free') {
+    if ($key === '') {
         return;
     }
-    if (!isset($presets[$key])) {
+    $alias = \FluxFiles\Editions::aliasOf($key);
+    if ($alias !== null) {
+        trigger_error(sprintf("FluxFiles: edition '%s' is deprecated, use '%s'.", $key, $alias), E_USER_DEPRECATED);
+    }
+    $claims = \FluxFiles\Editions::preset($key);
+    if ($claims === null) {
         // A typo ('enterprize') used to mint a token with none of the tier's
         // claims and no hint why — fail at mint time instead.
         throw new \InvalidArgumentException(sprintf(
-            "Unknown edition '%s' — expected one of: free, %s",
+            "Unknown edition '%s' — expected one of: %s",
             (string) $edition,
-            implode(', ', array_keys($presets))
+            implode(', ', \FluxFiles\Editions::names())
         ));
     }
-    $claims = $presets[$key];
     foreach ($claims as $k => $v) {
         if (!array_key_exists($k, $payload)) {
             $payload[$k] = $v;

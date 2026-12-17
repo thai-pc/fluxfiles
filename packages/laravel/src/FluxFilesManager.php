@@ -69,14 +69,22 @@ class FluxFilesManager
     /** @param array<string,mixed> $payload */
     private static function applyEditionPreset(array &$payload, ?string $edition): void
     {
-        $presets = [
-            'free'       => [],
-            'pro'        => ['allow_optimize' => true, 'allow_share' => true, 'allow_intake' => true],
-            'agency'     => ['allow_optimize' => true, 'allow_share' => true, 'allow_intake' => true],
-            'studio'     => ['allow_optimize' => true, 'allow_share' => true, 'allow_intake' => true, 'allow_versioning' => true, 'allow_webhooks' => true, 'allow_ai_vision' => true, 'allow_ocr' => true],
-            'enterprise' => ['allow_optimize' => true, 'allow_share' => true, 'allow_intake' => true, 'allow_versioning' => true, 'allow_webhooks' => true, 'allow_ai_vision' => true, 'allow_ocr' => true, 'allow_c2pa' => true, 'allow_backup' => true, 'allow_audit_export' => true, 'allow_legal_hold' => true],
-        ];
-        foreach (self::pickPreset('edition', $edition, $presets) as $k => $v) {
+        if ($edition === null || $edition === '') {
+            return;
+        }
+        $alias = Editions::aliasOf($edition);
+        if ($alias !== null) {
+            trigger_error(sprintf("FluxFiles: edition '%s' is deprecated, use '%s'.", strtolower(trim($edition)), $alias), E_USER_DEPRECATED);
+        }
+        $claims = Editions::preset($edition);
+        if ($claims === null) {
+            throw new \InvalidArgumentException(sprintf(
+                'FluxFiles: unknown edition "%s" (valid: %s).',
+                $edition,
+                implode(', ', Editions::names())
+            ));
+        }
+        foreach ($claims as $k => $v) {
             if (!array_key_exists($k, $payload)) {
                 $payload[$k] = $v;
             }

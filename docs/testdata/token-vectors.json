@@ -119,6 +119,12 @@
   ],
   "edition_presets": [
     {
+      "name": "agency_is_a_deprecated_alias_of_pro",
+      "input": { "user_id": "u", "edition": "agency" },
+      "expect_true": ["allow_optimize", "allow_share", "allow_intake"],
+      "expect_absent": ["allow_versioning", "allow_c2pa"]
+    },
+    {
       "name": "enterprise_grants_every_module_claim",
       "input": { "user_id": "u", "edition": "enterprise" },
       "expect_true": [

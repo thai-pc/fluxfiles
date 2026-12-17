@@ -167,7 +167,7 @@ class LicenseManager implements LicenseCheckInterface
 
     // ── Public API ──────────────────────────────────────────────────────────
 
-    /** free | pro | agency | enterprise (free when unlicensed/invalid). */
+    /** free | pro | studio | enterprise | support (free when unlicensed/invalid). */
     public function edition(): string
     {
         if (!$this->verified) {

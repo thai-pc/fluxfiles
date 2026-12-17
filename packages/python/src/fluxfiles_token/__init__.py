@@ -5,9 +5,10 @@ Byte-compatible with the PHP core (`packages/core/embed.php`,
 (camelCase -> snake_case). See docs/design/PYTHON-TOKEN-SDK-DESIGN.md.
 """
 
+from ._editions import EDITION_PRESETS
 from .crypto import decrypt_byob, encrypt_byob
 from .exceptions import FluxFilesByobError, FluxFilesTokenError
-from .token import EDITION_PRESETS, ROLE_PRESETS, create_byob_token, create_token
+from .token import ROLE_PRESETS, create_byob_token, create_token
 from .types import (
     ByobDiskConfig,
     ByobS3DiskConfig,
