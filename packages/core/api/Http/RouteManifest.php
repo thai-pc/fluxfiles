@@ -29,7 +29,6 @@ final class RouteManifest
     private const R_TUS = 'tus is core-only: it stages partial bytes in core\'s storage/tus and speaks raw tus (no JSON envelope); the embedded UI falls back to a plain upload';
     private const R_SSO = 'SSO is the standalone UI\'s own pre-auth login; a host app authenticates its users itself';
     private const R_METADATA_DB = 'MetadataExporter/Importer run on core\'s own DB connection; an adapter\'s db backend uses the framework\'s connection, with no port yet';
-    private const R_LICENSE_ACTIVATE_LARAVEL = 'the Laravel proxy for the licence-key route follows in the next adapter release (it needs this route in the core it requires); the UI offers the field only when the status says so';
     private const R_LICENSE_PANEL_WP = 'the free plugin ships no paid modules and the Pro add-on has its own licence screen (ACTIVATION-UX-DESIGN.md §3)';
 
     /** Dedicated buckets (besides the per-token read/write limits). */
@@ -81,7 +80,7 @@ final class RouteManifest
         ['GET', '/api/fm/lang', 'public', null, null, null, true, true],
         ['GET', '/api/fm/lang/{locale}', 'public', null, null, null, true, true],
         ['GET', '/api/fm/license', 'bearer', null, null, null, true, true],
-        ['POST', '/api/fm/license/activate', 'bearer', 'license_activate', 'license_activate', null, self::R_LICENSE_ACTIVATE_LARAVEL, self::R_LICENSE_PANEL_WP],
+        ['POST', '/api/fm/license/activate', 'bearer', 'license_activate', 'license_activate', null, true, self::R_LICENSE_PANEL_WP],
         ['GET', '/api/fm/license/status', 'bearer', null, null, null, true, self::R_LICENSE_PANEL_WP],
         ['GET', '/api/fm/list', 'bearer', null, null, null, true, true],
         ['GET', '/api/fm/meta', 'bearer', null, null, null, true, true],
