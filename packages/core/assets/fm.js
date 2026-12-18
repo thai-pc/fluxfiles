@@ -493,6 +493,7 @@
         document.documentElement.dir = this.direction;
         document.documentElement.lang = this.locale;
         this.postMessage("FM_READY", {
+          caps: ["config", "command", "theme", "token"],
           locale: this.locale,
           capabilities: ["list", "upload", "delete", "move", "copy", "mkdir", "presign", "metadata", "cross-copy", "cross-move", "bulk-ops", "ai-tag", "i18n"]
         });

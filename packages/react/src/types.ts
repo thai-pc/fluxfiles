@@ -39,6 +39,14 @@ export interface FluxFile {
 }
 
 /** Event payload dispatched by the file manager iframe. */
+/** The payload of FM_READY. `caps` lists the host messages the embedded UI understands
+ *  (`config`, `command`, `theme`, `token`); an older UI omits it. */
+export interface FluxReadyPayload {
+  locale?: string;
+  capabilities?: string[];
+  caps?: string[];
+}
+
 export interface FluxEvent {
   action: string;
   disk?: string;
@@ -100,7 +108,7 @@ export interface FluxFilesProps extends FluxFilesConfig {
   /** Fired when the file manager signals a close. */
   onClose?: () => void;
   /** Fired when the iframe is ready. */
-  onReady?: () => void;
+  onReady?: (ready: FluxReadyPayload) => void;
   /** Fired on file operations (upload, delete, move, etc.). */
   onEvent?: (event: FluxEvent) => void;
   /** Called when the iframe needs a fresh JWT (401 received). Return new token or null. */
@@ -116,7 +124,7 @@ export interface FluxFilesModalProps extends FluxFilesConfig {
   /** Fired when the modal should close (overlay click, escape, or FM_CLOSE). */
   onClose?: () => void;
   /** Fired when the iframe is ready. */
-  onReady?: () => void;
+  onReady?: (ready: FluxReadyPayload) => void;
   /** Fired on file operations. */
   onEvent?: (event: FluxEvent) => void;
   /** Called when the iframe needs a fresh JWT (401 received). Return new token or null. */

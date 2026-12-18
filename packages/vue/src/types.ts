@@ -36,6 +36,14 @@ export interface FluxFile {
   variant?: 'original' | 'thumb' | 'medium' | 'large';
 }
 
+/** The payload of FM_READY. `caps` lists the host messages the embedded UI understands
+ *  (`config`, `command`, `theme`, `token`); an older UI omits it. */
+export interface FluxReadyPayload {
+  locale?: string;
+  capabilities?: string[];
+  caps?: string[];
+}
+
 export interface FluxEvent {
   action: string;
   disk?: string;

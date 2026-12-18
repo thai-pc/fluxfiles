@@ -1,5 +1,5 @@
 import { ref, watch, onMounted, onUnmounted, computed, type Ref } from 'vue';
-import type { FluxFile, FluxEvent, FluxFilesConfig, FluxMessage, TokenRefreshHandler } from './types';
+import type { FluxFile, FluxEvent, FluxReadyPayload, FluxFilesConfig, FluxMessage, TokenRefreshHandler } from './types';
 
 const SOURCE = 'fluxfiles';
 const VERSION = 1;
@@ -11,7 +11,7 @@ function uid(): string {
 export interface UseFluxFilesOptions extends FluxFilesConfig {
   onSelect?: (file: FluxFile | FluxFile[]) => void;
   onClose?: () => void;
-  onReady?: () => void;
+  onReady?: (ready: FluxReadyPayload) => void;
   onEvent?: (event: FluxEvent) => void;
   onTokenRefresh?: TokenRefreshHandler;
   /** Fired when the embedded UI toggles/resolves its theme at runtime, with the resolved
@@ -76,7 +76,7 @@ export function useFluxFiles(options: UseFluxFilesOptions | Ref<UseFluxFilesOpti
       case 'FM_READY':
         ready.value = true;
         sendConfig();
-        o.onReady?.();
+        o.onReady?.(msg.payload as FluxReadyPayload);
         break;
       case 'FM_SELECT':
         o.onSelect?.(msg.payload as unknown as FluxFile | FluxFile[]);

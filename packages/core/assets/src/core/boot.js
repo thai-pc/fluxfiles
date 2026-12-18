@@ -192,7 +192,10 @@ export function boot(env) {
             document.documentElement.dir = this.direction;
             document.documentElement.lang = this.locale;
 
+            // caps: the host messages this UI understands, so an SDK knows whether e.g. updateToken() will be
+            // heard before it sends one. (The envelope's own `v` is the message-contract version.)
             this.postMessage('FM_READY', {
+                caps: ['config', 'command', 'theme', 'token'],
                 locale: this.locale,
                 capabilities: ['list', 'upload', 'delete', 'move', 'copy', 'mkdir', 'presign', 'metadata', 'cross-copy', 'cross-move', 'bulk-ops', 'ai-tag', 'i18n']
             });

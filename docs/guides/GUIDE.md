@@ -552,6 +552,8 @@ FluxFiles.updateToken('eyJ...');          // Push new token (e.g. background ref
 ```js
 FluxFiles.on('FM_READY', (payload) => {
     console.log('Capabilities:', payload.capabilities);
+    // payload.caps (core 1.17+): the host messages this UI understands, e.g.
+    // ['config', 'command', 'theme', 'token']; absent on an older UI.
 });
 
 FluxFiles.on('FM_SELECT', (file) => {
