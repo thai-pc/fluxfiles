@@ -133,6 +133,13 @@ foreach ($sources as $label => $body) {
         $errors++;
     }
 
+    // Laravel and WordPress forward through core's TokenBuilder, which is driven by the claim
+    // registry itself; test-token-builder.php asserts that it forwards every registry claim.
+    if (strpos($body, 'TokenBuilder::applyOverrides(') !== false) {
+        echo "  {$green}✓ {$label}{$reset} (forwards through FluxFiles\\TokenBuilder)\n";
+        continue;
+    }
+
     $exempt = $builderExempt[$label] ?? [];
     $missing = [];
     foreach ($expected as $claim) {
