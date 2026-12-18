@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.91] — 2026-12-18
+
+> Released: `wordpress-v1.3.18` (bundles core 1.17.0).
+
+Internal only: the plugin builds tokens through core's shared `TokenBuilder`. No behaviour change, no new setting.
+
 ## [1.0.90] — 2026-12-18
 
 > Released: `laravel-v1.4.0`, `node-v1.4.0`, `python-v1.4.0`, `react-v1.0.5`, `vue-v1.0.4`, `sdk-v1.0.7`.
