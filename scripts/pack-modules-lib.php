@@ -28,6 +28,24 @@ function fluxfiles_pack_requires_core(?string $composerJson): ?string
 }
 
 /**
+ * The core release a module's floor names must exist: a floor above every released core
+ * (a typo, or "raise the floor first, tag core later") makes the module uninstallable for
+ * everyone, and the catalogue would still advertise it.
+ *
+ * @param list<string> $coreTags tag names, e.g. ['core-v1.16.0', 'core-v1.17.0']
+ * @return string|null the problem, or null when the floor names a released core
+ */
+function fluxfiles_pack_floor_problem(string $constraint, array $coreTags): ?string
+{
+    if (!preg_match('/\d+\.\d+\.\d+/', $constraint, $m)) {
+        return "its core floor '{$constraint}' has no X.Y.Z version";
+    }
+    return in_array('core-v' . $m[0], $coreTags, true)
+        ? null
+        : "its core floor {$m[0]} names core-v{$m[0]}, which has not been released (tag core first, then raise the floor)";
+}
+
+/**
  * Build the `releases` history for a module's new catalogue entry.
  *
  * Starts from the prior catalogue entry (demoted to history when its version differs)
