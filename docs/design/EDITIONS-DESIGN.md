@@ -39,10 +39,30 @@ It never had a plan and granted exactly what `pro` grants. In 1.x it stays as a 
 majors (core, Laravel, node, python) drop it from `deprecated_aliases`; an unknown edition then
 throws as any typo does.
 
+## The shared token builder
+
+Laravel and WordPress each kept a ~250-line list of "option X becomes claim X", so a claim added to
+one was silently missing from the other. `FluxFiles\TokenBuilder` (core) now owns that list, driven
+by the claim registry's types:
+
+- `forwardClaims($payload, $overrides)`: bool when present, int when non-zero (`ZERO_OK` keeps 0 for
+  the `usage_*` claims and `notify_batch_window`), string when non-empty, list when a non-empty array
+  (a few list claims also take a comma string), map when a non-empty array. `watermark_*` only with
+  `watermark_enabled`. The host's base claims (`BASE_CLAIMS`) and the credential claims are never
+  read from the options. The decoder still sanitizes every value, so this is coercion, not validation.
+- `applyOverrides($payload, $overrides, $post)`: forwarding, then the host's ordered post-processors
+  (a default `intake_base_url`, a timezone fallback, a WordPress option), then the raw `claims` map.
+- `rolePreset()` / `applyRoleDefaults()`: the role table that three files used to copy.
+
+Before the adapters switched, the old Laravel forwarding was compared with this one over every
+registry claim and 16 values each (3,552 cases, decoded through `Claims::fromJwtPayload`). The only
+differences were nonsense inputs (an array cast to the string `"Array"`, `true` turned into `"1"` for a
+list claim), which are now dropped.
+
+Adapters adopt it in a later release, after the core tag exists, because their Composer floor must
+name a core that has the class (`scripts/check-adapter-core-floor.sh`).
+
 ## Not in this step
 
-- A shared PHP token builder that Laravel and WordPress call with ordered host post-processors. The
-  presets were the part that had drifted; the rest of the builders share the vectors and the
-  claim-presence guard (`test-token-builder-parity.php`) and move at the 2.0 floor raise.
 - The WordPress Pro add-on keeps its own `edition-presets.php` until its next release, when it reads
   `FluxFiles\Editions` from the bundled core.

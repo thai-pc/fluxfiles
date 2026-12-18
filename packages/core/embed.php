@@ -278,31 +278,7 @@ function fluxfiles_apply_edition_preset(array &$payload, ?string $edition): void
  */
 function fluxfiles_role_preset(?string $role): array
 {
-    $presets = [
-        'viewer'     => ['perms' => ['read'], 'owner_only' => true,
-                          'allow_extract' => false, 'allow_chmod' => false],
-        'editor'     => ['perms' => ['read', 'write'], 'owner_only' => true,
-                          'allow_extract' => true, 'allow_chmod' => false],
-        'admin'      => ['perms' => ['read', 'write', 'delete', 'audit'], 'owner_only' => false,
-                          'allow_extract' => true, 'allow_chmod' => true, 'allow_code_edit' => true, 'show_hidden' => true],
-        'superadmin' => ['perms' => ['read', 'write', 'delete', 'audit'], 'owner_only' => false,
-                          'allow_extract' => true, 'allow_chmod' => true, 'allow_code_edit' => true, 'show_hidden' => true],
-    ];
-
-    $key = strtolower(trim((string) $role));
-    if ($key === '') {
-        return [];
-    }
-    if (!isset($presets[$key])) {
-        // Silently ignoring a typo ('editer') fell back to the builder's default
-        // perms instead of the role the caller asked for — fail at mint time.
-        throw new \InvalidArgumentException(sprintf(
-            "Unknown role '%s' — expected one of: %s",
-            (string) $role,
-            implode(', ', array_keys($presets))
-        ));
-    }
-    return $presets[$key];
+    return \FluxFiles\TokenBuilder::rolePreset($role);
 }
 
 /**
@@ -317,11 +293,7 @@ function fluxfiles_role_preset(?string $role): array
  */
 function fluxfiles_apply_role_preset(array &$payload, array $roleDefaults): void
 {
-    foreach ($roleDefaults as $k => $v) {
-        if ($k !== 'perms' && $k !== 'owner_only' && !array_key_exists($k, $payload)) {
-            $payload[$k] = $v;
-        }
-    }
+    \FluxFiles\TokenBuilder::applyRoleDefaults($payload, $roleDefaults);
 }
 
 /**
