@@ -115,6 +115,17 @@ It answers:
 - **Laravel** proxies the route.
 - **WordPress** does not register it: the free plugin ships no modules, and Pro has its own licence screen. That is the reason recorded in the route manifest. The UI shows nothing when the route is missing.
 
+### 4. Paste the key in the panel (added 2026-12-18)
+
+PHP and Laravel operators had no field to paste a key: the CLI was the only way. The panel now has one.
+
+- **Route:** `POST /api/fm/license/activate`, body `{license_key}`. Same gate as the panel (`audit` permission and an unscoped token), its own rate bucket (`license_activate`, 5 per minute), audit action `license_activate` with only `edition=…` as detail. The audit entry's path stays empty on purpose: the body field is the key.
+- **Same rules as `fluxfiles activate`:** `LicenseKeyFile::activate()` verifies offline and stores it as the activated key. The answer is the edition and warnings, never the key: this request's licence was resolved before the key existed (`RequestLicense` is per request on purpose), so the UI reads `/license/status` again. The UI clears the field before the request is sent and keeps the key nowhere else.
+- **A change to the security note in §2:** writing the key no longer needs a shell on the server, only an operator token. A forged key still does not verify, so the worst case is an operator swapping one valid licence for another, which an operator who can purge the audit log can already do harm with. `FLUXFILES_LICENSE_UI_ACTIVATE=false` restores the shell-only rule.
+- **Not in the request path:** installing modules. That downloads code the server will run, so it stays a CLI step (`fluxfiles update --all`); the panel says so after a successful activation.
+- **`ui_activate`:** the status answer says whether to offer the field (the route exists and the opt-out is not set), so a host that proxies the status but not the new route (an older Laravel adapter) shows no field instead of one that fails.
+- **WordPress** does not register the route (Pro has its own licence screen).
+
 ## Rollout
 
 Three PRs, each with tests that fail without the change. They can ship in a 1.x minor because the behaviour is additive.

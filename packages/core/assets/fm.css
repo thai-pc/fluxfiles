@@ -567,6 +567,12 @@ body {
 .ff-license-panel { margin-bottom: 14px; }
 .ff-license-panel h4 { font-size: 13px; margin: 0 0 8px; color: var(--color-text-primary); }
 .ff-license-panel-warn { margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; font-size: 12px; background: rgba(224,168,0,0.12); color: var(--color-text-primary); }
+.ff-license-activate { margin: 0 0 10px; }
+.ff-license-activate-label { display: block; font-size: 12px; margin-bottom: 4px; color: var(--color-text-secondary); }
+.ff-license-activate-row { display: flex; gap: 6px; }
+.ff-license-activate-row input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12px; border: 0.5px solid var(--color-border-tertiary); border-radius: 6px; background: var(--color-bg-primary, transparent); color: var(--color-text-primary); }
+.ff-license-activate-ok { margin: 6px 0 0; font-size: 12px; color: #17784a; }
+.ff-license-activate-err { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; font-size: 12px; background: rgba(224,168,0,0.12); color: var(--color-text-primary); }
 .ff-license-modules { list-style: none; margin: 0; padding: 0; }
 .ff-license-module { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 0; font-size: 12px; border-bottom: 0.5px solid var(--color-border-tertiary); }
 .ff-license-module-id { width: 96px; flex-shrink: 0; font-family: var(--font-mono, monospace); color: var(--color-text-primary); }

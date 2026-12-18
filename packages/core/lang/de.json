@@ -343,7 +343,7 @@
     "invalid_trash_id": "Ungültiges Papierkorb-Element.",
     "module_not_installed": "Diese Funktion ist nicht installiert.",
     "module_update_required": "Das Modul dieser Funktion ist veraltet. Bitte aktualisieren Sie es, um fortzufahren.",
-    "core_update_required": "Das Modul dieser Funktion benötigt eine neuere FluxFiles-Version. Bitte aktualisieren Sie FluxFiles, um fortzufahren.",
+    "core_update_required": "Diese Version benötigt einen neueren FluxFiles-Core. Aktualisieren Sie zuerst den Core und versuchen Sie es erneut.",
     "not_a_zip": "Diese Datei ist kein ZIP-Archiv.",
     "not_image": "Diese Datei ist kein Bild.",
     "not_sftp": "Diese Aktion funktioniert nur auf einem SFTP-Datenträger.",
@@ -357,7 +357,6 @@
     "update_corrupt": "Das Update-Paket ist beschädigt.",
     "update_failed": "Update fehlgeschlagen.",
     "update_unsafe": "Das Update-Paket ist nicht sicher.",
-    "core_update_required": "Diese Version benötigt einen neueren FluxFiles-Core. Aktualisieren Sie zuerst den Core und versuchen Sie es erneut.",
     "zip_empty": "Nichts zum Komprimieren.",
     "zip_forbidden": "Das Erstellen von ZIP-Dateien ist nicht erlaubt.",
     "zip_slip": "Das Archiv enthält unsichere Pfade.",
@@ -738,26 +737,34 @@
       "perpetual": "Dauerlizenz — läuft weiter; für neue Updates verlängern.",
       "renew_soon": "Verlängerung in {days} Tagen."
     },
-      "panel": {
-          "title": "Kostenpflichtige Module",
-          "state": {
-              "ready": "Bereit",
-              "install": "Nicht installiert",
-              "token": "In diesem Token aus",
-              "plan": "Nicht in Ihrem Tarif",
-              "key": "Kein Lizenzschlüssel",
-              "update": "Veraltet",
-              "core": "Benötigt neueres FluxFiles"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "Im Token erlauben: {claim}",
-              "update": "fluxfiles update {module}",
-              "core": "FluxFiles-Core aktualisieren"
-          },
-          "sodium_missing": "Die PHP-Erweiterung sodium fehlt, daher kann kein Lizenzschlüssel geprüft werden.",
-          "vendor_warning": "Module werden hier in vendor/ installiert und beim nächsten composer install entfernt. Setzen Sie FLUXFILES_STORAGE_PATH."
+    "panel": {
+      "title": "Kostenpflichtige Module",
+      "state": {
+        "ready": "Bereit",
+        "install": "Nicht installiert",
+        "token": "In diesem Token aus",
+        "plan": "Nicht in Ihrem Tarif",
+        "key": "Kein Lizenzschlüssel",
+        "update": "Veraltet",
+        "core": "Benötigt neueres FluxFiles"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "Im Token erlauben: {claim}",
+        "update": "fluxfiles update {module}",
+        "core": "FluxFiles-Core aktualisieren"
+      },
+      "sodium_missing": "Die PHP-Erweiterung sodium fehlt, daher kann kein Lizenzschlüssel geprüft werden.",
+      "vendor_warning": "Module werden hier in vendor/ installiert und beim nächsten composer install entfernt. Setzen Sie FLUXFILES_STORAGE_PATH.",
+      "activate": {
+        "title": "Lizenzschlüssel hinzufügen",
+        "placeholder": "Schlüssel aus Ihrer Lizenz-E-Mail einfügen",
+        "button": "Aktivieren",
+        "working": "Wird aktiviert…",
+        "done": "Lizenz aktiviert. Führen Sie auf dem Server `fluxfiles update --all` aus, um die Module zu installieren.",
+        "disabled": "Die Aktivierung von hier aus ist auf diesem Server deaktiviert."
       }
+    }
   },
   "watermark": {
     "logo": "Logo",

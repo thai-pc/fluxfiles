@@ -343,7 +343,7 @@
     "invalid_trash_id": "Invalid trash item.",
     "module_not_installed": "This feature isn't installed.",
     "module_update_required": "This feature's module is out of date. Update it to continue.",
-    "core_update_required": "This feature's module needs a newer FluxFiles. Update FluxFiles to continue.",
+    "core_update_required": "This release needs a newer FluxFiles core. Update core first, then retry.",
     "not_a_zip": "This file isn't a ZIP archive.",
     "not_image": "This file isn't an image.",
     "not_sftp": "This action only works on an SFTP disk.",
@@ -357,7 +357,6 @@
     "update_corrupt": "The update package is corrupt.",
     "update_failed": "The update failed.",
     "update_unsafe": "The update package is unsafe.",
-    "core_update_required": "This release needs a newer FluxFiles core. Update core first, then retry.",
     "zip_empty": "Nothing to add to the ZIP.",
     "zip_forbidden": "Creating ZIP files isn't allowed.",
     "zip_slip": "The archive contains unsafe paths.",
@@ -738,26 +737,34 @@
       "perpetual": "Perpetual license — still running; renew to get new updates.",
       "renew_soon": "Renews in {days} days."
     },
-      "panel": {
-          "title": "Paid modules",
-          "state": {
-              "ready": "Ready",
-              "install": "Not installed",
-              "token": "Off in this token",
-              "plan": "Not in your plan",
-              "key": "No licence key",
-              "update": "Out of date",
-              "core": "Needs newer FluxFiles"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "Allow in the token: {claim}",
-              "update": "fluxfiles update {module}",
-              "core": "Update FluxFiles core"
-          },
-          "sodium_missing": "PHP's sodium extension is missing, so no licence key can be verified.",
-          "vendor_warning": "Modules install inside vendor/ here and the next composer install removes them. Set FLUXFILES_STORAGE_PATH."
+    "panel": {
+      "title": "Paid modules",
+      "state": {
+        "ready": "Ready",
+        "install": "Not installed",
+        "token": "Off in this token",
+        "plan": "Not in your plan",
+        "key": "No licence key",
+        "update": "Out of date",
+        "core": "Needs newer FluxFiles"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "Allow in the token: {claim}",
+        "update": "fluxfiles update {module}",
+        "core": "Update FluxFiles core"
+      },
+      "sodium_missing": "PHP's sodium extension is missing, so no licence key can be verified.",
+      "vendor_warning": "Modules install inside vendor/ here and the next composer install removes them. Set FLUXFILES_STORAGE_PATH.",
+      "activate": {
+        "title": "Add a licence key",
+        "placeholder": "Paste the key from your licence e-mail",
+        "button": "Activate",
+        "working": "Activating…",
+        "done": "Licence activated. Run `fluxfiles update --all` on the server to install its modules.",
+        "disabled": "Activation from here is turned off on this server."
       }
+    }
   },
   "watermark": {
     "logo": "Logo",

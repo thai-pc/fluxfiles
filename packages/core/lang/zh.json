@@ -343,7 +343,7 @@
     "invalid_trash_id": "回收站项目无效。",
     "module_not_installed": "此功能未安装。",
     "module_update_required": "此功能的模块已过期，请更新后继续。",
-    "core_update_required": "此功能的模块需要更新版本的 FluxFiles，请更新 FluxFiles 后继续。",
+    "core_update_required": "此版本需要更新的 FluxFiles 核心。请先更新核心,然后重试。",
     "not_a_zip": "此文件不是 ZIP 压缩包。",
     "not_image": "此文件不是图片。",
     "not_sftp": "此操作仅适用于 SFTP 磁盘。",
@@ -357,7 +357,6 @@
     "update_corrupt": "更新包已损坏。",
     "update_failed": "更新失败。",
     "update_unsafe": "更新包不安全。",
-    "core_update_required": "此版本需要更新的 FluxFiles 核心。请先更新核心,然后重试。",
     "zip_empty": "没有可压缩的内容。",
     "zip_forbidden": "不允许创建 ZIP 文件。",
     "zip_slip": "压缩包包含不安全的路径。",
@@ -738,26 +737,34 @@
       "perpetual": "永久许可 — 仍在运行；续订以获取新更新。",
       "renew_soon": "{days} 天后续订。"
     },
-      "panel": {
-          "title": "付费模块",
-          "state": {
-              "ready": "就绪",
-              "install": "未安装",
-              "token": "此令牌未启用",
-              "plan": "不在您的套餐中",
-              "key": "没有许可证密钥",
-              "update": "已过期",
-              "core": "需要更新版本的 FluxFiles"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "在令牌中启用：{claim}",
-              "update": "fluxfiles update {module}",
-              "core": "更新 FluxFiles 核心"
-          },
-          "sodium_missing": "缺少 PHP sodium 扩展，无法验证任何许可证密钥。",
-          "vendor_warning": "模块安装在 vendor/ 中，下次 composer install 会将其删除。请设置 FLUXFILES_STORAGE_PATH。"
+    "panel": {
+      "title": "付费模块",
+      "state": {
+        "ready": "就绪",
+        "install": "未安装",
+        "token": "此令牌未启用",
+        "plan": "不在您的套餐中",
+        "key": "没有许可证密钥",
+        "update": "已过期",
+        "core": "需要更新版本的 FluxFiles"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "在令牌中启用：{claim}",
+        "update": "fluxfiles update {module}",
+        "core": "更新 FluxFiles 核心"
+      },
+      "sodium_missing": "缺少 PHP sodium 扩展，无法验证任何许可证密钥。",
+      "vendor_warning": "模块安装在 vendor/ 中，下次 composer install 会将其删除。请设置 FLUXFILES_STORAGE_PATH。",
+      "activate": {
+        "title": "添加许可证密钥",
+        "placeholder": "粘贴许可证邮件中的密钥",
+        "button": "激活",
+        "working": "正在激活…",
+        "done": "许可证已激活。请在服务器上运行 `fluxfiles update --all` 安装其模块。",
+        "disabled": "此服务器已关闭在此处激活。"
       }
+    }
   },
   "watermark": {
     "logo": "徽标",

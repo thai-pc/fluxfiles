@@ -187,5 +187,71 @@ test('the default key path follows the data dir (FLUXFILES_STORAGE_PATH)', funct
     eq($dir . '/state/license/license-refresh.json', LicenseKeyFile::path(['FLUXFILES_STORAGE_PATH' => $dir . '/state']));
 });
 
+// ── The UI route's rules (LicenseHandlers::activateKey) ─────────────────────
+echo "\n\033[36mPOST /license/activate: the operator gate\033[0m\n\n";
+
+$adminClaims = static fn (array $perms = ['read', 'audit'], string $prefix = ''): \FluxFiles\Claims =>
+    new \FluxFiles\Claims('admin', $perms, ['local'], $prefix, 10, null, 0);
+
+test('activateKey: an operator token activates; the answer never contains the key', function () use ($noEnv, $KEY, $reset, $adminClaims) {
+    $reset();
+    $r = \FluxFiles\Http\Handlers\LicenseHandlers::activateKey($adminClaims(), $noEnv, $KEY);
+    eq('pro', $r['edition']);
+    eq('pro', LicenseManager::fromEnv($noEnv)->edition(), 'the next request reads the stored key');
+    ok(!str_contains((string) json_encode($r), substr($KEY, -20)), 'the key must not come back');
+});
+
+test('activateKey: no audit permission or a scoped token is 403 and writes nothing', function () use ($noEnv, $KEY, $file, $reset, $adminClaims) {
+    foreach ([['read', 'write'], ['read', 'audit']] as $i => $perms) {
+        $reset();
+        try {
+            \FluxFiles\Http\Handlers\LicenseHandlers::activateKey($adminClaims($perms, $i === 1 ? 'tenant-a' : ''), $noEnv, $KEY);
+            throw new \RuntimeException('expected 403');
+        } catch (\FluxFiles\ApiException $e) {
+            eq(403, $e->getHttpCode());
+        }
+        ok(!is_file($file), 'a refused call must not store a key');
+    }
+});
+
+test('activateKey: FLUXFILES_LICENSE_UI_ACTIVATE=false turns it off (403 license_ui_disabled)', function () use ($noEnv, $KEY, $file, $reset, $adminClaims) {
+    foreach (['false', '0', 'off', 'No'] as $off) {
+        $reset();
+        try {
+            \FluxFiles\Http\Handlers\LicenseHandlers::activateKey($adminClaims(), $noEnv + ['FLUXFILES_LICENSE_UI_ACTIVATE' => $off], $KEY);
+            throw new \RuntimeException('expected 403');
+        } catch (\FluxFiles\ApiException $e) {
+            eq([403, 'license_ui_disabled'], [$e->getHttpCode(), $e->getErrorCode()]);
+        }
+        ok(!is_file($file));
+    }
+});
+
+test('activateKey: a bad key is 422 license_invalid and the message names the reason, never the key', function () use ($noEnv, $reset, $adminClaims) {
+    $reset();
+    try {
+        \FluxFiles\Http\Handlers\LicenseHandlers::activateKey($adminClaims(), $noEnv, 'not.a.key');
+        throw new \RuntimeException('expected 422');
+    } catch (\FluxFiles\ApiException $e) {
+        eq([422, 'license_invalid'], [$e->getHttpCode(), $e->getErrorCode()]);
+        ok(!str_contains($e->getMessage(), 'not.a.key'));
+    }
+});
+
+test('activateAllowed: on by default, off for false/0/no/off in any case', function () {
+    $f = [\FluxFiles\Http\Handlers\LicenseHandlers::class, 'activateAllowed'];
+    eq(true, $f([]));
+    eq(true, $f(['FLUXFILES_LICENSE_UI_ACTIVATE' => 'true']));
+    foreach (['false', 'FALSE', '0', ' no ', 'Off'] as $v) { eq(false, $f(['FLUXFILES_LICENSE_UI_ACTIVATE' => $v]), $v); }
+});
+
+test('the audit entry for license_activate has no path and no key', function () use ($KEY, $adminClaims) {
+    $e = \FluxFiles\AuditPolicy::successEntry('/api/fm/license/activate', ['license_key' => $KEY, 'key' => $KEY], [], $adminClaims(), ['edition' => 'pro']);
+    eq('license_activate', $e['action']);
+    eq('', $e['key']);
+    eq('edition=pro', $e['detail']);
+    ok(!str_contains((string) json_encode($e), substr($KEY, -20)));
+});
+
 echo "\n  {$passed} passed, {$failed} failed\n\n";
 exit($failed > 0 ? 1 : 0);

@@ -343,7 +343,7 @@
     "invalid_trash_id": "عنصر المهملات غير صالح.",
     "module_not_installed": "هذه الميزة غير مثبّتة.",
     "module_update_required": "وحدة هذه الميزة قديمة. حدّثها للمتابعة.",
-    "core_update_required": "تتطلب وحدة هذه الميزة إصدارًا أحدث من FluxFiles. حدّث FluxFiles للمتابعة.",
+    "core_update_required": "يتطلب هذا الإصدار نواة FluxFiles أحدث. حدّث النواة أولاً ثم أعد المحاولة.",
     "not_a_zip": "هذا الملف ليس أرشيف ZIP.",
     "not_image": "هذا الملف ليس صورة.",
     "not_sftp": "هذا الإجراء يعمل فقط على قرص SFTP.",
@@ -357,7 +357,6 @@
     "update_corrupt": "حزمة التحديث تالفة.",
     "update_failed": "فشل التحديث.",
     "update_unsafe": "حزمة التحديث غير آمنة.",
-    "core_update_required": "يتطلب هذا الإصدار نواة FluxFiles أحدث. حدّث النواة أولاً ثم أعد المحاولة.",
     "zip_empty": "لا شيء لضغطه.",
     "zip_forbidden": "إنشاء ملفات ZIP غير مسموح.",
     "zip_slip": "يحتوي الأرشيف على مسارات غير آمنة.",
@@ -738,26 +737,34 @@
       "perpetual": "ترخيص دائم — لا يزال يعمل؛ جدّد للحصول على تحديثات جديدة.",
       "renew_soon": "التجديد خلال {days} يوم."
     },
-      "panel": {
-          "title": "الوحدات المدفوعة",
-          "state": {
-              "ready": "جاهزة",
-              "install": "غير مثبتة",
-              "token": "متوقفة في هذا الرمز",
-              "plan": "ليست ضمن خطتك",
-              "key": "لا يوجد مفتاح ترخيص",
-              "update": "قديمة",
-              "core": "تتطلب FluxFiles أحدث"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "اسمح بها في الرمز: {claim}",
-              "update": "fluxfiles update {module}",
-              "core": "حدّث نواة FluxFiles"
-          },
-          "sodium_missing": "امتداد sodium في PHP غير موجود، لذا لا يمكن التحقق من أي مفتاح ترخيص.",
-          "vendor_warning": "تُثبَّت الوحدات داخل vendor/ وسيحذفها أمر composer install التالي. اضبط FLUXFILES_STORAGE_PATH."
+    "panel": {
+      "title": "الوحدات المدفوعة",
+      "state": {
+        "ready": "جاهزة",
+        "install": "غير مثبتة",
+        "token": "متوقفة في هذا الرمز",
+        "plan": "ليست ضمن خطتك",
+        "key": "لا يوجد مفتاح ترخيص",
+        "update": "قديمة",
+        "core": "تتطلب FluxFiles أحدث"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "اسمح بها في الرمز: {claim}",
+        "update": "fluxfiles update {module}",
+        "core": "حدّث نواة FluxFiles"
+      },
+      "sodium_missing": "امتداد sodium في PHP غير موجود، لذا لا يمكن التحقق من أي مفتاح ترخيص.",
+      "vendor_warning": "تُثبَّت الوحدات داخل vendor/ وسيحذفها أمر composer install التالي. اضبط FLUXFILES_STORAGE_PATH.",
+      "activate": {
+        "title": "إضافة مفتاح ترخيص",
+        "placeholder": "الصق المفتاح من بريد الترخيص الإلكتروني",
+        "button": "تفعيل",
+        "working": "جارٍ التفعيل…",
+        "done": "تم تفعيل الترخيص. شغّل `fluxfiles update --all` على الخادم لتثبيت وحداته.",
+        "disabled": "التفعيل من هنا معطّل على هذا الخادم."
       }
+    }
   },
   "watermark": {
     "logo": "شعار",

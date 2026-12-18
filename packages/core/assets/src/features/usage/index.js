@@ -17,6 +17,10 @@ window.FluxFilesUI.__define('usage', {
 
         // Operator licence panel (GET /license/status)
         licenseStatus: null,
+        licenseKeyInput: '',        // never stored: cleared as soon as the request is sent
+        licenseActivating: false,
+        licenseActivateMsg: '',
+        licenseActivateErr: '',
 
         // Duplicate finder: { groups, total_wasted, scanned_files, truncated }
         dupes: null,
@@ -87,6 +91,28 @@ window.FluxFilesUI.__define('usage', {
                 this.licenseStatus = data && Array.isArray(data.modules) ? data : null;
             } catch (_) {
                 this.licenseStatus = null;   // WordPress has no such route; an older proxy neither
+            }
+        },
+        // Paste a licence key (POST /license/activate). The server verifies it offline and stores it;
+        // the answer is the edition and warnings, never the key; the panel is read again. Modules are still installed by the CLI.
+        async activateLicense() {
+            const key = (this.licenseKeyInput || '').trim();
+            if (key === '' || this.licenseActivating) return;
+            this.licenseActivating = true;
+            this.licenseActivateMsg = '';
+            this.licenseActivateErr = '';
+            this.licenseKeyInput = '';
+            try {
+                const res = await this.api('POST', '/api/fm/license/activate', { license_key: key });
+                this.licenseActivateMsg = this.t('license.panel.activate.done');
+                if (res && Array.isArray(res.warnings) && res.warnings.length) this.licenseActivateMsg += ' ' + res.warnings.join(' ');
+                await this.loadLicenseStatus();   // a new request: this one's licence was resolved before the key existed
+            } catch (e) {
+                this.licenseActivateErr = e && e.code === 'license_ui_disabled'
+                    ? this.t('license.panel.activate.disabled')
+                    : ((e && e.message) || this.t('error.generic'));
+            } finally {
+                this.licenseActivating = false;
             }
         },
         licenseHint(m) {

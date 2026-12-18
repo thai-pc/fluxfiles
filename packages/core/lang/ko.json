@@ -343,7 +343,7 @@
     "invalid_trash_id": "휴지통 항목이 잘못되었습니다.",
     "module_not_installed": "이 기능이 설치되어 있지 않습니다.",
     "module_update_required": "이 기능의 모듈이 오래되었습니다. 계속하려면 업데이트하세요.",
-    "core_update_required": "이 기능의 모듈에는 최신 버전의 FluxFiles가 필요합니다. 계속하려면 FluxFiles를 업데이트하세요.",
+    "core_update_required": "이 릴리스에는 더 최신의 FluxFiles 코어가 필요합니다. 먼저 코어를 업데이트한 후 다시 시도하세요.",
     "not_a_zip": "이 파일은 ZIP 파일이 아닙니다.",
     "not_image": "이 파일은 이미지가 아닙니다.",
     "not_sftp": "이 작업은 SFTP 디스크에서만 가능합니다.",
@@ -357,7 +357,6 @@
     "update_corrupt": "업데이트 패키지가 손상되었습니다.",
     "update_failed": "업데이트에 실패했습니다.",
     "update_unsafe": "업데이트 패키지가 안전하지 않습니다.",
-    "core_update_required": "이 릴리스에는 더 최신의 FluxFiles 코어가 필요합니다. 먼저 코어를 업데이트한 후 다시 시도하세요.",
     "zip_empty": "ZIP에 추가할 항목이 없습니다.",
     "zip_forbidden": "ZIP 파일 생성이 허용되지 않습니다.",
     "zip_slip": "아카이브에 안전하지 않은 경로가 있습니다.",
@@ -738,26 +737,34 @@
       "perpetual": "영구 라이선스 — 계속 실행 중; 새 업데이트는 갱신 필요.",
       "renew_soon": "{days}일 후 갱신."
     },
-      "panel": {
-          "title": "유료 모듈",
-          "state": {
-              "ready": "준비됨",
-              "install": "설치되지 않음",
-              "token": "이 토큰에서 꺼짐",
-              "plan": "요금제에 포함되지 않음",
-              "key": "라이선스 키 없음",
-              "update": "오래됨",
-              "core": "최신 FluxFiles 필요"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "토큰에서 허용: {claim}",
-              "update": "fluxfiles update {module}",
-              "core": "FluxFiles 코어 업데이트"
-          },
-          "sodium_missing": "PHP sodium 확장이 없어 라이선스 키를 확인할 수 없습니다.",
-          "vendor_warning": "모듈이 vendor/에 설치되어 다음 composer install 시 삭제됩니다. FLUXFILES_STORAGE_PATH를 설정하세요."
+    "panel": {
+      "title": "유료 모듈",
+      "state": {
+        "ready": "준비됨",
+        "install": "설치되지 않음",
+        "token": "이 토큰에서 꺼짐",
+        "plan": "요금제에 포함되지 않음",
+        "key": "라이선스 키 없음",
+        "update": "오래됨",
+        "core": "최신 FluxFiles 필요"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "토큰에서 허용: {claim}",
+        "update": "fluxfiles update {module}",
+        "core": "FluxFiles 코어 업데이트"
+      },
+      "sodium_missing": "PHP sodium 확장이 없어 라이선스 키를 확인할 수 없습니다.",
+      "vendor_warning": "모듈이 vendor/에 설치되어 다음 composer install 시 삭제됩니다. FLUXFILES_STORAGE_PATH를 설정하세요.",
+      "activate": {
+        "title": "라이선스 키 추가",
+        "placeholder": "라이선스 이메일의 키를 붙여넣으세요",
+        "button": "활성화",
+        "working": "활성화 중…",
+        "done": "라이선스가 활성화되었습니다. 서버에서 `fluxfiles update --all`을 실행해 모듈을 설치하세요.",
+        "disabled": "이 서버에서는 여기서의 활성화가 꺼져 있습니다."
       }
+    }
   },
   "watermark": {
     "logo": "로고",

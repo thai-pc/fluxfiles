@@ -60,6 +60,7 @@ final class Registry
         // licence
         'license'             => [LicenseHandlers::class, 'license'],
         'license.status'      => [LicenseHandlers::class, 'status'],
+        'license.activate'    => [LicenseHandlers::class, 'activate'],
         'modules.unavailable' => [LicenseHandlers::class, 'unavailableModules'],
         // share + intake (operator side; the public side is PublicRoutes)
         'share'            => [SharingHandlers::class, 'share'],

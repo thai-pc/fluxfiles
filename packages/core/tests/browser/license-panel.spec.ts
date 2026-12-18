@@ -6,7 +6,7 @@ import { mintTokenWithClaims, openManager } from './helpers';
 // mocked here (the server's real answer is covered by tests/e2e/test-license-status-http.php).
 
 const STATUS = {
-  edition: 'pro', status: 'active', source: 'activated', sodium: true, modules_location: 'data_dir',
+  ui_activate: true, edition: 'pro', status: 'active', source: 'activated', sodium: true, modules_location: 'data_dir',
   modules: [
     { id: 'share', in_plan: true, licensed: true, installed: true, claim: 'allow_share', token_allows: true, next: null },
     { id: 'intake', in_plan: true, licensed: true, installed: false, claim: 'allow_intake', token_allows: false, next: 'install' },
@@ -67,4 +67,66 @@ test('a token without audit never asks either; a missing route shows nothing', a
   await openManager(page, mintTokenWithClaims({ perms: ['read', 'audit'], prefix: '' }));
   await openUsage(page);
   await expect(page.locator('.ff-license-panel')).toHaveCount(0);
+});
+
+// ── Paste a licence key (POST /license/activate) ─────────────────────────────
+
+const KEY = 'eyJhbGciOiJFZDI1NTE5In0.eyJlZGl0aW9uIjoicHJvIn0.c2lnbmF0dXJl';
+
+async function openPanel(page: Page) {
+  await mockStatus(page);
+  await openManager(page, mintTokenWithClaims({ perms: ['read', 'write', 'delete', 'audit'], prefix: '' }));
+  await openUsage(page);
+  await expect(page.locator('.ff-license-panel')).toBeVisible();
+}
+
+test('activate: the key is sent once, the field is cleared at once, and the panel is read again', async ({ page }) => {
+  await openPanel(page);
+  let sent: any = null;
+  await page.route('**/api/fm/license/activate', async (route) => {
+    sent = route.request().postDataJSON();
+    // The next GET /license/status is a new request and sees the stored key: ocr is in the plan now.
+    const panel = { ...STATUS, modules: STATUS.modules.map((m) => (m.id === 'ocr' ? { ...m, in_plan: true, licensed: true, next: 'install' } : m)) };
+    await page.unroute('**/api/fm/license/status');
+    await page.route('**/api/fm/license/status', (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: panel, error: null }) }));
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { edition: 'pro', warnings: [] }, error: null }) });
+  });
+  const input = page.locator('#ff-license-key');
+  await expect(input).toHaveAttribute('type', 'password');
+  await expect(page.locator('.ff-license-activate button')).toBeDisabled();
+  await input.fill(KEY);
+  await page.locator('.ff-license-activate button').click();
+  await expect(page.locator('.ff-license-activate-ok')).toContainText('fluxfiles update --all');
+  expect(sent).toEqual({ license_key: KEY });
+  await expect(input).toHaveValue('');
+  await expect(page.locator('.ff-license-module.is-plan')).toHaveCount(0);   // ocr is in the plan now
+  expect(await page.content()).not.toContain(KEY);                          // the key is nowhere in the page
+});
+
+test('activate: a refused key shows the server\'s reason and keeps the panel', async ({ page }) => {
+  await openPanel(page);
+  await page.route('**/api/fm/license/activate', (route) =>
+    route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ data: null, error: 'This key does not verify: it is truncated.', error_code: 'license_invalid' }) }));
+  await page.locator('#ff-license-key').fill('not.a.key');
+  await page.locator('.ff-license-activate button').click();
+  await expect(page.locator('.ff-license-activate [role=alert]')).toContainText('does not verify');
+  await expect(page.locator('.ff-license-module')).toHaveCount(4);
+});
+
+test('activate: turned off on the server says so in the user\'s language', async ({ page }) => {
+  await openPanel(page);
+  await page.route('**/api/fm/license/activate', (route) =>
+    route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ data: null, error: 'off', error_code: 'license_ui_disabled' }) }));
+  await page.locator('#ff-license-key').fill(KEY);
+  await page.locator('.ff-license-activate button').click();
+  await expect(page.locator('.ff-license-activate [role=alert]')).toContainText('turned off');
+});
+
+test('activate: no key field when the host does not offer the route (older adapter) or it is turned off', async ({ page }) => {
+  await mockStatus(page, { ...STATUS, ui_activate: undefined });
+  await openManager(page, mintTokenWithClaims({ perms: ['read', 'audit'], prefix: '' }));
+  await openUsage(page);
+  await expect(page.locator('.ff-license-panel')).toBeVisible();
+  await expect(page.locator('.ff-license-activate')).toBeHidden();
 });
