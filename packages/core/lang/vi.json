@@ -343,7 +343,7 @@
     "invalid_trash_id": "Mục trong thùng rác không hợp lệ.",
     "module_not_installed": "Tính năng này chưa được cài đặt.",
     "module_update_required": "Mô-đun của tính năng này đã cũ. Hãy cập nhật để tiếp tục.",
-    "core_update_required": "Mô-đun của tính năng này cần phiên bản FluxFiles mới hơn. Hãy cập nhật FluxFiles để tiếp tục.",
+    "core_update_required": "Bản phát hành này cần FluxFiles core mới hơn. Hãy cập nhật core trước rồi thử lại.",
     "not_a_zip": "Tệp này không phải là tệp ZIP.",
     "not_image": "Tệp này không phải là hình ảnh.",
     "not_sftp": "Thao tác này chỉ áp dụng cho ổ đĩa SFTP.",
@@ -357,7 +357,6 @@
     "update_corrupt": "Gói cập nhật bị hỏng.",
     "update_failed": "Cập nhật thất bại.",
     "update_unsafe": "Gói cập nhật không an toàn.",
-    "core_update_required": "Bản phát hành này cần FluxFiles core mới hơn. Hãy cập nhật core trước rồi thử lại.",
     "zip_empty": "Không có gì để nén ZIP.",
     "zip_forbidden": "Không được phép tạo tệp ZIP.",
     "zip_slip": "Tệp nén chứa đường dẫn không an toàn.",
@@ -738,26 +737,34 @@
       "perpetual": "Giấy phép trọn đời — vẫn chạy; gia hạn để nhận bản cập nhật mới.",
       "renew_soon": "Gia hạn sau {days} ngày."
     },
-      "panel": {
-          "title": "Module trả phí",
-          "state": {
-              "ready": "Sẵn sàng",
-              "install": "Chưa cài",
-              "token": "Token chưa bật",
-              "plan": "Không có trong gói",
-              "key": "Chưa có licence key",
-              "update": "Đã cũ",
-              "core": "Cần FluxFiles mới hơn"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "Bật trong token: {claim}",
-              "update": "fluxfiles update {module}",
-              "core": "Cập nhật FluxFiles core"
-          },
-          "sodium_missing": "Thiếu extension sodium của PHP nên không xác minh được licence key nào.",
-          "vendor_warning": "Module đang được cài vào vendor/ và sẽ mất sau lần composer install tiếp theo. Hãy đặt FLUXFILES_STORAGE_PATH."
+    "panel": {
+      "title": "Module trả phí",
+      "state": {
+        "ready": "Sẵn sàng",
+        "install": "Chưa cài",
+        "token": "Token chưa bật",
+        "plan": "Không có trong gói",
+        "key": "Chưa có licence key",
+        "update": "Đã cũ",
+        "core": "Cần FluxFiles mới hơn"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "Bật trong token: {claim}",
+        "update": "fluxfiles update {module}",
+        "core": "Cập nhật FluxFiles core"
+      },
+      "sodium_missing": "Thiếu extension sodium của PHP nên không xác minh được licence key nào.",
+      "vendor_warning": "Module đang được cài vào vendor/ và sẽ mất sau lần composer install tiếp theo. Hãy đặt FLUXFILES_STORAGE_PATH.",
+      "activate": {
+        "title": "Thêm khóa licence",
+        "placeholder": "Dán khóa trong email licence của bạn",
+        "button": "Kích hoạt",
+        "working": "Đang kích hoạt…",
+        "done": "Đã kích hoạt licence. Chạy `fluxfiles update --all` trên máy chủ để cài các module.",
+        "disabled": "Máy chủ này đã tắt kích hoạt từ giao diện."
       }
+    }
   },
   "watermark": {
     "logo": "Logo",

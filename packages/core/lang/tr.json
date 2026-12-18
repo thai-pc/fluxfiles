@@ -343,7 +343,7 @@
     "invalid_trash_id": "Geçersiz çöp öğesi.",
     "module_not_installed": "Bu özellik yüklü değil.",
     "module_update_required": "Bu özelliğin modülü güncel değil. Devam etmek için güncelleyin.",
-    "core_update_required": "Bu özelliğin modülü daha yeni bir FluxFiles sürümü gerektiriyor. Devam etmek için FluxFiles'ı güncelleyin.",
+    "core_update_required": "Bu sürüm daha yeni bir FluxFiles çekirdeği gerektirir. Önce çekirdeği güncelleyin, sonra tekrar deneyin.",
     "not_a_zip": "Bu dosya bir ZIP arşivi değil.",
     "not_image": "Bu dosya bir görsel değil.",
     "not_sftp": "Bu işlem yalnızca SFTP diskinde çalışır.",
@@ -357,7 +357,6 @@
     "update_corrupt": "Güncelleme paketi bozuk.",
     "update_failed": "Güncelleme başarısız oldu.",
     "update_unsafe": "Güncelleme paketi güvenli değil.",
-    "core_update_required": "Bu sürüm daha yeni bir FluxFiles çekirdeği gerektirir. Önce çekirdeği güncelleyin, sonra tekrar deneyin.",
     "zip_empty": "Sıkıştırılacak bir şey yok.",
     "zip_forbidden": "ZIP dosyası oluşturmaya izin verilmiyor.",
     "zip_slip": "Arşiv güvenli olmayan yollar içeriyor.",
@@ -738,26 +737,34 @@
       "perpetual": "Kalıcı lisans — çalışıyor; yeni güncellemeler için yenileyin.",
       "renew_soon": "{days} gün içinde yenilenir."
     },
-      "panel": {
-          "title": "Ücretli modüller",
-          "state": {
-              "ready": "Hazır",
-              "install": "Yüklü değil",
-              "token": "Bu jetonda kapalı",
-              "plan": "Planınızda yok",
-              "key": "Lisans anahtarı yok",
-              "update": "Güncel değil",
-              "core": "Daha yeni FluxFiles gerekiyor"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "Jetonda izin verin: {claim}",
-              "update": "fluxfiles update {module}",
-              "core": "FluxFiles çekirdeğini güncelleyin"
-          },
-          "sodium_missing": "PHP sodium eklentisi eksik, bu yüzden hiçbir lisans anahtarı doğrulanamıyor.",
-          "vendor_warning": "Modüller vendor/ içine kuruluyor ve sonraki composer install onları siliyor. FLUXFILES_STORAGE_PATH ayarlayın."
+    "panel": {
+      "title": "Ücretli modüller",
+      "state": {
+        "ready": "Hazır",
+        "install": "Yüklü değil",
+        "token": "Bu jetonda kapalı",
+        "plan": "Planınızda yok",
+        "key": "Lisans anahtarı yok",
+        "update": "Güncel değil",
+        "core": "Daha yeni FluxFiles gerekiyor"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "Jetonda izin verin: {claim}",
+        "update": "fluxfiles update {module}",
+        "core": "FluxFiles çekirdeğini güncelleyin"
+      },
+      "sodium_missing": "PHP sodium eklentisi eksik, bu yüzden hiçbir lisans anahtarı doğrulanamıyor.",
+      "vendor_warning": "Modüller vendor/ içine kuruluyor ve sonraki composer install onları siliyor. FLUXFILES_STORAGE_PATH ayarlayın.",
+      "activate": {
+        "title": "Lisans anahtarı ekle",
+        "placeholder": "Lisans e-postanızdaki anahtarı yapıştırın",
+        "button": "Etkinleştir",
+        "working": "Etkinleştiriliyor…",
+        "done": "Lisans etkinleştirildi. Modülleri kurmak için sunucuda `fluxfiles update --all` komutunu çalıştırın.",
+        "disabled": "Buradan etkinleştirme bu sunucuda kapalı."
       }
+    }
   },
   "watermark": {
     "logo": "Logo",

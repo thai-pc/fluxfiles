@@ -343,7 +343,7 @@
     "invalid_trash_id": "ゴミ箱の項目が無効です。",
     "module_not_installed": "この機能はインストールされていません。",
     "module_update_required": "この機能のモジュールが古くなっています。続行するには更新してください。",
-    "core_update_required": "この機能のモジュールには新しいバージョンの FluxFiles が必要です。続行するには FluxFiles を更新してください。",
+    "core_update_required": "このリリースにはより新しい FluxFiles コアが必要です。先にコアを更新してから、もう一度お試しください。",
     "not_a_zip": "このファイルは ZIP ではありません。",
     "not_image": "このファイルは画像ではありません。",
     "not_sftp": "この操作は SFTP ディスクでのみ可能です。",
@@ -357,7 +357,6 @@
     "update_corrupt": "更新パッケージが破損しています。",
     "update_failed": "更新に失敗しました。",
     "update_unsafe": "更新パッケージが安全ではありません。",
-    "core_update_required": "このリリースにはより新しい FluxFiles コアが必要です。先にコアを更新してから、もう一度お試しください。",
     "zip_empty": "ZIP に追加するものがありません。",
     "zip_forbidden": "ZIP ファイルの作成は許可されていません。",
     "zip_slip": "アーカイブに安全でないパスが含まれています。",
@@ -738,26 +737,34 @@
       "perpetual": "永続ライセンス — 稼働中。新しい更新には更新が必要です。",
       "renew_soon": "{days} 日後に更新。"
     },
-      "panel": {
-          "title": "有料モジュール",
-          "state": {
-              "ready": "準備完了",
-              "install": "未インストール",
-              "token": "このトークンでは無効",
-              "plan": "プランに含まれていません",
-              "key": "ライセンスキーがありません",
-              "update": "古いバージョン",
-              "core": "新しい FluxFiles が必要"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "トークンで許可: {claim}",
-              "update": "fluxfiles update {module}",
-              "core": "FluxFiles コアを更新"
-          },
-          "sodium_missing": "PHP の sodium 拡張機能がないため、ライセンスキーを検証できません。",
-          "vendor_warning": "モジュールは vendor/ にインストールされ、次回の composer install で削除されます。FLUXFILES_STORAGE_PATH を設定してください。"
+    "panel": {
+      "title": "有料モジュール",
+      "state": {
+        "ready": "準備完了",
+        "install": "未インストール",
+        "token": "このトークンでは無効",
+        "plan": "プランに含まれていません",
+        "key": "ライセンスキーがありません",
+        "update": "古いバージョン",
+        "core": "新しい FluxFiles が必要"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "トークンで許可: {claim}",
+        "update": "fluxfiles update {module}",
+        "core": "FluxFiles コアを更新"
+      },
+      "sodium_missing": "PHP の sodium 拡張機能がないため、ライセンスキーを検証できません。",
+      "vendor_warning": "モジュールは vendor/ にインストールされ、次回の composer install で削除されます。FLUXFILES_STORAGE_PATH を設定してください。",
+      "activate": {
+        "title": "ライセンスキーを追加",
+        "placeholder": "ライセンスメールのキーを貼り付けてください",
+        "button": "有効化",
+        "working": "有効化しています…",
+        "done": "ライセンスを有効化しました。サーバーで `fluxfiles update --all` を実行してモジュールをインストールしてください。",
+        "disabled": "このサーバーではここからの有効化は無効です。"
       }
+    }
   },
   "watermark": {
     "logo": "ロゴ",

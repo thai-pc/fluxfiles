@@ -35,6 +35,17 @@
                     <h4 id="ff-license-panel-h" x-text="t('license.panel.title')"></h4>
                     <p class="ff-license-panel-warn" x-show="licenseStatus.sodium === false" x-text="t('license.panel.sodium_missing')"></p>
                     <p class="ff-license-panel-warn" x-show="licenseStatus.modules_location === 'vendor'" x-text="t('license.panel.vendor_warning')"></p>
+                    <form class="ff-license-activate" x-show="licenseStatus.ui_activate === true" @submit.prevent="activateLicense()">
+                        <label class="ff-license-activate-label" for="ff-license-key" x-text="t('license.panel.activate.title')"></label>
+                        <div class="ff-license-activate-row">
+                            <input id="ff-license-key" type="password" autocomplete="off" spellcheck="false" x-model="licenseKeyInput"
+                                   :placeholder="t('license.panel.activate.placeholder')" :disabled="licenseActivating">
+                            <button type="submit" class="ff-btn" :disabled="licenseActivating || licenseKeyInput.trim() === ''"
+                                    x-text="licenseActivating ? t('license.panel.activate.working') : t('license.panel.activate.button')"></button>
+                        </div>
+                        <p class="ff-license-activate-ok" role="status" x-show="licenseActivateMsg !== ''" x-text="licenseActivateMsg"></p>
+                        <p class="ff-license-activate-err" role="alert" x-show="licenseActivateErr !== ''" x-text="licenseActivateErr"></p>
+                    </form>
                     <ul class="ff-license-modules">
                         <template x-for="m in licenseStatus.modules" :key="m.id">
                             <li class="ff-license-module" :class="'is-' + (m.next || 'ready')">
@@ -164,6 +175,11 @@
       // only the newest usage read may paint (a slow one for another disk must not)
       // Operator licence panel (GET /license/status)
       licenseStatus: null,
+      licenseKeyInput: "",
+      // never stored: cleared as soon as the request is sent
+      licenseActivating: false,
+      licenseActivateMsg: "",
+      licenseActivateErr: "",
       // Duplicate finder: { groups, total_wasted, scanned_files, truncated }
       dupes: null,
       dupesBusy: false,
@@ -232,6 +248,26 @@
           this.licenseStatus = data && Array.isArray(data.modules) ? data : null;
         } catch (_) {
           this.licenseStatus = null;
+        }
+      },
+      // Paste a licence key (POST /license/activate). The server verifies it offline and stores it;
+      // the answer is the edition and warnings, never the key; the panel is read again. Modules are still installed by the CLI.
+      async activateLicense() {
+        const key = (this.licenseKeyInput || "").trim();
+        if (key === "" || this.licenseActivating) return;
+        this.licenseActivating = true;
+        this.licenseActivateMsg = "";
+        this.licenseActivateErr = "";
+        this.licenseKeyInput = "";
+        try {
+          const res = await this.api("POST", "/api/fm/license/activate", { license_key: key });
+          this.licenseActivateMsg = this.t("license.panel.activate.done");
+          if (res && Array.isArray(res.warnings) && res.warnings.length) this.licenseActivateMsg += " " + res.warnings.join(" ");
+          await this.loadLicenseStatus();
+        } catch (e) {
+          this.licenseActivateErr = e && e.code === "license_ui_disabled" ? this.t("license.panel.activate.disabled") : e && e.message || this.t("error.generic");
+        } finally {
+          this.licenseActivating = false;
         }
       },
       licenseHint(m) {

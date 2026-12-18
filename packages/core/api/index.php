@@ -451,6 +451,8 @@ try {
             'notify_test' => 5,
             // The AI connection test is a paid provider call per hit.
             'ai_test' => 2,
+            // Pasting a licence key: an operator does it once, so a guesser gets almost nothing.
+            'license_activate' => 5,
         };
         \FluxFiles\RateLimiterFactory::make($bucketLimit, $bucketLimit, 60, $dbConn)->check($rlKey, $bucket);
     }

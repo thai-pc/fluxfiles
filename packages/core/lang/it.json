@@ -343,7 +343,7 @@
     "invalid_trash_id": "Elemento del cestino non valido.",
     "module_not_installed": "Questa funzione non è installata.",
     "module_update_required": "Il modulo di questa funzione è obsoleto. Aggiornalo per continuare.",
-    "core_update_required": "Il modulo di questa funzione richiede una versione più recente di FluxFiles. Aggiorna FluxFiles per continuare.",
+    "core_update_required": "Questa versione richiede un core FluxFiles più recente. Aggiorna prima il core, poi riprova.",
     "not_a_zip": "Questo file non è un archivio ZIP.",
     "not_image": "Questo file non è un'immagine.",
     "not_sftp": "Questa azione funziona solo su un disco SFTP.",
@@ -357,7 +357,6 @@
     "update_corrupt": "Il pacchetto di aggiornamento è danneggiato.",
     "update_failed": "Aggiornamento non riuscito.",
     "update_unsafe": "Il pacchetto di aggiornamento non è sicuro.",
-    "core_update_required": "Questa versione richiede un core FluxFiles più recente. Aggiorna prima il core, poi riprova.",
     "zip_empty": "Niente da comprimere.",
     "zip_forbidden": "La creazione di file ZIP non è consentita.",
     "zip_slip": "L'archivio contiene percorsi non sicuri.",
@@ -738,26 +737,34 @@
       "perpetual": "Licenza perpetua — ancora attiva; rinnova per nuovi aggiornamenti.",
       "renew_soon": "Si rinnova tra {days} giorni."
     },
-      "panel": {
-          "title": "Moduli a pagamento",
-          "state": {
-              "ready": "Pronto",
-              "install": "Non installato",
-              "token": "Disattivato in questo token",
-              "plan": "Non incluso nel tuo piano",
-              "key": "Nessuna chiave di licenza",
-              "update": "Obsoleto",
-              "core": "Richiede un FluxFiles più recente"
-          },
-          "hint": {
-              "install": "fluxfiles update {module}",
-              "token": "Consenti nel token: {claim}",
-              "update": "fluxfiles update {module}",
-              "core": "Aggiorna il core di FluxFiles"
-          },
-          "sodium_missing": "Manca l'estensione PHP sodium, quindi nessuna chiave di licenza può essere verificata.",
-          "vendor_warning": "I moduli vengono installati in vendor/ e il prossimo composer install li rimuove. Imposta FLUXFILES_STORAGE_PATH."
+    "panel": {
+      "title": "Moduli a pagamento",
+      "state": {
+        "ready": "Pronto",
+        "install": "Non installato",
+        "token": "Disattivato in questo token",
+        "plan": "Non incluso nel tuo piano",
+        "key": "Nessuna chiave di licenza",
+        "update": "Obsoleto",
+        "core": "Richiede un FluxFiles più recente"
+      },
+      "hint": {
+        "install": "fluxfiles update {module}",
+        "token": "Consenti nel token: {claim}",
+        "update": "fluxfiles update {module}",
+        "core": "Aggiorna il core di FluxFiles"
+      },
+      "sodium_missing": "Manca l'estensione PHP sodium, quindi nessuna chiave di licenza può essere verificata.",
+      "vendor_warning": "I moduli vengono installati in vendor/ e il prossimo composer install li rimuove. Imposta FLUXFILES_STORAGE_PATH.",
+      "activate": {
+        "title": "Aggiungi una chiave di licenza",
+        "placeholder": "Incolla la chiave dell'e-mail di licenza",
+        "button": "Attiva",
+        "working": "Attivazione…",
+        "done": "Licenza attivata. Esegui `fluxfiles update --all` sul server per installare i moduli.",
+        "disabled": "L'attivazione da qui è disattivata su questo server."
       }
+    }
   },
   "watermark": {
     "logo": "Logo",
