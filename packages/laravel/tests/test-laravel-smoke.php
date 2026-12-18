@@ -2911,11 +2911,11 @@ test('dual path: audit export gates (501) before the stream starts, then streams
     }
 });
 
-test('dual path: the level-2 probe is false at the adapter\'s declared core floor', function () {
+test('dual path: the level-2 probe is true at the adapter\'s declared core floor', function () {
     $has = \FluxFiles\Laravel\ModuleBridge::coreHasHost();
     assertEqual(interface_exists(\FluxFiles\Module\WebhookEvents::class), $has, 'the probe is the complete-interface check');
     if (getenv('FLUXFILES_CORE_AUTOLOAD')) { // scripts/check-adapter-core-floor.sh
-        assertTrue(!$has, 'a floor core has no level 2');
+        assertTrue($has, 'the floor core (>= 1.17.0) has level 2, so the level-1 fallback is only for a host that loads an older core');
     }
 });
 

@@ -1177,341 +1177,38 @@ HTACCESS;
         // Edition preset (DX sugar): default a tier's claims before explicit overrides.
         self::applyEditionPreset($payload, isset($overrides['edition']) ? (string) $overrides['edition'] : null);
         // Role preset: the rest of the bundle (perms/owner_only already resolved by the
-        // caller before applyTenantOverrides() ever runs). Reaches BYOB tokens too, since
-        // this method is already shared by generateToken()/generateByobToken() here and
-        // edition already reaches both — a deliberate consistency choice, not an oversight.
+        // caller before this runs). Reaches BYOB tokens too, since this method is shared by
+        // generateToken()/generateByobToken() and edition already reaches both.
         self::applyRolePreset($payload, $roleDefaults);
-        if (isset($overrides['ai_auto_tag'])) {
-            $payload['ai_auto_tag'] = (bool) $overrides['ai_auto_tag'];
-        } elseif (!array_key_exists('ai_auto_tag', $payload) && get_option('fluxfiles_ai_auto_tag', '0') === '1') {
-            // Settings › AI "Tag new images on upload"; an explicit override above still wins.
-            $payload['ai_auto_tag'] = true;
-        }
-        if (!empty($overrides['rate_read'])) {
-            $payload['rate_read'] = (int) $overrides['rate_read'];
-        }
-        if (!empty($overrides['rate_write'])) {
-            $payload['rate_write'] = (int) $overrides['rate_write'];
-        }
-        if (is_array($overrides['variants'] ?? null) && $overrides['variants'] !== []) {
-            $payload['variants'] = $overrides['variants'];
-        }
-        // URL-import claims.
-        if (!empty($overrides['allow_url_import'])) {
-            $payload['allow_url_import'] = true;
-        }
-        foreach (['max_import_mb', 'import_rate_limit', 'import_concurrency'] as $intClaim) {
-            if (!empty($overrides[$intClaim])) {
-                $payload[$intClaim] = (int) $overrides[$intClaim];
-            }
-        }
-        if (!empty($overrides['import_path'])) {
-            $payload['import_path'] = (string) $overrides['import_path'];
-        }
-        if (is_array($overrides['import_url_allowlist'] ?? null) && $overrides['import_url_allowlist'] !== []) {
-            $payload['import_url_allowlist'] = array_values($overrides['import_url_allowlist']);
-        }
-        // Media-preview claims.
-        if (array_key_exists('media_preview', $overrides)) {
-            $payload['media_preview'] = (bool) $overrides['media_preview'];
-        }
-        foreach (['preview_url_ttl', 'max_preview_mb', 'stream_token_ttl'] as $mediaClaim) {
-            if (!empty($overrides[$mediaClaim])) {
-                $payload[$mediaClaim] = (int) $overrides[$mediaClaim];
-            }
-        }
-        // On-demand WebP claims.
-        if (array_key_exists('webp_enabled', $overrides)) {
-            $payload['webp_enabled'] = (bool) $overrides['webp_enabled'];
-        }
-        foreach (['webp_max_width', 'webp_default_quality'] as $webpClaim) {
-            if (!empty($overrides[$webpClaim])) {
-                $payload[$webpClaim] = (int) $overrides[$webpClaim];
-            }
-        }
-        // Responsive srcset (Claims sanitizes the ladder on decode).
-        if (isset($overrides['srcset_widths']) && is_array($overrides['srcset_widths'])) {
-            $payload['srcset_widths'] = array_values(array_map('intval', $overrides['srcset_widths']));
-        }
-        if (!empty($overrides['srcset_sizes'])) {
-            $payload['srcset_sizes'] = (string) $overrides['srcset_sizes'];
-        }
-        // Download gate + watermark.
-        if (array_key_exists('allow_download', $overrides)) {
-            $payload['allow_download'] = (bool) $overrides['allow_download'];
-        }
-        // `allow_chmod` / `allow_code_edit` are deliberately not overridable here:
-        // disableFileEditing() forces both off on every token (see below).
-        // `terminal_pty_url` is not forwarded either: the WordPress plugin has no
-        // terminal entry (disableFileEditing() strips it from every token).
-        // PDF-tools + office embeds are pure UI (no core endpoint) → work in any mode.
-        if (!empty($overrides['pdf_tools_url'])) {
-            $payload['pdf_tools_url'] = (string) $overrides['pdf_tools_url'];
-        }
-        if (!empty($overrides['office_url'])) {
-            $payload['office_url'] = (string) $overrides['office_url'];
-        }
-        if (!empty($overrides['esign_url'])) {
-            $payload['esign_url'] = (string) $overrides['esign_url'];
-        }
-        // About dialog + light white-label (pure UI; the core sanitizes on decode).
-        if (array_key_exists('about', $overrides)) {
-            $payload['about'] = (bool) $overrides['about'];
-        }
-        foreach (['brand_name', 'brand_logo_url', 'accent_color'] as $brandClaim) {
-            if (!empty($overrides[$brandClaim])) {
-                $payload[$brandClaim] = (string) $overrides[$brandClaim];
-            }
-        }
-        // Share and Intake. These used to be stripped here, because the REST API
-        // exposed none of their endpoints and a forwarded claim would have rendered a
-        // button that 404s. It now proxies all eleven — the six operator routes and the
-        // five public recipient ones — so the claims are forwarded like any other.
-        foreach (['allow_share', 'allow_intake'] as $mc) {
-            if (array_key_exists($mc, $overrides)) {
-                $payload[$mc] = (bool) $overrides[$mc];
-            }
-        }
-        // Share landing config, read by the module at create time and baked into the
-        // record, so it travels with the gate claim (core clamps the TTL and drops a
-        // non-http(s) base URL on decode).
-        if (!empty($overrides['share_url_ttl'])) {
-            $payload['share_url_ttl'] = (int) $overrides['share_url_ttl'];
-        }
-        if (array_key_exists('share_preview', $overrides)) {
-            $payload['share_preview'] = (bool) $overrides['share_preview'];
-        }
-        if (array_key_exists('share_analytics', $overrides)) {
-            $payload['share_analytics'] = (bool) $overrides['share_analytics'];
-        }
-        // The recipient link base. Defaults to this site's own page rather than being
-        // left empty: empty makes the module fall back to the request origin plus
-        // `/public/share.html`, a path a WordPress site does not have.
-        $payload['share_base_url'] = !empty($overrides['share_base_url'])
-            ? (string) $overrides['share_base_url']
-            : self::publicLinkUrl('share.html');
-        $payload['intake_base_url'] = !empty($overrides['intake_base_url'])
-            ? (string) $overrides['intake_base_url']
-            : self::publicLinkUrl('intake.html');
-        if (array_key_exists('intake_analytics', $overrides)) {
-            $payload['intake_analytics'] = (bool) $overrides['intake_analytics'];
-        }
-        // E-mail notices (Intake/Share modules): read on the operator token at portal/share
-        // create and sealed into the record; the core validates and clamps them on decode.
-        foreach (['notify_to', 'notify_recipient_domains', 'notify_events'] as $nk) {
-            if (array_key_exists($nk, $overrides)) {
-                $payload[$nk] = is_array($overrides[$nk]) ? array_values($overrides[$nk]) : (string) $overrides[$nk];
-            }
-        }
-        foreach (['notify_locale', 'notify_from_name', 'notify_reply_to', 'notify_app_url', 'notify_timezone'] as $nk) {
-            if (!empty($overrides[$nk])) {
-                $payload[$nk] = (string) $overrides[$nk];
-            }
-        }
-        if (array_key_exists('notify_batch_window', $overrides)) {
-            $payload['notify_batch_window'] = (int) $overrides['notify_batch_window'];
-        }
-        foreach (['notify_include_names', 'intake_notify_receipt', 'intake_request_any_recipient'] as $nk) {
-            if (array_key_exists($nk, $overrides)) {
-                $payload[$nk] = (bool) $overrides[$nk];
-            }
-        }
-        // Share/intake landing branding — like the config above, read at create time
-        // and baked into the record, so a later token change never rewrites an
-        // already-published link. The core drops a non-http(s) logo/link URL and
-        // clamps the colour on decode.
-        foreach ([
-            'share_brand_name', 'share_brand_logo_url',
-            'share_brand_color', 'share_brand_link_url',
-            'intake_brand_name', 'intake_brand_logo_url',
-            'intake_brand_color', 'intake_brand_link_url',
-        ] as $brandClaim) {
-            if (!empty($overrides[$brandClaim])) {
-                $payload[$brandClaim] = (string) $overrides[$brandClaim];
-            }
-        }
-        // File versioning. This used to be stripped here, because the REST API exposed
-        // no /api/fm/versions* endpoint and a forwarded claim would have rendered a
-        // History panel that 404s. It now proxies list + restore (see FluxFilesApi's
-        // handleVersions()/handleVersionsRestore()), so the gate + its tuning claims
-        // forward like any other, same as allow_share/allow_intake above.
-        if (array_key_exists('allow_versioning', $overrides)) {
-            $payload['allow_versioning'] = (bool) $overrides['allow_versioning'];
-        }
-        foreach (['versioning_max', 'versioning_max_mb'] as $verClaim) {
-            if (!empty($overrides[$verClaim])) {
-                $payload[$verClaim] = (int) $overrides[$verClaim];
-            }
-        }
-        // Audit export/purge now proxies too (see FluxFilesApi's
-        // handleAuditExport()/handleAuditPurge()), so the gate + its retention-days
-        // tuning claim forward like any other, same as allow_versioning above.
-        if (array_key_exists('allow_audit_export', $overrides)) {
-            $payload['allow_audit_export'] = (bool) $overrides['allow_audit_export'];
-        }
-        if (!empty($overrides['retention_rules']) && is_array($overrides['retention_rules'])) {
-            $payload['retention_rules'] = array_values($overrides['retention_rules']);
-        }
-        if (array_key_exists('media_posters', $overrides)) {
-            $payload['media_posters'] = (bool) $overrides['media_posters'];
-        }
-        if (array_key_exists('allow_presign_put', $overrides)) {
-            $payload['allow_presign_put'] = (bool) $overrides['allow_presign_put'];
-        }
-        if (array_key_exists('allow_chunk_upload', $overrides)) {
-            $payload['allow_chunk_upload'] = (bool) $overrides['allow_chunk_upload'];
-        }
-        if (array_key_exists('strip_exif', $overrides)) {
-            $payload['strip_exif'] = (bool) $overrides['strip_exif'];
-        }
-        if (array_key_exists('audit_reads', $overrides)) {
-            $payload['audit_reads'] = (bool) $overrides['audit_reads'];
-        }
-        if (!empty($overrides['audit_retention_days'])) {
-            $payload['audit_retention_days'] = (int) $overrides['audit_retention_days'];
-        }
-        // AI Vision now proxies too (see FluxFilesApi's handleAiVision()), so the gate
-        // forwards like any other, same as allow_versioning/allow_audit_export above.
-        if (array_key_exists('allow_ai_vision', $overrides)) {
-            $payload['allow_ai_vision'] = (bool) $overrides['allow_ai_vision'];
-        }
-        // DLP / PII scan now proxies too (see FluxFilesApi's fileManager() setDlpScanner()
-        // wiring + the chunk-route 409 checks), so the gate + its tuning claims forward
-        // like any other, same as allow_versioning/allow_audit_export above.
-        if (array_key_exists('allow_dlp_scan', $overrides)) {
-            $payload['allow_dlp_scan'] = (bool) $overrides['allow_dlp_scan'];
-        }
-        if (!empty($overrides['dlp_entity_types'])) {
-            $payload['dlp_entity_types'] = (array) $overrides['dlp_entity_types'];
-        }
-        if (!empty($overrides['dlp_scan_extensions'])) {
-            $payload['dlp_scan_extensions'] = (array) $overrides['dlp_scan_extensions'];
-        }
-        if (!empty($overrides['dlp_max_scan_kb'])) {
-            $payload['dlp_max_scan_kb'] = (int) $overrides['dlp_max_scan_kb'];
-        }
-        if (!empty($overrides['dlp_min_score'])) {
-            $payload['dlp_min_score'] = (float) $overrides['dlp_min_score'];
-        }
-        // Legal hold now proxies too (see FluxFilesApi's
-        // handleHold()/handleHoldRelease()/handleHoldList()/handleHoldStatus()), so
-        // the gate forwards like any other, same as allow_versioning/allow_audit_export/
-        // allow_dlp_scan above. Enforcement itself needs no claim — it's wired inside
-        // FileManager.
-        if (array_key_exists('allow_legal_hold', $overrides)) {
-            $payload['allow_legal_hold'] = (bool) $overrides['allow_legal_hold'];
-        }
-        // NOTE: SSO (FLUXFILES_SSO_*) is NOT a claim-forwarding concern at all — those
-        // are pure server env vars configuring the standalone /public UI's own login
-        // endpoint. They never travel inside a JWT, so there is nothing to forward
-        // here either. SSO only applies to deployments with no host app (like this
-        // plugin) minting tokens in the first place.
-        foreach (['allow_webhooks', 'allow_ocr', 'allow_virus_scan', 'allow_backup', 'allow_c2pa'] as $mc) {
-            if (array_key_exists($mc, $overrides)) {
-                $payload[$mc] = (bool) $overrides[$mc];
-            }
-        }
-        // Webhook config. Without a URL `allow_webhooks` is inert (the module has
-        // nowhere to POST), so these travel with the gate claim. The core drops a
-        // non-http(s) URL on decode; `webhook_secret` is sealed into
-        // `webhook_secret_enc` at encode time (never plaintext); unset = the derived key.
-        if (!empty($overrides['webhook_url'])) {
-            $payload['webhook_url'] = (string) $overrides['webhook_url'];
-        }
-        if (!empty($overrides['webhook_events'])) {
-            // Array or a comma-separated string (the core normalizes both), so a plain
-            // settings text field works as well as a list.
-            $payload['webhook_events'] = is_array($overrides['webhook_events'])
-                ? array_values($overrides['webhook_events'])
-                : (string) $overrides['webhook_events'];
-        }
-        // Plaintext here only until sealed into `webhook_secret_enc` just before the token is
-        // encoded (sealWebhookSecret) — a JWT is signed, not encrypted.
-        if (isset($overrides['webhook_secret']) && (string) $overrides['webhook_secret'] !== '') {
-            $payload['webhook_secret'] = (string) $overrides['webhook_secret'];
-        }
-        if (array_key_exists('allow_optimize', $overrides)) {
-            $payload['allow_optimize'] = (bool) $overrides['allow_optimize'];
-        }
-        if (array_key_exists('auto_optimize', $overrides)) {
-            $payload['auto_optimize'] = (bool) $overrides['auto_optimize'];
-        }
-        if (!empty($overrides['optimize_quality'])) {
-            $payload['optimize_quality'] = (int) $overrides['optimize_quality'];
-        }
-        if (array_key_exists('optimize_keep_original', $overrides)) {
-            $payload['optimize_keep_original'] = (bool) $overrides['optimize_keep_original'];
-        }
-        if (!empty($overrides['optimize_max_mb'])) {
-            $payload['optimize_max_mb'] = (int) $overrides['optimize_max_mb'];
-        }
-        if (isset($overrides['pdf_level'])
-            && in_array($overrides['pdf_level'], ['screen', 'ebook', 'printer', 'prepress', 'default'], true)) {
-            $payload['pdf_level'] = (string) $overrides['pdf_level'];
-        }
-        if (isset($overrides['upload_collision'])
-            && in_array($overrides['upload_collision'], ['rename', 'overwrite', 'reject'], true)) {
-            $payload['upload_collision'] = (string) $overrides['upload_collision'];
-        }
-        if (array_key_exists('show_hidden', $overrides)) {
-            $payload['show_hidden'] = (bool) $overrides['show_hidden'];
-        }
-        if (array_key_exists('dedupe_uploads', $overrides)) {
-            $payload['dedupe_uploads'] = (bool) $overrides['dedupe_uploads'];
-        }
-        if (array_key_exists('allow_zip', $overrides)) {
-            $payload['allow_zip'] = (bool) $overrides['allow_zip'];
-        }
-        if (array_key_exists('allow_extract', $overrides)) {
-            $payload['allow_extract'] = (bool) $overrides['allow_extract'];
-        }
-        foreach (['zip_max_mb', 'zip_max_files'] as $zipClaim) {
-            if (!empty($overrides[$zipClaim])) {
-                $payload[$zipClaim] = (int) $overrides[$zipClaim];
-            }
-        }
-        // OVERLAY watermark (preview-time, served via /api/fm/img): the proxy's /img is
-        // the shared core MediaEndpoint, which composites it. The config claims travel
-        // with the gate, and Claims clamps them on decode.
-        if (!empty($overrides['watermark_enabled'])) {
-            $payload['watermark_enabled'] = true;
-            foreach (['watermark_type', 'watermark_text', 'watermark_logo_path', 'watermark_position'] as $wmClaim) {
-                if (!empty($overrides[$wmClaim])) {
-                    $payload[$wmClaim] = (string) $overrides[$wmClaim];
+        // The option-to-claim forwarding is core's TokenBuilder (shared with Laravel); the
+        // post-processors are what only WordPress knows. The raw `claims` map is merged last.
+        \FluxFiles\TokenBuilder::applyOverrides($payload, $overrides, [
+            static function (array &$p, array $o): void {
+                // Settings › AI "Tag new images on upload"; an explicit override still wins.
+                if (!array_key_exists('ai_auto_tag', $p) && get_option('fluxfiles_ai_auto_tag', '0') === '1') {
+                    $p['ai_auto_tag'] = true;
                 }
-            }
-            if (isset($overrides['watermark_opacity'])) {
-                $payload['watermark_opacity'] = (float) $overrides['watermark_opacity'];
-            }
-            if (!empty($overrides['watermark_font_size'])) {
-                $payload['watermark_font_size'] = (int) $overrides['watermark_font_size'];
-            }
-        }
-        // Usage-dashboard claims.
-        foreach ([
-            'usage_cache_ttl', 'usage_warning_threshold', 'usage_critical_threshold',
-            'usage_top_folders_count', 'usage_folder_depth',
-        ] as $usageClaim) {
-            if (isset($overrides[$usageClaim]) && $overrides[$usageClaim] !== '') {
-                $payload[$usageClaim] = (int) $overrides[$usageClaim];
-            }
-        }
-
-        // UI upsell hints for paid modules. Core decodes an absent claim as TRUE, so the
-        // free plugin always embeds it: false unless the caller (or an add-on that
-        // sells modules) explicitly turns it on.
-        $payload['pro_hints'] = array_key_exists('pro_hints', $overrides) ? (bool) $overrides['pro_hints'] : false;
-
-        // Generic escape hatch: any JWT claim by its raw snake_case name, e.g.
-        // ['claims' => ['allow_optimize' => true, 'upload_collision' => 'overwrite']].
-        // Merged last so explicit claims win; the core sanitizes on decode. See docs/reference/CONFIG.md.
-        if (!empty($overrides['claims']) && is_array($overrides['claims'])) {
-            foreach ($overrides['claims'] as $k => $v) {
-                if ($v !== null) {
-                    $payload[(string) $k] = $v;
+            },
+            static function (array &$p, array $o): void {
+                // The recipient link bases default to this site's own pages: empty makes the
+                // module fall back to the request origin plus `/public/share.html`, a path a
+                // WordPress site does not have.
+                if (empty($p['share_base_url'])) {
+                    $p['share_base_url'] = self::publicLinkUrl('share.html');
                 }
-            }
-        }
+                if (empty($p['intake_base_url'])) {
+                    $p['intake_base_url'] = self::publicLinkUrl('intake.html');
+                }
+            },
+            static function (array &$p, array $o): void {
+                // UI upsell hints for paid modules. Core decodes an absent claim as TRUE, so the
+                // free plugin always embeds it: false unless the caller (or an add-on that sells
+                // modules) explicitly turns it on.
+                if (!array_key_exists('pro_hints', $p)) {
+                    $p['pro_hints'] = false;
+                }
+            },
+        ]);
     }
 
     /**
