@@ -79,6 +79,15 @@ declare namespace FluxFiles {
         [key: string]: unknown;
     }
 
+    /** The payload of FM_READY. `caps` lists the host messages this UI understands
+     *  (`config`, `command`, `theme`, `token`); an older UI omits it. The message envelope's own
+     *  `v` is the version of the message contract. */
+    export interface FluxReadyPayload {
+        locale?: string;
+        capabilities?: string[];
+        caps?: string[];
+    }
+
     export type FluxFilesEventType = 'FM_READY' | 'FM_SELECT' | 'FM_EVENT' | 'FM_CLOSE' | 'FM_TOKEN_REFRESH';
 
     export interface FluxFilesSDK {
@@ -100,6 +109,7 @@ declare namespace FluxFiles {
         imgUrl(file: FluxFile, opts?: { width?: number; quality?: number; format?: 'webp' | 'auto' }): string;
         /** Push a new token (e.g. after background refresh). */
         updateToken(token: string): void;
+        on(event: 'FM_READY', callback: (payload: FluxReadyPayload) => void): () => void;
         on(event: FluxFilesEventType, callback: (data: unknown) => void): () => void;
         off(event: FluxFilesEventType, callback: (data: unknown) => void): void;
     }

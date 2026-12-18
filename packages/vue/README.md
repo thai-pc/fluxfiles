@@ -180,7 +180,7 @@ export default defineNuxtConfig({
 | `@select` | `FluxFile` (`FluxFile[]` with `multiple`) | File selected |
 | `@event` | `FluxEvent` | Action event (upload, delete, move...) |
 | `@close` | — | Modal closed |
-| `@ready` | — | UI loaded |
+| `@ready` | `FluxReadyPayload` (`locale`, `capabilities`, `caps`) | UI loaded |
 
 ## Storage disks & SFTP
 

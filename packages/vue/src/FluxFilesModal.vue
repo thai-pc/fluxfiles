@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useFluxFiles } from './useFluxFiles';
 import { IFRAME_ALLOW } from './iframe';
-import type { FluxFile, FluxEvent } from './types';
+import type { FluxFile, FluxEvent, FluxReadyPayload } from './types';
 
 const props = withDefaults(defineProps<{
   open: boolean;
@@ -30,7 +30,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   select: [file: FluxFile | FluxFile[]];
   close: [];
-  ready: [];
+  ready: [payload: FluxReadyPayload];
   event: [event: FluxEvent];
   'update:open': [value: boolean];
 }>();
@@ -59,7 +59,7 @@ const options = computed(() => ({
     emit('close');
     emit('update:open', false);
   },
-  onReady: () => emit('ready'),
+  onReady: (payload) => emit('ready', payload),
   onEvent: (event: FluxEvent) => emit('event', event),
   // Runtime theme sync: the embedded UI toggled/resolved its theme — darken the chrome too.
   onThemeChange: (t: 'dark' | 'light' | undefined) => { chromeDark.value = t === 'dark'; },

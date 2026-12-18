@@ -7,6 +7,7 @@ export type { UseFluxFilesOptions } from './useFluxFiles';
 export type {
   FluxFile,
   FluxEvent,
+  FluxReadyPayload,
   FluxFilesConfig,
   FluxFilesProps,
   FluxFilesModalProps,

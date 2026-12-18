@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FluxFile, FluxEvent, FluxFilesConfig, FluxFilesHandle, FluxMessage, TokenRefreshHandler } from './types';
+import type { FluxFile, FluxEvent, FluxReadyPayload, FluxFilesConfig, FluxFilesHandle, FluxMessage, TokenRefreshHandler } from './types';
 
 const SOURCE = 'fluxfiles';
 const VERSION = 1;
@@ -11,7 +11,7 @@ function uid(): string {
 interface UseFluxFilesOptions extends FluxFilesConfig {
   onSelect?: (file: FluxFile | FluxFile[]) => void;
   onClose?: () => void;
-  onReady?: () => void;
+  onReady?: (ready: FluxReadyPayload) => void;
   onEvent?: (event: FluxEvent) => void;
   onTokenRefresh?: TokenRefreshHandler;
   /** Fired when the embedded UI toggles/resolves its theme at runtime, with the resolved
@@ -92,7 +92,7 @@ export function useFluxFiles(options: UseFluxFilesOptions): FluxFilesHandle & {
         case 'FM_READY':
           setReady(true);
           sendConfig();
-          opts.onReady?.();
+          opts.onReady?.(msg.payload as FluxReadyPayload);
           break;
         case 'FM_SELECT':
           opts.onSelect?.(msg.payload as unknown as FluxFile | FluxFile[]);

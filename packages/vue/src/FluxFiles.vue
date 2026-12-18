@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useFluxFiles } from './useFluxFiles';
 import { IFRAME_ALLOW } from './iframe';
-import type { FluxFile, FluxEvent, TokenRefreshHandler } from './types';
+import type { FluxFile, FluxEvent, FluxReadyPayload, TokenRefreshHandler } from './types';
 
 const props = withDefaults(defineProps<{
   endpoint: string;
@@ -32,7 +32,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   select: [file: FluxFile | FluxFile[]];
   close: [];
-  ready: [];
+  ready: [payload: FluxReadyPayload];
   event: [event: FluxEvent];
 }>();
 
@@ -56,7 +56,7 @@ const options = computed(() => ({
   onTokenRefresh: props.onTokenRefresh,
   onSelect: (file: FluxFile | FluxFile[]) => emit('select', file),
   onClose: () => emit('close'),
-  onReady: () => emit('ready'),
+  onReady: (payload) => emit('ready', payload),
   onEvent: (event: FluxEvent) => emit('event', event),
 }));
 
