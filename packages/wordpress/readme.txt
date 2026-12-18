@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 1.3.17
+Stable tag: 1.3.18
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -189,6 +189,9 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.18 =
+* Internal: tokens are now built by the bundled core's shared token builder, so a setting reaches the file manager the same way in every FluxFiles plugin. No change in behaviour. Bundles FluxFiles core 1.17.0.
 
 = 1.3.17 =
 * Fix: the file manager works again on sites with plain permalinks on Apache hosts that do not pass the Authorization header to PHP (CGI/FastCGI); every request used to answer 401.
@@ -442,6 +445,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.18 =
+Internal clean-up of how access tokens are built; no change in behaviour. Bundles core 1.17.0.
 
 = 1.3.17 =
 Fixes 401 errors on sites with plain permalinks on Apache (CGI/FastCGI), and adds upload cancel, touch drag in the image editors and a fix for control characters in S3/R2 metadata. Bundles core 1.16.0.
