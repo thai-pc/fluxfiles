@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.90] — 2026-12-18
+
+> Released: `laravel-v1.4.0`, `node-v1.4.0`, `python-v1.4.0`, `react-v1.0.5`, `vue-v1.0.4`, `sdk-v1.0.7`.
+
+The adapters and SDKs that were waiting on core 1.17.0. WordPress follows separately.
+
 - **Laravel and WordPress mint tokens through core's `TokenBuilder`:** the ~250-line option-to-claim lists they each kept are gone, so a claim is forwarded the same way in both. Tokens are unchanged for real input. Both adapters now require core 1.17.0 or newer (Laravel was 1.11, WordPress 1.13). WordPress keeps its own role table and the rules only it knows (the site's AI auto-tag option, default share/intake page links, `pro_hints` off, no code editing).
 
 ## [1.0.89] — 2026-12-18
