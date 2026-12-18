@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c034784207ff37e9457bf745c4fbedde",
+    "content-hash": "90f594c2a167e6a8c4211947d5f6a64f",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -233,16 +233,16 @@
         },
         {
             "name": "fluxfiles/fluxfiles",
-            "version": "v1.13.0",
+            "version": "v1.17.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thai-pc/fluxfiles-core.git",
-                "reference": "fa2747dfff9569c4f94d4eccd1dca55d61f79bb1"
+                "reference": "7da5dda8e560c826dfbd74da972530575e447008"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/fa2747dfff9569c4f94d4eccd1dca55d61f79bb1",
-                "reference": "fa2747dfff9569c4f94d4eccd1dca55d61f79bb1",
+                "url": "https://api.github.com/repos/thai-pc/fluxfiles-core/zipball/7da5dda8e560c826dfbd74da972530575e447008",
+                "reference": "7da5dda8e560c826dfbd74da972530575e447008",
                 "shasum": ""
             },
             "require": {
@@ -264,7 +264,7 @@
             "conflict": {
                 "fluxfiles/audit-export": "<1.1.0",
                 "fluxfiles/intake": "<1.5.0",
-                "fluxfiles/laravel": "<1.0.3",
+                "fluxfiles/laravel": "<1.2.1",
                 "fluxfiles/legal-hold": "<1.2.0",
                 "fluxfiles/share": "<1.4.0"
             },
@@ -319,7 +319,7 @@
                 "issues": "https://github.com/thai-pc/fluxfiles/issues",
                 "source": "https://github.com/thai-pc/fluxfiles"
             },
-            "time": "2026-12-11T17:43:48+00:00"
+            "time": "2026-12-18T11:17:51+00:00"
         },
         {
             "name": "graham-campbell/result-type",
