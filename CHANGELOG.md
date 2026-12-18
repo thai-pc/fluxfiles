@@ -8,6 +8,8 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+- **Laravel proxies the licence-key route:** the key field in the licence panel now works on Laravel too (`POST /api/fm/license/activate`, the same rules and rate bucket as core). The field appears only when the installed core serves the route, so an older core shows none instead of one that fails. Laravel requires core 1.18.0 or newer.
+
 ## [1.0.92] — 2026-12-19
 
 > Released: `core-v1.18.0`.
