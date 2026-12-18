@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.92] — 2026-12-19
+
+> Released: `core-v1.18.0`.
+
+Core only. One new route and one new environment variable (`FLUXFILES_LICENSE_UI_ACTIVATE`); no claim, no storage migration; PHP floor unchanged (8.1). Laravel's proxy for the new route follows in its next release.
+
 - **Paste a licence key in the panel (standalone; Laravel follows in its next release):** the licence panel in the usage dashboard now has a key field. It calls the new `POST /api/fm/license/activate`, which does what `fluxfiles activate` does (offline check, stored as the activated key) for an operator token (`audit` permission, no `prefix`), is rate-limited, and never returns the key or writes it to the audit log. It does not install modules: the panel tells you to run `fluxfiles update --all`. `FLUXFILES_LICENSE_UI_ACTIVATE=false` turns it off. New strings in all 16 languages. WordPress is unchanged (Pro has its own screen).
 
 - **`pack-modules.php` refuses a module whose core floor names an unreleased core:** a floor with no matching `core-vX.Y.Z` tag (a typo, or the floor raised before core was tagged) would have produced a catalogue entry nobody can install. Build tooling only; nothing ships.
