@@ -1331,7 +1331,37 @@ class FluxFilesController
             if (!$claims->hasPerm('audit') || trim($claims->pathPrefix, '/') !== '') {
                 throw new ApiException('Permission denied', 403, 'forbidden');
             }
-            return $this->ok(\FluxFiles\LicenseStatus::build(\FluxFiles\ModuleRegistry::license(), $claims));
+            return $this->ok(\FluxFiles\LicenseStatus::build(\FluxFiles\ModuleRegistry::license(), $claims)
+                + ['ui_activate' => $this->licenseActivateServed() && \FluxFiles\Http\Handlers\LicenseHandlers::activateAllowed($_ENV)]);
+        } catch (\Throwable $e) {
+            return $this->failure($e);
+        }
+    }
+
+    /**
+     * Whether the installed core's route manifest hands the licence-key route to Laravel. The adapter
+     * registers its routes from that manifest, so a core older than the flip serves no such route and
+     * the UI must not offer a field that would 404.
+     */
+    private function licenseActivateServed(): bool
+    {
+        foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
+            if ($route->op === 'license.activate') {
+                return $route->servedBy('laravel');
+            }
+        }
+        return false;
+    }
+
+    /** Paste a licence key: core's LicenseHandlers::activateKey (gate, opt-out, offline verify and store). The key never comes back. */
+    public function licenseActivate(Request $request): JsonResponse
+    {
+        try {
+            $claims = $this->claims($request);
+            $this->rateLimit($claims, true);
+            $this->rateLimitBucket($claims, 'license_activate', 5);
+            $key = $request->input('license_key');
+            return $this->ok(\FluxFiles\Http\Handlers\LicenseHandlers::activateKey($claims, $_ENV, is_string($key) ? $key : ''));
         } catch (\Throwable $e) {
             return $this->failure($e);
         }

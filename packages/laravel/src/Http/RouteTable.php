@@ -68,6 +68,7 @@ final class RouteTable
         'lang.locale'            => 'langGet',
         'license'                => 'license',
         'license.status'         => 'licenseStatus',
+        'license.activate'       => 'licenseActivate',
         'list'                   => 'list',
         'meta'                   => 'meta',
         'metadata.get'           => 'getMetadata',

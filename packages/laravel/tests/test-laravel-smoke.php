@@ -587,6 +587,19 @@ test('the public media route never serves bookkeeping, dotfiles or anything outs
     rmdir($tmp);
 });
 
+/** Ops the installed core's manifest withholds from Laravel only until the next adapter release. @return list<string> */
+function laravelAheadOps(): array
+{
+    $ops = [];
+    foreach (\FluxFiles\Http\RouteManifest::all() as $route) {
+        $why = $route->hosts['laravel'] ?? true;
+        if (is_string($why) && str_contains($why, 'follows in the next adapter release')) {
+            $ops[] = $route->op;
+        }
+    }
+    return $ops;
+}
+
 test('Laravel registers exactly the core routes the route manifest gives it, each with a controller method (stage 3)', function () {
     // docs/design/ROUTE-MANIFEST-DESIGN.md: routes/fluxfiles.php and the provider loop over the
     // manifest, so a route exists here iff its row says Laravel serves it AND RouteTable::HANDLERS
@@ -599,8 +612,12 @@ test('Laravel registers exactly the core routes the route manifest gives it, eac
             assertTrue(isset(\FluxFiles\Laravel\Http\RouteTable::HANDLERS[$route->op]), "the manifest gives Laravel {$route->method} {$route->path} (op {$route->op}), RouteTable::HANDLERS has no method for it");
         }
     }
+    // An adapter may be AHEAD of the core it requires: a route whose manifest row says the proxy
+    // "follows in the next adapter release" is allowed in RouteTable (it is only registered once a
+    // core whose manifest serves it is installed). Anything else must be in the manifest.
+    $ahead = laravelAheadOps();
     foreach (\FluxFiles\Laravel\Http\RouteTable::HANDLERS as $op => $method) {
-        assertTrue(isset($expected[$op]), "RouteTable::HANDLERS names '{$op}', which the manifest does not give Laravel");
+        assertTrue(isset($expected[$op]) || in_array($op, $ahead, true), "RouteTable::HANDLERS names '{$op}', which the manifest does not give Laravel");
         assertTrue(preg_match('#public function\s+' . preg_quote($method, '#') . '\s*\(#', $ctrlSrc) === 1, "FluxFilesController has no public {$method}() for '{$op}'");
     }
     $registered = laravelCoreRoutes();
@@ -695,7 +712,11 @@ test('Laravel applies the dedicated rate bucket from the route manifest in exact
     }
     // And nothing else checks one: every bucket check sits in the handler of a route with that
     // bucket, or in a helper such a handler calls.
+    $aheadHandlers = array_map(static fn ($op) => \FluxFiles\Laravel\Http\RouteTable::HANDLERS[$op] ?? '', laravelAheadOps());
     foreach ($called as $fn => $buckets) {
+        if (in_array($fn, $aheadHandlers, true)) {
+            continue;   // ahead of the manifest: its route is not served yet
+        }
         foreach ($buckets as $bucket) {
             $owners = array_keys(array_filter($expected, fn ($b, $h) => $b === $bucket && ($h === $fn || in_array($fn, $calls[$h] ?? [], true)), ARRAY_FILTER_USE_BOTH));
             assertTrue($owners !== [], "{$fn}() checks the '{$bucket}' bucket, but no route the manifest gives that bucket is handled there");
@@ -1604,6 +1625,15 @@ test('N3: auditPurge passes the MetadataRepositoryInterface (works in DB mode), 
     assertEqual(\FluxFiles\MetadataRepositoryInterface::class, (string) $prop->getType(), 'typed as the interface');
     assertEqual(1, substr_count($src, 'new StorageMetadataHandler('), 'StorageMetadataHandler only built as the json backend');
     assertTrue(!preg_match('/StorageMetadataHandler\s+\$/', $src), 'no parameter/property typed StorageMetadataHandler');
+});
+
+test('licence key route: proxied through core\'s activateKey (gate, opt-out, store), own bucket, and the status says ui_activate', function () {
+    $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
+    assertTrue(method_exists(FluxFilesController::class, 'licenseActivate'), 'controller method');
+    assertTrue(strpos($src, 'LicenseHandlers::activateKey($claims, $_ENV,') !== false, 'the rules are core\'s, not a copy');
+    assertTrue(strpos($src, "rateLimitBucket(\$claims, 'license_activate', 5)") !== false, 'the same 5/min bucket as core');
+    assertTrue(strpos($src, '\'ui_activate\' => $this->licenseActivateServed() && \\FluxFiles\\Http\\Handlers\\LicenseHandlers::activateAllowed(') !== false, 'status carries ui_activate only when the installed core serves the route');
+    assertEqual('licenseActivate', \FluxFiles\Laravel\Http\RouteTable::HANDLERS['license.activate'] ?? null, 'route table');
 });
 
 // ══ 2026-10-24 live Laravel paid-module rig (core/tests/modules-live/laravel) ══
