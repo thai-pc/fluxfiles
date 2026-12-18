@@ -205,6 +205,13 @@ foreach ($ids as $id) {
         $failed++;
         continue;
     }
+    [, $coreTagList] = run(['git', 'tag', '--list', 'core-v*'], $root);
+    $floorProblem = fluxfiles_pack_floor_problem($requiresCore, array_filter(explode("\n", $coreTagList)));
+    if ($floorProblem !== null) {
+        echo "  {$red}FAIL{$reset} {$id}: {$floorProblem}\n";
+        $failed++;
+        continue;
+    }
     $entry = ['version' => $version, 'zip' => $zipName, 'sha256' => $sha];
     $entry['requires_core'] = $requiresCore;
     // When the tag was cut (annotated tags only: a lightweight tag's commit date can predate the

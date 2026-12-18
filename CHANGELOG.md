@@ -8,6 +8,8 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+- **`pack-modules.php` refuses a module whose core floor names an unreleased core:** a floor with no matching `core-vX.Y.Z` tag (a typo, or the floor raised before core was tagged) would have produced a catalogue entry nobody can install. Build tooling only; nothing ships.
+
 ## [1.0.91] — 2026-12-18
 
 > Released: `wordpress-v1.3.18` (bundles core 1.17.0).

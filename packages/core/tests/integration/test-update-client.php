@@ -207,6 +207,15 @@ $packLib = __DIR__ . '/../../../../scripts/pack-modules-lib.php';
 if (is_file($packLib)) {
     require_once $packLib;
 
+    test('pack-modules: the floor must name a released core', function () {
+        $tags = ['core-v1.16.0', 'core-v1.17.0'];
+        assertEqual(null, fluxfiles_pack_floor_problem('^1.17.0', $tags), 'released floor');
+        assertEqual(null, fluxfiles_pack_floor_problem('>=1.16.0', $tags), 'released floor, >= form');
+        assertTrue(str_contains((string) fluxfiles_pack_floor_problem('^1.18.0', $tags), 'has not been released'), 'a floor above every core');
+        assertTrue(str_contains((string) fluxfiles_pack_floor_problem('^1.14.0', $tags), 'core-v1.14.0'), 'a floor with no tag');
+        assertTrue(fluxfiles_pack_floor_problem('banana', $tags) !== null, 'no version at all');
+    });
+
     test('pack-modules: requires_core must be present and parseable', function () {
         assertEqual('^1.0.4', fluxfiles_pack_requires_core('{"require":{"fluxfiles/fluxfiles":"^1.0.4"}}'));
         assertEqual(null, fluxfiles_pack_requires_core(null), 'unreadable');
