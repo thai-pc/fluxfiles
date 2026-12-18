@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FluxFiles;
 
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- JSON API exceptions: the message travels in the JSON error envelope and is never rendered as HTML
+
 /**
  * The part of minting a token that every PHP host shares: which per-call options become
  * claims, and how each is coerced. Laravel and WordPress used to keep their own ~250-line

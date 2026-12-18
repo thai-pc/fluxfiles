@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.89] — 2026-12-18
+
+> Released: `core-v1.17.0`.
+
+Core only; the adapters and SDKs get no release yet. No storage migration, no new claim or environment variable; PHP floor unchanged (8.1).
+
 - **`FM_READY` says what the UI understands:** its payload gains `caps`, the host messages the embedded UI handles (`config`, `command`, `theme`, `token`), so an SDK can tell whether `updateToken()` will be heard before it sends one. Additive: `locale` and `capabilities` are unchanged and an older UI simply omits `caps`. The message envelope's `v` (always `1`) is documented as the version of the message contract. `onReady` in `@fluxfiles/react` and `@fluxfiles/vue` now receives the payload (the Vue components' `ready` event too), and `FluxReadyPayload` is exported. The first-load script budget rises by 30 bytes for this.
 - **A shared PHP token builder (core):** `FluxFiles\TokenBuilder` owns the "option becomes claim" forwarding that Laravel and WordPress each kept as a ~250-line hand-written list, driven by the claim registry's types, plus the role presets that three files copied. Core's own `fluxfiles_role_preset()` now reads it. Tokens are unchanged. The adapters switch to it in a later release, once the core tag it ships in exists. New unit test `test-token-builder.php`.
 - **One definition of the edition presets:** `packages/core/data/editions.json` now defines what `edition: 'pro' | 'studio' | 'enterprise'` turns on, and `scripts/gen-editions.php` writes it into core (`FluxFiles\Editions`), the Laravel adapter, `@fluxfiles/node`, `fluxfiles-token` and the WordPress test fixture. Until now five hand-kept copies could drift apart. A new guard (`test-editions-parity.php`) also checks that each preset only turns on claims that exist and belong to its modules, and that the licence server's plans unlock exactly the modules of their edition. Tokens are unchanged.
