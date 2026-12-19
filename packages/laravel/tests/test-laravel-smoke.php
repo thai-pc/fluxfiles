@@ -353,6 +353,16 @@ test('share/intake gates + their config forward in proxy mode', function () use 
     assertEqual(true, $pro->allow_share ?? null, 'edition preset lights up share in proxy mode');
     assertEqual(true, $pro->allow_intake ?? null, 'edition preset lights up intake in proxy mode');
     assertEqual(true, $pro->allow_optimize ?? null, 'the rest of the preset is unaffected');
+
+    // The site default (FLUXFILES_DEFAULT_EDITION) fills in when the call names no edition.
+    $_ENV['FLUXFILES_DEFAULT_EDITION'] = 'pro';
+    $def = \FluxFiles\JwtCompat::decode($mgr->token(59, []), $secret);
+    assertEqual(true, $def->allow_share ?? null, 'the site default edition lights up share');
+    $off = \FluxFiles\JwtCompat::decode($mgr->token(59, ['allow_share' => false]), $secret);
+    assertEqual(false, $off->allow_share ?? null, 'a claim the call sets beats the site default');
+    $free = \FluxFiles\JwtCompat::decode($mgr->token(59, ['edition' => 'free']), $secret);
+    assertTrue(!isset($free->allow_share), 'an explicit edition beats the site default');
+    unset($_ENV['FLUXFILES_DEFAULT_EDITION']);
 });
 
 test('role preset (docs/design/ACL-ROLE-PRESETS-DESIGN.md) sets the exact claim bundle', function () use ($secret) {
