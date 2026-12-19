@@ -2136,6 +2136,7 @@ class StorageMetadataHandler implements
             }
             $recovered = [];
             foreach ($onDisk as $id => $dirPath) {
+                $id = (string) $id; // an all-digit 16-hex id is an int array key
                 if (isset($all[$id])) {
                     continue;
                 }
