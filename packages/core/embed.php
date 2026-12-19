@@ -246,6 +246,11 @@ function fluxfiles_apply_edition_preset(array &$payload, ?string $edition): void
 {
     $key = strtolower(trim((string) $edition));
     if ($key === '') {
+        // No edition on this call: the site default (FLUXFILES_DEFAULT_EDITION), if any.
+        $key = (string) \FluxFiles\TokenBuilder::defaultEdition();
+        $edition = $key;
+    }
+    if ($key === '') {
         return;
     }
     $alias = \FluxFiles\Editions::aliasOf($key);

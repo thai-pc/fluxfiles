@@ -751,6 +751,7 @@
       "hint": {
         "install": "fluxfiles update {module}",
         "token": "토큰에서 허용: {claim}",
+        "token_edition": "또는 모든 토큰에: FLUXFILES_DEFAULT_EDITION={edition}",
         "update": "fluxfiles update {module}",
         "core": "FluxFiles 코어 업데이트"
       },

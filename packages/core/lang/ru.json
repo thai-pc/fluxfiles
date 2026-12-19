@@ -751,6 +751,7 @@
       "hint": {
         "install": "fluxfiles update {module}",
         "token": "Разрешите в токене: {claim}",
+        "token_edition": "Или для всех токенов: FLUXFILES_DEFAULT_EDITION={edition}",
         "update": "fluxfiles update {module}",
         "core": "Обновите ядро FluxFiles"
       },

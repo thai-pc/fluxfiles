@@ -159,3 +159,15 @@ Three PRs, each with tests that fail without the change. They can ship in a 1.x 
 - WordPress: the Pro add-on keeps its licence field and Share/Intake toggles. Which other modules Pro should carry is a separate product decision.
 - `edition: 'auto'` (a token preset that follows the server's licence) was proposed in the same review and not taken. It can come later on top of `LicenseStatus`.
 - Online activation (an account login instead of pasting a key): it would need a server-side account system, against the stateless/offline-licence design.
+
+### 5. One switch for the token claims (added 2026-12-19)
+
+The third step (the module's `allow_*` claim in the token) meant editing every place that mints a token. A buyer who just paid for `studio` still had to know which claims to add.
+
+- **`FLUXFILES_DEFAULT_EDITION`** (`pro`, `studio`, …) is the site default for the `edition` option. `TokenBuilder::defaultEdition()` reads it; `fluxfiles_apply_edition_preset()` (the PHP helper) and the Laravel adapter fall back to it when the call names no edition.
+- **It is mint-side only.** Core never reads it while validating a request, so it cannot widen a token that was already issued, and an embedded end user's token is exactly what the host minted. The licence still gates every module, so the variable cannot turn on a module the key does not include.
+- **Order of precedence is unchanged:** claims the token sets, then the call's `edition`, then the site default, then the role preset.
+- **A typo throws at mint time**, like an unknown `edition` argument, instead of minting a token with none of the tier's claims.
+- Node, Python and WordPress build tokens through their own options and do not read it (WordPress Pro has its own licence screen).
+- **Panel:** for a module whose only missing step is the token, the hint adds "Or for every token: `FLUXFILES_DEFAULT_EDITION=<edition>`" when the licence is not free.
+
