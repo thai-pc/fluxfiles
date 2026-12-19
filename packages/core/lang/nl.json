@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "Betaalde modules",
+      "refresh_hint": "Maandsleutel: nog {days} dagen. Automatisch verlengen: voer dagelijks \"fluxfiles license refresh\" uit (cron) of stel FLUXFILES_LICENSE_AUTO_REFRESH=true in.",
       "state": {
         "ready": "Klaar",
         "install": "Niet geïnstalleerd",

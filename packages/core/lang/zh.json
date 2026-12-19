@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "付费模块",
+      "refresh_hint": "月度密钥：剩余 {days} 天。要自动续期，请每天运行 \"fluxfiles license refresh\"（cron），或设置 FLUXFILES_LICENSE_AUTO_REFRESH=true。",
       "state": {
         "ready": "就绪",
         "install": "未安装",

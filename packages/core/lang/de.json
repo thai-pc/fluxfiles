@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "Kostenpflichtige Module",
+      "refresh_hint": "Monatsschlüssel: noch {days} Tage. Automatisch erneuern: \"fluxfiles license refresh\" täglich ausführen (Cron) oder FLUXFILES_LICENSE_AUTO_REFRESH=true setzen.",
       "state": {
         "ready": "Bereit",
         "install": "Nicht installiert",

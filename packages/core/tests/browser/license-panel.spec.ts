@@ -47,6 +47,24 @@ test('a data dir in vendor/ and a missing sodium are called out', async ({ page 
   await expect(page.locator('.ff-license-panel')).toContainText('FLUXFILES_STORAGE_PATH');
 });
 
+test('a monthly key near expiry without auto refresh says how to renew it', async ({ page }) => {
+  await mockStatus(page, { ...STATUS, days_left: 5, refresh: { subscription: true, auto: false, off: false } });
+  await openManager(page, mintTokenWithClaims({ perms: ['read', 'audit'], prefix: '' }));
+  await openUsage(page);
+  const note = page.locator('.ff-license-panel-note');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('FLUXFILES_LICENSE_AUTO_REFRESH');
+  await expect(note).toContainText('5');
+});
+
+test('no renewal note when auto refresh is on, the key is not monthly or has time left', async ({ page }) => {
+  await mockStatus(page, { ...STATUS, days_left: 5, refresh: { subscription: true, auto: true, off: false } });
+  await openManager(page, mintTokenWithClaims({ perms: ['read', 'audit'], prefix: '' }));
+  await openUsage(page);
+  await expect(page.locator('.ff-license-panel')).toBeVisible();
+  await expect(page.locator('.ff-license-panel-note')).toBeHidden();
+});
+
 test('a tenant (scoped token, even with audit) never asks for the panel', async ({ page }) => {
   const calls = await mockStatus(page);
   await openManager(page, mintTokenWithClaims({ perms: ['read', 'audit'], prefix: 'tenant-a' }));

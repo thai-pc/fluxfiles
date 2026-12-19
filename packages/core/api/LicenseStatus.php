@@ -103,7 +103,29 @@ final class LicenseStatus
             'source'          => self::source($env),
             'sodium'          => class_exists(LicenseManager::class) ? LicenseManager::sodiumAvailable() : function_exists('sodium_crypto_sign_verify_detached'),
             'modules_location' => self::modulesLocation($env),
+            'refresh'         => self::refresh($info, $env),
             'modules'         => $modules,
+        ];
+    }
+
+    /**
+     * Does a monthly key renew itself on this install? `subscription` marks a monthly key (the
+     * only kind that lapses when nobody pastes the next one); `auto` says the in-process
+     * refresh is on; `off` is the FLUXFILES_LICENSE_REFRESH=false kill switch. The panel uses
+     * it to tell an operator who has neither the cron nor the opt-in what to set.
+     *
+     * @param array<string,mixed> $info
+     * @param array<string,mixed> $env
+     * @return array{subscription:bool,auto:bool,off:bool}
+     */
+    private static function refresh(array $info, array $env): array
+    {
+        $off = in_array(strtolower(trim((string) ($env['FLUXFILES_LICENSE_REFRESH'] ?? ''))), ['false', '0', 'off', 'no'], true);
+
+        return [
+            'subscription' => ($info['enforcement'] ?? null) === 'subscription',
+            'auto'         => class_exists(LicenseAutoRefresh::class) && LicenseAutoRefresh::enabled($env),
+            'off'          => $off,
         ];
     }
 

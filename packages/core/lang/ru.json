@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "Платные модули",
+      "refresh_hint": "Месячный ключ: осталось {days} дн. Для автопродления запускайте \"fluxfiles license refresh\" ежедневно (cron) или задайте FLUXFILES_LICENSE_AUTO_REFRESH=true.",
       "state": {
         "ready": "Готово",
         "install": "Не установлен",

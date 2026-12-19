@@ -567,6 +567,7 @@ body {
 .ff-license-panel { margin-bottom: 14px; }
 .ff-license-panel h4 { font-size: 13px; margin: 0 0 8px; color: var(--color-text-primary); }
 .ff-license-panel-warn { margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; font-size: 12px; background: rgba(224,168,0,0.12); color: var(--color-text-primary); }
+.ff-license-panel-note { margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; font-size: 12px; background: rgba(224,168,0,0.12); color: var(--color-text-primary); }
 .ff-license-activate { margin: 0 0 10px; }
 .ff-license-activate-label { display: block; font-size: 12px; margin-bottom: 4px; color: var(--color-text-secondary); }
 .ff-license-activate-row { display: flex; gap: 6px; }

@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "Ücretli modüller",
+      "refresh_hint": "Aylık anahtar: {days} gün kaldı. Otomatik yenilemek için \"fluxfiles license refresh\" komutunu her gün çalıştırın (cron) veya FLUXFILES_LICENSE_AUTO_REFRESH=true ayarlayın.",
       "state": {
         "ready": "Hazır",
         "install": "Yüklü değil",

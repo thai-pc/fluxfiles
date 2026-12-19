@@ -103,8 +103,14 @@ test('schedule registers a shutdown callback only when opted in AND needed; neve
     assertEqual(false, LicenseAutoRefresh::schedule(['FLUXFILES_LICENSE_KEY' => $near], null, null, $register), 'opt-in missing');
     assertEqual(false, LicenseAutoRefresh::schedule($envFor($i, $mint(['expires' => time() + 30 * 86400])), null, null, $register), 'not near expiry');
     assertEqual([], $reg);
-    assertEqual(false, LicenseAutoRefresh::schedule($envFor($i, $near), null, null, $register, false), 'SAPI cannot flush the response early (mod_php, php -S, CGI)');
+    foreach (['cli', 'cli-server', 'phpdbg'] as $sapi) {
+        assertEqual(false, LicenseAutoRefresh::schedule($envFor($i, $near), null, null, $register, false, $sapi), "never on {$sapi}");
+    }
     assertEqual([], $reg);
+    // mod_php / CGI cannot flush first: the attempt is still scheduled, with the short inline timeout.
+    assertEqual(true, LicenseAutoRefresh::schedule($envFor($i, $near), null, null, $register, false, 'apache2handler'), 'mod_php schedules a bounded attempt');
+    assertEqual(1, count($reg));
+    $reg = [];
     assertEqual(true, LicenseAutoRefresh::schedule($envFor($i, $near), null, null, $register, true));
     assertEqual(1, count($reg), 'exactly one callback, nothing ran yet');
     assertTrue(!is_file($i['file']), 'registering does no work on the request path');

@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "Paid modules",
+      "refresh_hint": "Monthly key: {days} days left. Renew it automatically: run \"fluxfiles license refresh\" daily (cron), or set FLUXFILES_LICENSE_AUTO_REFRESH=true.",
       "state": {
         "ready": "Ready",
         "install": "Not installed",

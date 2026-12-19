@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "Module trả phí",
+      "refresh_hint": "Khóa theo tháng: còn {days} ngày. Để tự gia hạn: chạy \"fluxfiles license refresh\" mỗi ngày (cron), hoặc đặt FLUXFILES_LICENSE_AUTO_REFRESH=true.",
       "state": {
         "ready": "Sẵn sàng",
         "install": "Chưa cài",
