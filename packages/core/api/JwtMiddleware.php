@@ -10,6 +10,10 @@ class JwtMiddleware
 {
     public static function handle(#[\SensitiveParameter] string $token, #[\SensitiveParameter] string $secret): Claims
     {
+        // The placeholder shipped in .env.example is public: a token signed with it is forgeable by anyone.
+        if ($secret === PublicContext::DEFAULT_SECRET) {
+            throw new ApiException('FLUXFILES_SECRET is not configured', 500);
+        }
         try {
             $payload = JwtCompat::decode($token, $secret);
         } catch (\Exception $e) {

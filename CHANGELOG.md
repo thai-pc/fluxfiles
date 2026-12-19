@@ -8,6 +8,14 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+Security hardening from the phase-4 audit (2026-12-19). No HIGH findings; every MEDIUM is fixed here.
+
+- **URL import: Unicode hosts are refused.** curl resolves the punycode form of a Unicode host, so the DNS pin (`CURLOPT_RESOLVE`) keyed by the Unicode spelling was skipped, which allowed DNS rebinding to an internal address (a blind GET). `assertSafeUrl` now asks for the ASCII (`xn--`) form and `curlOptionsForIps` refuses a non-ASCII host.
+- **The public placeholder secret is refused everywhere.** `FLUXFILES_SECRET=change-me-to-random-32-char-string` (from `.env.example`) was rejected only by standalone core and the media endpoint; the Laravel proxy and WordPress accepted tokens signed with it. `JwtMiddleware::handle` and `fluxfiles_token()` now refuse it.
+- **Laravel audit entries for query-string requests:** a write sent as `?disk=…&path=…` was deleted but audited with a blank path and the default disk, because the handler read the query string and the audit read only the JSON body. The audit now reads the same sources.
+- **DB backend:** parallel uploads into a new folder no longer fail (and delete their own file) on a unique-key race (`trackDir` is one `INSERT IGNORE`-style statement); metadata export/import use the BYOB storage key, so a BYOB tenant's export is no longer empty and two tenants sharing a disk label no longer share a namespace; the audit list reads the newest rows first and goes deeper only as far as its filters need, instead of loading the whole audit table for a scoped token.
+- **WordPress:** `?lang[]=` on the public UI route no longer throws, the shortcode `mode` is limited to `picker|browser` and its config is encoded with `JSON_HEX_TAG`, and the block no longer reads `enabledDisks()[0]` unchecked.
+
 ## [1.0.95] — 2026-12-19
 
 > Released: `core-v1.21.0`.

@@ -479,11 +479,10 @@ class DbMetadataHandler implements MetadataRepositoryInterface, MigrationImportI
             return;
         }
         $hash = $this->pathHash($dirKey);
-        $dirs = $this->t('directories');
-        if ($this->one("SELECT 1 AS x FROM {$dirs} WHERE disk = ? AND path_hash = ?", [$disk, $hash]) !== null) {
-            return;
-        }
-        $this->x->execute("INSERT INTO {$dirs} (disk, path, path_hash, created_at) VALUES (?, ?, ?, ?)", [$disk, $dirKey, $hash, time()]);
+        // One statement: a SELECT-then-INSERT raced when several uploads created the same new folder at
+        // once, and the loser's unique-key error made its upload fail and delete its own file.
+        $sql = $this->x->dialect()->insertIgnore($this->t('directories'), ['disk', 'path', 'path_hash', 'created_at'], ['disk', 'path_hash']);
+        $this->x->execute($sql, [$disk, $dirKey, $hash, time()]);
     }
 
     public function dirsCreated(string $disk): array

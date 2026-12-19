@@ -253,6 +253,21 @@ test('newest first across different seconds still sorts by time', function () {
     assertEqual(['c', 'b', 'a'], array_column($audit->list(), 'action'), 'time order');
 });
 
+test('a scoped tenant buried under other tenants\' newer entries still gets its own (deep read, not a full-table load)', function () {
+    [$audit, $fs] = makeAudit();
+    $now = time();
+    $lines = [];
+    // 3 of tenant 42's entries, the oldest in the log, then 3000 newer entries of another tenant.
+    for ($i = 0; $i < 3; $i++) { $lines[] = json_encode(['ts' => $now - 10000 + $i, 'action' => 'upload', 'context' => ['user_id' => 't42', 'file_key' => 'users/42/f' . $i]]); }
+    for ($i = 0; $i < 3000; $i++) { $lines[] = json_encode(['ts' => $now - 5000 + $i, 'action' => 'upload', 'context' => ['user_id' => 'other', 'file_key' => 'users/7/g' . $i]]); }
+    $fs->write('_fluxfiles/audit.jsonl', implode("\n", $lines) . "\n");
+    $scoped = new \FluxFiles\Claims('t42', ['read', 'audit'], ['local'], 'users/42', 10, null, 0);
+    $rows = $audit->list(100, 0, null, $scoped);
+    assertEqual(3, count($rows), 'the tenant sees its 3 entries');
+    assertEqual('users/42/f2', $rows[0]['file_key'], 'newest first');
+    foreach ($rows as $r) { assertTrue(str_starts_with($r['file_key'], 'users/42/'), 'no other tenant\'s entry'); }
+});
+
 echo "\n{$cyan}──────────────────────────────────────────────────{$reset}\n";
 echo "  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
 echo "{$cyan}──────────────────────────────────────────────────{$reset}\n\n";

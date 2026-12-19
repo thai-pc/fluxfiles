@@ -1063,6 +1063,10 @@ test('every successful write is audited + webhooked centrally, through AuditPoli
     $ok = substr($ctrlSrc, strpos($ctrlSrc, 'private function ok('), 500);
     assertTrue(strpos($ok, 'recordWrite(') !== false, 'ok() records the write');
     assertEqual(0, preg_match('/\$this->(logAudit|dispatchWebhook)\(/', $ctrlSrc), 'no route logs or dispatches by hand');
+    // The audit body reads the same sources as $request->input() (query, form, JSON), so a
+    // delete sent as ?disk=…&path=… is not logged with a blank path.
+    $rw = substr($ctrlSrc, (int) strpos($ctrlSrc, 'private function recordWrite('), 1800);
+    assertTrue(strpos($rw, 'array_replace(') !== false && strpos($rw, '$request->query()') !== false, 'recordWrite audits query-string fields too');
     // Every mutating route in the route file resolves to a named action (not "unknown").
     $mutating = 0;
     foreach (array_keys(laravelCoreRoutes()) as $k) {

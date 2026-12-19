@@ -69,11 +69,11 @@ class FluxFilesShortcode
             'token'     => $token,
             'disk'      => $startDisk,
             'disks'     => $disks,
-            'mode'      => $atts['mode'],
+            'mode'      => in_array((string) $atts['mode'], ['picker', 'browser'], true) ? (string) $atts['mode'] : 'picker',
             'multiple'  => filter_var($atts['multiple'], FILTER_VALIDATE_BOOLEAN),
             'container' => "#{$containerId}",
             'locale'    => $locale,
-        ]);
+        ], JSON_HEX_TAG | JSON_HEX_AMP);
 
         // Same-origin REST URL + nonce the default onTokenRefresh hook hits to
         // re-mint a JWT from the WP session after the embedded one expires, so

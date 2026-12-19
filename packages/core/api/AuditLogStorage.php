@@ -47,45 +47,26 @@ class AuditLogStorage
         $this->storage->audit($disk, $action, $context);
     }
 
+    /** First read depth of list(): the newest rows loaded per disk before going deeper. */
+    private const SCAN_START = 500;
+    /** Most rows list() reads from one disk, however selective the filters are. */
+    private const SCAN_MAX = 200000;
+
     /**
-     * List audit entries — reads across every disk the user has access to.
+     * The scope + display filters of list(): the caller's path prefix (default-deny for an entry with
+     * no or an out-of-scope file_key, so a tenant never reads another tenant's activity from a shared
+     * disk's log), then action / from / to / path.
      *
-     * @param ?string $actor  Filter to a single actor (user_id), or null for all.
-     * @param ?Claims  $claims Caller claims — entries are scoped to its path prefix.
-     * @param array    $filters Optional: action, from (ts), to (ts), path (sub-prefix).
+     * @param array<int,array<string,mixed>> $entries
+     * @param array<string,mixed> $filters
+     * @return array<int,array<string,mixed>>
      */
-    public function list(int $limit = 100, int $offset = 0, ?string $actor = null, ?Claims $claims = null, array $filters = []): array
+    private function applyListFilters(array $entries, ?Claims $claims, array $filters): array
     {
-        $limit = max(1, min($limit, self::MAX_LIST));
-        // A `from` date lets the backend skip older rows (a DB backend filters in
-        // SQL instead of loading the whole audit table). The full filter below
-        // still runs, so this only narrows what is read, never what is returned.
-        $since = isset($filters['from']) && $filters['from'] !== null && $filters['from'] !== '' ? (int) $filters['from'] : null;
-        $all = [];
-        foreach ($this->claimsDisks as $disk) {
-            try {
-                $entries = $since !== null
-                    ? $this->storage->readAuditWindow($disk, $since, null, $actor)
-                    : $this->storage->readAudit($disk, $actor);
-                $all = array_merge($all, $entries);
-            } catch (\Throwable $e) {
-                // Skip disk if error
-            }
-        }
-
-        // Scope to the caller's path prefix: an entry is only visible when its
-        // file_key is inside scope. Default-deny entries with no/out-of-scope key
-        // so a tenant can never read another tenant's activity from a shared
-        // disk's audit log. Reuses the canonical Claims::isPathInScope() so the
-        // boundary matches every other operation. (Empty prefix = no scoping.)
+        $all = $entries;
         if ($claims !== null && trim($claims->pathPrefix, '/') !== '') {
-            $all = array_filter(
-                $all,
-                fn($e) => $claims->isPathInScope((string) ($e['file_key'] ?? ''))
-            );
+            $all = array_filter($all, fn($e) => $claims->isPathInScope((string) ($e['file_key'] ?? '')));
         }
-
-        // Optional display filters (applied after the security scope).
         $action = isset($filters['action']) ? trim((string) $filters['action']) : '';
         if ($action !== '') {
             $all = array_filter($all, fn($e) => ($e['action'] ?? '') === $action);
@@ -104,6 +85,45 @@ class AuditLogStorage
                 $k = trim((string) ($e['file_key'] ?? ''), '/');
                 return $k === $path || strpos($k, $path . '/') === 0;
             });
+        }
+
+        return array_values($all);
+    }
+
+    /**
+     * List audit entries — reads across every disk the user has access to.
+     *
+     * @param ?string $actor  Filter to a single actor (user_id), or null for all.
+     * @param ?Claims  $claims Caller claims — entries are scoped to its path prefix.
+     * @param array    $filters Optional: action, from (ts), to (ts), path (sub-prefix).
+     */
+    public function list(int $limit = 100, int $offset = 0, ?string $actor = null, ?Claims $claims = null, array $filters = []): array
+    {
+        $limit = max(1, min($limit, self::MAX_LIST));
+        // A `from` date lets the backend skip older rows (a DB backend filters in
+        // SQL instead of loading the whole audit table). The full filter below
+        // still runs, so this only narrows what is read, never what is returned.
+        $since = isset($filters['from']) && $filters['from'] !== null && $filters['from'] !== '' ? (int) $filters['from'] : null;
+        $need = $offset + $limit;
+        $all = [];
+        foreach ($this->claimsDisks as $disk) {
+            try {
+                // Read the newest rows first and go deeper only while the filters (the tenant
+                // prefix, action, path, to) have not yielded enough matches. A scoped token used
+                // to load the whole audit table into memory on every call.
+                $depth = max(self::SCAN_START, $need * 4);
+                while (true) {
+                    $entries = $this->storage->readAuditWindow($disk, $since, $depth, $actor);
+                    $matched = $this->applyListFilters($entries, $claims, $filters);
+                    if (count($matched) >= $need || count($entries) < $depth || $depth >= self::SCAN_MAX) {
+                        break;
+                    }
+                    $depth = min(self::SCAN_MAX, $depth * 4);
+                }
+                $all = array_merge($all, $matched);
+            } catch (\Throwable $e) {
+                // Skip disk if error
+            }
         }
 
         return array_slice(self::newestFirst($all), $offset, $limit);

@@ -32,7 +32,7 @@ class MetadataExporter
      * @return \Generator<array<string, mixed>> one row per yield — never
      *   buffers the full result set, so this is safe for arbitrarily large disks.
      */
-    public function rows(string $disk, string $prefix = '', ?string $owner = null, ?callable $keep = null): \Generator
+    public function rows(string $disk, string $prefix = '', ?string $owner = null, ?callable $keep = null, ?string $label = null): \Generator
     {
         $prefix = trim($prefix, '/');
         $sql = 'SELECT disk, path, title, alt_text, caption, tags, mime, size, width, height, file_hash, owner, created_at, modified_at, object_uuid FROM file_metadata WHERE disk = ?';
@@ -54,6 +54,9 @@ class MetadataExporter
             if ($keep !== null && !$keep((string) $row['path'])) {
                 continue;
             }
+            if ($label !== null) {
+                $row['disk'] = $label; // a BYOB disk's rows are keyed by storage location; export its name
+            }
             yield $row;
         }
     }
@@ -63,14 +66,15 @@ class MetadataExporter
      * row count. Used by both the HTTP route (php://output) and the CLI
      * mirror (a plain fopen()'d file) — one implementation, two entry points.
      */
-    /** @param (callable(string):bool)|null $keep row filter on the path (e.g. the token's show_hidden rule) */
-    public function streamTo($handle, string $disk, string $format, string $prefix = '', ?string $owner = null, ?callable $keep = null): int
+    /** @param (callable(string):bool)|null $keep row filter on the path (e.g. the token's show_hidden rule)
+     *  @param string|null $label the public disk name to print when $disk is a storage key (BYOB) */
+    public function streamTo($handle, string $disk, string $format, string $prefix = '', ?string $owner = null, ?callable $keep = null, ?string $label = null): int
     {
         $count = 0;
         if ($format === 'csv') {
             fputcsv($handle, self::COLUMNS, escape: '\\');
         }
-        foreach ($this->rows($disk, $prefix, $owner, $keep) as $row) {
+        foreach ($this->rows($disk, $prefix, $owner, $keep, $label) as $row) {
             if ($format === 'csv') {
                 $ordered = [];
                 foreach (self::COLUMNS as $col) {

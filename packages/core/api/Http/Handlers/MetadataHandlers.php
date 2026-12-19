@@ -94,7 +94,9 @@ final class MetadataHandlers
         $out = fopen('php://output', 'w');
         // Same visibility as a listing: no dotfiles without show_hidden (their path,
         // size and content hash would leak), no reserved system paths.
-        $exporter->streamTo($out, $disk, $format, $effectivePrefix, $ownerFilter, fn (string $p): bool => $fm->isPathVisibleToToken($p));
+        // BYOB rows are keyed by storage location (DiskManager::storageKey), not by the tenant's disk label:
+        // without it a BYOB export was empty, and two tenants sharing a label shared one namespace here.
+        $exporter->streamTo($out, $c->diskManager->storageKey($disk), $format, $effectivePrefix, $ownerFilter, fn (string $p): bool => $fm->isPathVisibleToToken($p), $disk);
         fclose($out);
         exit;
     }
@@ -133,7 +135,7 @@ final class MetadataHandlers
         }
         unset($entry);
         $importer = new \FluxFiles\Db\MetadataImporter($dbConn);
-        $result = $importer->import($disk, $entries, function (string $path) use ($claims, $fm, $disk): bool {
+        $result = $importer->import($c->diskManager->storageKey($disk), $entries, function (string $path) use ($claims, $fm, $disk): bool {
             if (!$claims->isPathInScope($path)) {
                 return false;
             }
