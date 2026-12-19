@@ -8,6 +8,15 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.94] — 2026-12-19
+
+> Released: `core-v1.20.0`, `laravel-v1.6.0`.
+
+One new environment variable (`FLUXFILES_DEFAULT_EDITION`); no claim, no storage migration; PHP floor unchanged (8.1).
+
+- **One switch for the module claims:** a mint with no `edition` of its own now takes the site default from `FLUXFILES_DEFAULT_EDITION` (`pro`, `studio`, …), so a buyer turns every licensed module's claim on once instead of adding claims to each token. It applies to the PHP `fluxfiles_token()` helpers and to the Laravel adapter (needs core 1.20.0, so Laravel's floor is `^1.20.0`). It only fills claims the token does not set, an explicit `edition` or claim wins, the licence stays the gate, and core never reads it while validating a request. A typo fails at mint time. The licence panel's hint mentions it.
+- **Fix: trash reconcile with an all-digit id:** a random 16-hex trash id made only of digits is an integer array key, which `reconcileTrash()` then passed to a typed method and crashed. Rare (about 0.05% per trashed item), and it failed one CI run.
+
 ## [1.0.93] — 2026-12-19
 
 > Released: `core-v1.19.0`, `laravel-v1.5.0`.
