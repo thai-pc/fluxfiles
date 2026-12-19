@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.97] — 2026-12-19
+
+> Released: `core-v1.22.1`.
+
+Core only (Docker image). No claim, no environment variable to set, no storage migration; PHP floor unchanged (8.1).
+
 - **Docker image: `fluxfiles update` works inside it.** The published image did not set `FLUXFILES_CORE_VERSION`, so the CLI could not tell which core it was running ("unreported, assumed 1.0.3"): it refused every module, or offered old 1.x releases instead of the current ones. The release workflow now passes the core version from the tag into the image, and its smoke test checks it. Until this ships, set `FLUXFILES_CORE_VERSION=<version>` on the container.
 
 ## [1.0.96] — 2026-12-19
