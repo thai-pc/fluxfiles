@@ -70,7 +70,11 @@ class FluxFilesManager
     private static function applyEditionPreset(array &$payload, ?string $edition): void
     {
         if ($edition === null || $edition === '') {
-            return;
+            // No edition on this call: the site default (FLUXFILES_DEFAULT_EDITION, core >= 1.20).
+            $edition = \FluxFiles\TokenBuilder::defaultEdition();
+            if ($edition === null) {
+                return;
+            }
         }
         $alias = Editions::aliasOf($edition);
         if ($alias !== null) {
