@@ -751,6 +751,7 @@
       "hint": {
         "install": "fluxfiles update {module}",
         "token": "Bật trong token: {claim}",
+        "token_edition": "Hoặc cho mọi token: FLUXFILES_DEFAULT_EDITION={edition}",
         "update": "fluxfiles update {module}",
         "core": "Cập nhật FluxFiles core"
       },

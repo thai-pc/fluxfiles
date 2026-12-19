@@ -751,6 +751,7 @@
       "hint": {
         "install": "fluxfiles update {module}",
         "token": "Jetonda izin verin: {claim}",
+        "token_edition": "Veya tüm jetonlar için: FLUXFILES_DEFAULT_EDITION={edition}",
         "update": "fluxfiles update {module}",
         "core": "FluxFiles çekirdeğini güncelleyin"
       },

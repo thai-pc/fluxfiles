@@ -33,6 +33,21 @@ namespace FluxFiles;
  */
 final class TokenBuilder
 {
+    /**
+     * The site-wide default edition (`FLUXFILES_DEFAULT_EDITION`), or null when unset. A token
+     * minted by FluxFiles code with no explicit `edition` takes this preset, so an operator
+     * who bought a plan turns every module on once instead of adding claims to each token.
+     * It only fills claims the token does not already carry, and the licence stays the gate.
+     * Tokens already issued are never changed: core reads claims, not this variable.
+     */
+    public static function defaultEdition(): ?string
+    {
+        $v = $_ENV['FLUXFILES_DEFAULT_EDITION'] ?? getenv('FLUXFILES_DEFAULT_EDITION');
+        $v = is_string($v) ? strtolower(trim($v)) : '';
+
+        return $v === '' ? null : $v;
+    }
+
     /** Claims the host writes into its base payload; an override of the same name is read there. */
     public const BASE_CLAIMS = [
         'sub', 'perms', 'disks', 'prefix', 'max_upload', 'allowed_ext', 'max_storage',

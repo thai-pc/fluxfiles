@@ -751,6 +751,7 @@
       "hint": {
         "install": "fluxfiles update {module}",
         "token": "اسمح بها في الرمز: {claim}",
+        "token_edition": "أو لكل الرموز: FLUXFILES_DEFAULT_EDITION={edition}",
         "update": "fluxfiles update {module}",
         "core": "حدّث نواة FluxFiles"
       },

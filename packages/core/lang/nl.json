@@ -751,6 +751,7 @@
       "hint": {
         "install": "fluxfiles update {module}",
         "token": "Toestaan in het token: {claim}",
+        "token_edition": "Of voor elk token: FLUXFILES_DEFAULT_EDITION={edition}",
         "update": "fluxfiles update {module}",
         "core": "Werk de FluxFiles-core bij"
       },

@@ -115,10 +115,17 @@ window.FluxFilesUI.__define('usage', {
                 this.licenseActivating = false;
             }
         },
+        tokenHint(m) {
+            const claim = this.t('license.panel.hint.token', { claim: m.claim || '' });
+            const ed = this.licenseStatus && this.licenseStatus.edition;
+            // A paid edition makes the site-wide switch (FLUXFILES_DEFAULT_EDITION) worth showing.
+            if (!ed || ed === 'free') return claim;
+            return claim + ' · ' + this.t('license.panel.hint.token_edition', { edition: ed });
+        },
         licenseHint(m) {
             if (m.next === 'key') return 'fluxfiles activate';
             if (m.next === 'install') return this.t('license.panel.hint.install', { module: m.id });
-            if (m.next === 'token') return this.t('license.panel.hint.token', { claim: m.claim || '' });
+            if (m.next === 'token') return this.tokenHint(m);
             if (m.next === 'update') return this.t('license.panel.hint.update', { module: m.id });
             if (m.next === 'core') return this.t('license.panel.hint.core');
             return '';

@@ -121,5 +121,26 @@ $pl = ['allow_chmod' => true];
 TokenBuilder::applyRoleDefaults($pl, TokenBuilder::rolePreset('viewer'));
 $check($pl === ['allow_chmod' => true, 'allow_extract' => false], 'role defaults fill gaps, skip perms/owner_only and never overwrite');
 
+// ── Site default edition (FLUXFILES_DEFAULT_EDITION) ──
+unset($_ENV['FLUXFILES_DEFAULT_EDITION']); putenv('FLUXFILES_DEFAULT_EDITION');
+$check(TokenBuilder::defaultEdition() === null, 'no default edition when the variable is unset');
+$_ENV['FLUXFILES_DEFAULT_EDITION'] = '  ';
+$check(TokenBuilder::defaultEdition() === null, 'a blank value is no default');
+$_ENV['FLUXFILES_DEFAULT_EDITION'] = ' Pro ';
+$check(TokenBuilder::defaultEdition() === 'pro', 'the value is trimmed and lower-cased');
+$pl = ['allow_share' => false];
+fluxfiles_apply_edition_preset($pl, null);
+$proPreset = \FluxFiles\Editions::preset('pro');
+$check(($pl['allow_share'] ?? null) === false, 'the default edition never overwrites a claim the token sets');
+$check(array_diff_key($proPreset, ['allow_share' => 1]) === array_diff_key($pl, ['allow_share' => 1]), 'a call with no edition takes the site default preset');
+$pl = [];
+fluxfiles_apply_edition_preset($pl, 'free');
+$check($pl === (\FluxFiles\Editions::preset('free') ?? []), 'an explicit edition wins over the default');
+$_ENV['FLUXFILES_DEFAULT_EDITION'] = 'enterprize';
+$threw = false;
+try { $pl = []; fluxfiles_apply_edition_preset($pl, null); } catch (\InvalidArgumentException $e) { $threw = true; }
+$check($threw, 'a typo in the default edition fails at mint time');
+unset($_ENV['FLUXFILES_DEFAULT_EDITION']);
+
 echo "\n" . ($errors === 0 ? "\033[32mAll {$n} checks passed\033[0m" : "\033[31m{$errors} of {$n} checks failed\033[0m") . "\n";
 exit($errors === 0 ? 0 : 1);

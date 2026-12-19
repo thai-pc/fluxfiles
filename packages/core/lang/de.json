@@ -751,6 +751,7 @@
       "hint": {
         "install": "fluxfiles update {module}",
         "token": "Im Token erlauben: {claim}",
+        "token_edition": "Oder für jedes Token: FLUXFILES_DEFAULT_EDITION={edition}",
         "update": "fluxfiles update {module}",
         "core": "FluxFiles-Core aktualisieren"
       },
