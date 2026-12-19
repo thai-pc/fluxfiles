@@ -131,6 +131,12 @@ function fluxfiles_resolve_secret(?string $explicit = null): string
             . 'in the environment or .env, or pass the `secret` option.'
         );
     }
+    if ($secret === \FluxFiles\PublicContext::DEFAULT_SECRET) {
+        throw new \RuntimeException(
+            'FluxFiles: FLUXFILES_SECRET is still the public placeholder from .env.example. '
+            . 'Generate your own with: openssl rand -hex 32'
+        );
+    }
     if (strlen($secret) < 32) {
         throw new \RuntimeException(
             'FluxFiles: the signing secret must be at least 32 bytes (HS256); got ' . strlen($secret)

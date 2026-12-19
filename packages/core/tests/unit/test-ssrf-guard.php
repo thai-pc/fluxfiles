@@ -80,6 +80,13 @@ foreach (['file:///etc/passwd', 'ftp://example.com/x', 'gopher://evil/', 'dict:/
 }
 test('malformed URL rejected', function () { assertBlocked('http://', null); assertBlocked('::::', null); });
 test('credentials in URL rejected', function () { assertBlocked('http://user:pass@example.com/x', 'url_invalid'); });
+test('a Unicode (IDN) host is refused: curl would resolve its punycode form and skip the DNS pin', function () {
+    assertBlocked("http://b\u{00FC}cher.example/x", 'url_invalid');
+    $threw = false;
+    try { SsrfGuard::curlOptionsForIps("http://b\u{00FC}cher.example/x", ['93.184.216.34']); } catch (ApiException $e) { $threw = true; }
+    assertTrue($threw, 'curlOptionsForIps must not pin a Unicode host');
+    assertTrue(isset(SsrfGuard::curlOptionsForIps('http://xn--bcher-kva.example/x', ['93.184.216.34'])[CURLOPT_RESOLVE]), 'the ASCII spelling still pins');
+});
 
 echo "{$yellow}► assertSafeUrl — SSRF targets (literal + obfuscated, no network){$reset}\n";
 $ssrf = [

@@ -70,7 +70,7 @@ class FluxFilesBlock
         wp_localize_script('fluxfiles-block', 'FluxFilesBlockCfg', [
             'endpoint'  => FluxFilesPlugin::apiEndpoint(),
             'token'     => $token,
-            'disk'      => FluxFilesPlugin::enabledDisks()[0],
+            'disk'      => FluxFilesPlugin::enabledDisks()[0] ?? '',
             'disks'     => FluxFilesPlugin::enabledDisks(),
             'locale'    => FluxFilesPlugin::uiLocale(),
             'attachUrl' => esc_url_raw(rest_url('fluxfiles/v1/api/fm/attach')),

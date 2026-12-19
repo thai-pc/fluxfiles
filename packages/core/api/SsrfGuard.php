@@ -325,6 +325,12 @@ final class SsrfGuard
         if ($host === '') {
             throw new ApiException('Invalid URL', 422, 'url_invalid');
         }
+        // curl converts a Unicode host to punycode before it resolves it, so a CURLOPT_RESOLVE pin keyed by
+        // the Unicode spelling never matches and curl does its own lookup at connect time (DNS rebinding).
+        // Refuse it here; the ASCII (xn--) spelling of the same host is fine.
+        if (preg_match('/[\x80-\xff]/', $host) === 1) {
+            throw new ApiException('Use the ASCII (punycode) form of the host name', 422, 'url_invalid');
+        }
 
         // Obvious internal names (some resolvers map these to loopback).
         if ($host === 'localhost'
@@ -373,6 +379,10 @@ final class SsrfGuard
         $parts = parse_url($url);
         $host = strtolower((string) ($parts['host'] ?? ''));
         $port = $parts['port'] ?? (strtolower($parts['scheme'] ?? '') === 'https' ? 443 : 80);
+        if (preg_match('/[\x80-\xff]/', $host) === 1) {
+            // The pin is keyed by this spelling but curl looks the punycode form up: it would be skipped.
+            throw new ApiException('Could not pin the URL host', 422, 'fetch_failed');
+        }
         $addresses = [];
         foreach ($ips as $ip) {
             if (!filter_var($ip, FILTER_VALIDATE_IP)) {

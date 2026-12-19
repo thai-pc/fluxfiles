@@ -3554,7 +3554,7 @@ class FluxFilesApi
         if ($langDir === null) {
             return $this->error('UI assets not bundled with this plugin install', 500);
         }
-        $i18n = new \FluxFiles\I18n($langDir, $request->get_param('lang') ?: null);
+        $i18n = new \FluxFiles\I18n($langDir, is_string($request->get_param('lang')) && $request->get_param('lang') !== '' ? $request->get_param('lang') : null);
         $locale = $i18n->locale();
         $dir = $i18n->direction();
         $localeJs = 'window.__FM_LOCALE__ = { locale: ' . json_encode($locale)

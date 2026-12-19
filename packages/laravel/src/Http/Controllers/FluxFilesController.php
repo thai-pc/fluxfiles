@@ -363,7 +363,14 @@ class FluxFilesController
         try {
             $audit = \FluxFiles\AuditPolicy::successEntry(
                 $this->coreUri($request),
-                \FluxFiles\AuditPolicy::decodeBody((string) $request->getContent()),
+                // The handlers read their fields with $request->input() (JSON body, form, then query
+                // string), so the audit entry must read the same sources: a delete sent as
+                // ?disk=…&path=… was logged with a blank path and the default disk.
+                array_replace(
+                    $request->query(),
+                    $request->post(),
+                    \FluxFiles\AuditPolicy::decodeBody((string) $request->getContent())
+                ),
                 $request->post(),
                 $claims,
                 $data
