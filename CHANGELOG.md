@@ -8,6 +8,15 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.95] — 2026-12-19
+
+> Released: `core-v1.21.0`.
+
+Core only. No new claim or environment variable, no storage migration; PHP floor unchanged (8.1).
+
+- **A monthly key no longer lapses silently:** `GET /license/status` gains `refresh: {subscription, auto, off}`, and the licence panel shows one note when a monthly key has 14 days or fewer left (or has lapsed) while neither the `fluxfiles license refresh` cron nor `FLUXFILES_LICENSE_AUTO_REFRESH` is set. The note names both fixes (16 locales). Auto refresh stays off by default because it phones home.
+- **Auto refresh now works on mod_php and CGI:** with `FLUXFILES_LICENSE_AUTO_REFRESH=true` the attempt used to be skipped on a SAPI that cannot flush the response early. It now runs there with a 3 s call timeout, so at most one visitor per 6-hour window waits that long, and only in the last week of a monthly key. `php -S` and the CLI never run it.
+
 ## [1.0.94] — 2026-12-19
 
 > Released: `core-v1.20.0`, `laravel-v1.6.0`.
