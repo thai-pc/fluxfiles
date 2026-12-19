@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "الوحدات المدفوعة",
+      "refresh_hint": "مفتاح شهري: متبقٍ {days} يومًا. للتجديد تلقائيًا: شغّل \"fluxfiles license refresh\" يوميًا (cron) أو عيّن FLUXFILES_LICENSE_AUTO_REFRESH=true.",
       "state": {
         "ready": "جاهزة",
         "install": "غير مثبتة",

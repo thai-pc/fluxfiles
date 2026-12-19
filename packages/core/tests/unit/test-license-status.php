@@ -108,5 +108,14 @@ test('no key, fingerprint or absolute path in the answer', function () {
     eq('data_dir', $s['modules_location']);
 });
 
+test('refresh: monthly key, opt-in and kill switch are reported', function () {
+    $s = LicenseStatus::build(lic('pro', ['share']), claims([]), []);
+    eq(['subscription' => true, 'auto' => false, 'off' => false], $s['refresh']);
+    $s = LicenseStatus::build(lic('pro', ['share']), claims([]), ['FLUXFILES_LICENSE_AUTO_REFRESH' => 'true']);
+    eq(true, $s['refresh']['auto']);
+    $s = LicenseStatus::build(lic('pro', ['share']), claims([]), ['FLUXFILES_LICENSE_AUTO_REFRESH' => 'true', 'FLUXFILES_LICENSE_REFRESH' => 'false']);
+    eq(['subscription' => true, 'auto' => false, 'off' => true], $s['refresh']);
+});
+
 echo "\n  {$passed} passed, {$failed} failed\n\n";
 exit($failed > 0 ? 1 : 0);

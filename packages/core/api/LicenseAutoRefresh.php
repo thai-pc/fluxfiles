@@ -23,10 +23,12 @@ namespace FluxFiles;
  *     (a non-blocking flock in {@see TempDir::lockDir()});
  *   - every error is swallowed; a failure is logged at most once per {@see INTERVAL}.
  *
- * Only on a SAPI that can flush the response early (`fastcgi_finish_request()` under PHP-FPM,
- * `litespeed_finish_request()` under LiteSpeed): on mod_php, `php -S` or CGI the work would
- * run before the connection closes and delay the visitor, so nothing is scheduled there (use
- * the `fluxfiles license refresh` cron). The shutdown function is registered from inside a
+ * On a SAPI that can flush the response early (`fastcgi_finish_request()` under PHP-FPM,
+ * `litespeed_finish_request()` under LiteSpeed) the visitor never waits. On one that cannot
+ * (mod_php, CGI) the same attempt still runs, but with a {@see INLINE_TIMEOUT}-second call
+ * timeout, so the one visitor whose request opens the 6-hour window waits at most that long
+ * (a bounded, rare cost against a customer silently losing the paid modules). The CLI and
+ * `php -S` never run it (use the `fluxfiles license refresh` cron). The shutdown function is registered from inside a
  * shutdown function, so it runs AFTER the ones already queued, notably the metadata index
  * batch flush that releases its locks.
  *
@@ -46,6 +48,8 @@ final class LicenseAutoRefresh
     public const GIVE_UP = 21 * 86400;
     /** Wait this long after an invalid / unavailable / rejected answer. */
     public const BACKOFF = 86400;
+    /** Timeout of the call when the SAPI cannot flush first (mod_php, CGI): the visitor waits for it. */
+    public const INLINE_TIMEOUT = 3;
 
     /** Is the opt-in set (and the general kill switch FLUXFILES_LICENSE_REFRESH=false not)? */
     public static function enabled(array $env): bool
@@ -84,18 +88,25 @@ final class LicenseAutoRefresh
      * @param (callable(callable():void):mixed)|null $register test seam, default register_shutdown_function
      * @param bool|null $canFlush test seam: can this SAPI send the response before shutdown work? Default: detect
      */
-    public static function schedule(array $env, ?callable $http = null, ?int $now = null, ?callable $register = null, ?bool $canFlush = null): bool
+    public static function schedule(array $env, ?callable $http = null, ?int $now = null, ?callable $register = null, ?bool $canFlush = null, ?string $sapi = null): bool
     {
         try {
             $canFlush ??= function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request');
-            if (!$canFlush || !self::enabled($env) || !self::needed($env, $now)) {
+            if (!self::enabled($env) || !self::needed($env, $now)) {
                 return false;
+            }
+            $timeout = 5;
+            if (!$canFlush) {
+                if (in_array($sapi ?? PHP_SAPI, ['cli', 'cli-server', 'phpdbg'], true)) {
+                    return false;
+                }
+                $timeout = self::INLINE_TIMEOUT;
             }
             $register ??= 'register_shutdown_function';
             // Registered late: this outer callback runs in its turn, and only then queues the real
             // work, which therefore runs after every shutdown function registered during the request.
-            $register(static function () use ($env, $http, $register): void {
-                $register(static function () use ($env, $http): void {
+            $register(static function () use ($env, $http, $register, $timeout): void {
+                $register(static function () use ($env, $http, $timeout): void {
                     // Flush first: the visitor must not wait for the licence server.
                     if (function_exists('fastcgi_finish_request')) {
                         @fastcgi_finish_request();
@@ -103,7 +114,7 @@ final class LicenseAutoRefresh
                         @litespeed_finish_request();
                     }
                     ignore_user_abort(true);
-                    self::attempt($env, $http);
+                    self::attempt($env, $http, $timeout);
                 });
             });
             return true;
@@ -118,7 +129,7 @@ final class LicenseAutoRefresh
      *
      * @param (callable(string,string,array<string,string>,?string,int):array<string,mixed>)|null $http
      */
-    public static function attempt(array $env, ?callable $http = null): string
+    public static function attempt(array $env, ?callable $http = null, int $timeout = 5): string
     {
         $lock = null;
         try {
@@ -146,9 +157,9 @@ final class LicenseAutoRefresh
                 if (!class_exists(CurlTransport::class)) {
                     return 'skipped';
                 }
-                $http = [new CurlTransport(5, LicenseRefresh::MAX_RESPONSE), 'request'];
+                $http = [new CurlTransport($timeout, LicenseRefresh::MAX_RESPONSE), 'request'];
             }
-            @set_time_limit(20);
+            @set_time_limit($timeout + 15);
             $res = LicenseKeyFile::refresh($env, $http, true);
             if (in_array($res['outcome'], ['invalid', 'unavailable', 'rejected'], true)) {
                 @file_put_contents($backoff, (string) (time() + self::BACKOFF), LOCK_EX);

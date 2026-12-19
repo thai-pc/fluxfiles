@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "सशुल्क मॉड्यूल",
+      "refresh_hint": "मासिक कुंजी: {days} दिन शेष। अपने-आप नवीनीकरण के लिए: \"fluxfiles license refresh\" रोज़ चलाएँ (cron) या FLUXFILES_LICENSE_AUTO_REFRESH=true सेट करें।",
       "state": {
         "ready": "तैयार",
         "install": "इंस्टॉल नहीं",

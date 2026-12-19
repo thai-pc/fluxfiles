@@ -35,6 +35,7 @@
                     <h4 id="ff-license-panel-h" x-text="t('license.panel.title')"></h4>
                     <p class="ff-license-panel-warn" x-show="licenseStatus.sodium === false" x-text="t('license.panel.sodium_missing')"></p>
                     <p class="ff-license-panel-warn" x-show="licenseStatus.modules_location === 'vendor'" x-text="t('license.panel.vendor_warning')"></p>
+                    <p class="ff-license-panel-note" x-show="licenseRefreshHint()" x-text="t('license.panel.refresh_hint', { days: Math.max(0, licenseStatus.days_left == null ? 0 : licenseStatus.days_left) })"></p>
                     <form class="ff-license-activate" x-show="licenseStatus.ui_activate === true" @submit.prevent="activateLicense()">
                         <label class="ff-license-activate-label" for="ff-license-key" x-text="t('license.panel.activate.title')"></label>
                         <div class="ff-license-activate-row">
@@ -269,6 +270,13 @@
         } finally {
           this.licenseActivating = false;
         }
+      },
+      // A monthly key lapses when nobody renews it: with neither the `license refresh` cron nor the
+      // opt-in auto refresh, say so in the last two weeks (and after expiry, while it can still be saved).
+      licenseRefreshHint() {
+        const s = this.licenseStatus;
+        const r = s && s.refresh;
+        return !!(r && r.subscription && !r.auto && !r.off && s.days_left != null && s.days_left <= 14);
       },
       tokenHint(m) {
         const claim = this.t("license.panel.hint.token", { claim: m.claim || "" });

@@ -4930,7 +4930,7 @@
     return "../assets";
   })();
   var FM_VENDOR_VER = { codemirror: "c85a77bda6" };
-  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "fd92cb7fea", "doctor": "7af607f52b", "editor": "2d66248aaa", "embeds": "378ab87ad4", "large-upload": "c2817d57bc", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "1fe215014b", "versions": "7064e47433", "watermark": "b340411712", "zip-optimize": "38f060421c" };
+  var FM_CHUNK_VER = { "about": "ff0d1b5b51", "audit": "383fbf87d0", "chmod": "f0429a752b", "crop": "fd92cb7fea", "doctor": "7af607f52b", "editor": "2d66248aaa", "embeds": "378ab87ad4", "large-upload": "c2817d57bc", "legal-hold": "807de94dcc", "link-create": "e35893dc60", "links": "32c6c8393f", "mod-ai-vision": "de219bb851", "mod-backup": "3d7e1a761d", "mod-ocr": "37359f2d17", "mod-virus": "6eccb168a0", "retention": "92beab6038", "trash": "1feb690645", "url-import": "321b8017e8", "usage": "b8759b2815", "versions": "7064e47433", "watermark": "b340411712", "zip-optimize": "38f060421c" };
   var FM_LOADER = createLoader({ scriptSrc: FM_SCRIPT_SRC, assetsBase: FM_ASSETS_BASE, ver: FM_CHUNK_VER, vendorVer: FM_VENDOR_VER });
   var FM_MODULES = createModules(FM_CHUNK_VER, CORE_ACTION_IDS);
   registerBuiltinModules();

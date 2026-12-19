@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "有料モジュール",
+      "refresh_hint": "月額キー: 残り{days}日。自動更新するには、\"fluxfiles license refresh\" を毎日実行(cron)するか、FLUXFILES_LICENSE_AUTO_REFRESH=true を設定してください。",
       "state": {
         "ready": "準備完了",
         "install": "未インストール",

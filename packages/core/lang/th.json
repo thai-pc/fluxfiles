@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "โมดูลแบบชำระเงิน",
+      "refresh_hint": "คีย์รายเดือน: เหลือ {days} วัน หากต้องการต่ออายุอัตโนมัติ: รัน \"fluxfiles license refresh\" ทุกวัน (cron) หรือตั้ง FLUXFILES_LICENSE_AUTO_REFRESH=true",
       "state": {
         "ready": "พร้อมใช้งาน",
         "install": "ยังไม่ได้ติดตั้ง",

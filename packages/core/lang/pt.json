@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "Módulos pagos",
+      "refresh_hint": "Chave mensal: restam {days} dias. Para renovar automaticamente: execute \"fluxfiles license refresh\" todos os dias (cron) ou defina FLUXFILES_LICENSE_AUTO_REFRESH=true.",
       "state": {
         "ready": "Pronto",
         "install": "Não instalado",

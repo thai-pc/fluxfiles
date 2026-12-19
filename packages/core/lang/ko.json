@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "유료 모듈",
+      "refresh_hint": "월간 키: {days}일 남음. 자동 갱신하려면 \"fluxfiles license refresh\"를 매일 실행(cron)하거나 FLUXFILES_LICENSE_AUTO_REFRESH=true를 설정하세요.",
       "state": {
         "ready": "준비됨",
         "install": "설치되지 않음",

@@ -739,6 +739,7 @@
     },
     "panel": {
       "title": "Modules payants",
+      "refresh_hint": "Clé mensuelle : {days} jours restants. Pour la renouveler automatiquement : exécutez \"fluxfiles license refresh\" chaque jour (cron) ou définissez FLUXFILES_LICENSE_AUTO_REFRESH=true.",
       "state": {
         "ready": "Prêt",
         "install": "Non installé",

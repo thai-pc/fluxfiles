@@ -171,3 +171,11 @@ The third step (the module's `allow_*` claim in the token) meant editing every p
 - Node, Python and WordPress build tokens through their own options and do not read it (WordPress Pro has its own licence screen).
 - **Panel:** for a module whose only missing step is the token, the hint adds "Or for every token: `FLUXFILES_DEFAULT_EDITION=<edition>`" when the licence is not free.
 
+### 6. Auto refresh stays opt-in, but a monthly key no longer lapses silently (added 2026-12-19)
+
+A monthly key stops its modules at `expires` + 7 days of grace unless somebody pastes the next one. `fluxfiles license refresh` (cron) or `FLUXFILES_LICENSE_AUTO_REFRESH=true` prevent that, but an operator had no way to learn about either.
+
+- **Default stays off.** The refresh phones home, and a self-hosted product that starts calling out on its own after an upgrade breaks the promise the docs make. The cost of off is the lapse, which the next point addresses.
+- **The panel says so.** `GET /license/status` gains `refresh: {subscription, auto, off}`. When the key is monthly, auto refresh and the kill switch are both unset, and 14 days or fewer remain (or it lapsed), the panel shows one note naming the cron and the opt-in.
+- **mod_php and CGI are covered.** They cannot flush the response before shutdown work, so the opt-in used to do nothing there. It now runs the same attempt with a 3 s call timeout (the usual 5 s is for a visitor who has already got the response). One visitor per 6 h window can wait up to 3 s, only in the last week of a monthly key. `php -S` and the CLI never run it.
+
