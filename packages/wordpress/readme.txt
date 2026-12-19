@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 1.3.18
+Stable tag: 1.3.19
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -189,6 +189,10 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 1.3.19 =
+* Security: URL import refuses Unicode host names (their DNS pin was skipped), and the public placeholder secret from .env.example is refused. The audit list no longer loads the whole audit table for a scoped token, and parallel uploads into a new folder no longer fail on the DB backend.
+* Fix: `?lang[]=` on the public UI route no longer throws, the shortcode `mode` is limited to picker or browser, and the block no longer reads an unset disk. Bundles FluxFiles core 1.22.0.
 
 = 1.3.18 =
 * Internal: tokens are now built by the bundled core's shared token builder, so a setting reaches the file manager the same way in every FluxFiles plugin. No change in behaviour. Bundles FluxFiles core 1.17.0.
@@ -445,6 +449,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 1.3.19 =
+Security hardening from our latest audit (URL import, the public placeholder secret) plus three small fixes. Bundles core 1.22.0.
 
 = 1.3.18 =
 Internal clean-up of how access tokens are built; no change in behaviour. Bundles core 1.17.0.

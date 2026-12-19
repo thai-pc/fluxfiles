@@ -8,6 +8,10 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.96] — 2026-12-19
+
+> Released: `core-v1.22.0`, `laravel-v1.6.1`, `wordpress-v1.3.19`.
+
 Security hardening from the phase-4 audit (2026-12-19). No HIGH findings; every MEDIUM is fixed here.
 
 - **URL import: Unicode hosts are refused.** curl resolves the punycode form of a Unicode host, so the DNS pin (`CURLOPT_RESOLVE`) keyed by the Unicode spelling was skipped, which allowed DNS rebinding to an internal address (a blind GET). `assertSafeUrl` now asks for the ASCII (`xn--`) form and `curlOptionsForIps` refuses a non-ASCII host.
