@@ -31,6 +31,12 @@ RUN chmod +x /entrypoint.sh \
     && mkdir -p /app/packages/core/storage/uploads \
     && chown -R www-data:www-data /app/packages/core/storage
 
+# The core version, from the release tag (see docker-publish.yml). `fluxfiles update` reads it to pick
+# module releases that fit this core; without it the CLI cannot tell and refuses (or picks old modules).
+# Empty for a local build: CoreVersion::current() ignores an empty value.
+ARG FLUXFILES_CORE_VERSION=""
+ENV FLUXFILES_CORE_VERSION=${FLUXFILES_CORE_VERSION}
+
 # FPM pool sizing (docker/php-fpm-pool.conf); override with `docker run -e FPM_MAX_CHILDREN=...`.
 ENV FPM_MAX_CHILDREN=24 FPM_START_SERVERS=4 FPM_MIN_SPARE_SERVERS=2 FPM_MAX_SPARE_SERVERS=8 FPM_MAX_REQUESTS=500
 

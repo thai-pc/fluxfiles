@@ -44,6 +44,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Core version from the tag
+        id: ver
+        run: |
+          v="${GITHUB_REF_NAME#core-v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || v=""
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+
       - name: Image tags & labels
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -65,6 +72,7 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: fluxfiles:smoke
+          build-args: FLUXFILES_CORE_VERSION=${{ steps.ver.outputs.v }}
           cache-from: type=gha
 
       - name: Smoke test
@@ -78,6 +86,10 @@ jobs:
           TOKEN=$(docker exec ff-smoke php -r 'require "/app/packages/core/embed.php"; echo fluxfiles_token(userId: "smoke", perms: ["read"], disks: ["local"]);')
           code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/fm/list?disk=local&path=")
           echo "api list -> $code"; [ "$code" = 200 ]
+          # `fluxfiles update` needs the core version to choose compatible module releases.
+          ver=$(docker exec ff-smoke php -r 'require "/app/packages/core/vendor/autoload.php"; echo \FluxFiles\CoreVersion::current() ?? "";')
+          echo "core version in the image: '${ver}' (expected '${{ steps.ver.outputs.v }}')"
+          [ "$ver" = "${{ steps.ver.outputs.v }}" ]
           docker rm -f ff-smoke
 
       - name: Build & push
@@ -89,5 +101,6 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: FLUXFILES_CORE_VERSION=${{ steps.ver.outputs.v }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
