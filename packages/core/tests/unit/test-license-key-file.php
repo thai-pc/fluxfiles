@@ -158,6 +158,24 @@ test('issuedAt() reads the signed value', function () use ($A, $A2) {
     assertEqual(null, (new LicenseManager('nope'))->issuedAt());
 });
 
+test('store() refuses a symlinked lock file instead of creating or chmod-ing its target', function () use ($mint, $dir) {
+    $sub = $dir . '/linked';
+    mkdir($sub);
+    $victim = $dir . '/victim.txt';
+    symlink($victim, $sub . '/license-refresh.json.lock');   // dangling: fopen('c') would create the victim
+    $key = $mint(['issued' => time() - 10, 'expires' => time() + 86400, 'jti' => bin2hex(random_bytes(12))]);
+    $threw = false;
+    try {
+        LicenseKeyFile::store($sub . '/license-refresh.json', $key, LicenseKeyFile::anchor($key), true);
+    } catch (\RuntimeException $e) {
+        $threw = str_contains($e->getMessage(), 'symlink');
+    }
+    assertTrue($threw, 'refused with a symlink message');
+    assertTrue(!file_exists($victim), 'the symlink target was not created');
+    @unlink($sub . '/license-refresh.json.lock');
+    @rmdir($sub);
+});
+
 array_map('unlink', glob($dir . '/*') ?: []);
 @rmdir($dir);
 echo "\n" . ($failed === 0 ? $green : $red) . "{$passed} passed, {$failed} failed{$reset}\n";

@@ -77,6 +77,10 @@ final class PublicRoutes
             if (!isset(self::ROUTES[$id]) || !in_array($uri, self::ROUTES[$id], true)) {
                 throw new ApiException('Not found', 404, 'not_found');
             }
+            // A verb no recipient route uses (TRACE, CONNECT, a typo) never reaches a module.
+            if (!in_array($method, ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], true)) {
+                throw new ApiException('Method not allowed', 405, 'method_not_allowed');
+            }
             if (!$ctx->secretConfigured()) {
                 throw new ApiException('FLUXFILES_SECRET is not configured', 500, 'server_error');
             }

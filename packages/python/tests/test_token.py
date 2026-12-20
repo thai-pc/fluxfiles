@@ -466,3 +466,10 @@ def test_webhook_secret_decrypts_committed_cross_language_vector() -> None:
     v = json.loads((VECTORS_PATH.parent / "webhook-secret-vector.json").read_text(encoding="utf-8"))
     assert decrypt_secret(v["blob"], v["secret"]) == v["plaintext"]
     assert decrypt_secret(encrypt_secret(v["plaintext"], v["secret"]), v["secret"]) == v["plaintext"]
+
+
+def test_empty_user_id_is_refused_but_a_number_is_fine():
+    for bad in ("", "   "):
+        with pytest.raises(ValueError, match="user_id"):
+            create_token(user_id=bad, secret=SECRET)
+    assert decode_token(create_token(user_id=42, secret=SECRET))["sub"] == "42"  # type: ignore[arg-type]

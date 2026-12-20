@@ -8,6 +8,17 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.99] — 2026-12-20
+
+> Released: `core-v1.24.0`, `laravel-v1.6.2`, `wordpress-v1.3.20`, `node-v1.4.1`, `python-v1.4.1`.
+
+The rest of the 2026-12-19 audit's LOW findings, in one batch. No claim, no storage migration; PHP floor unchanged (8.1).
+
+- **Core:** `LicenseKeyFile::store()` refuses a symlinked `.lock` file (a planted or dangling link made it create and chmod a file elsewhere). The standalone public module routes answer `405 method_not_allowed` to a verb no recipient route uses (TRACE, CONNECT, …) before any module runs.
+- **Laravel 1.6.2:** the refresh ticket rendered into the page seals its overrides (AES-256-GCM under a key derived from the ticket key); until now they were only signed, so a webhook secret passed in `<x-fluxfiles :overrides>` was readable by the end user. A ticket minted by 1.6.1 is still honoured until it expires.
+- **WordPress 1.3.20:** chunk-upload part signing is audited (`chunk_upload`), as in core and Laravel; bundles core 1.24.0 (tablet detail panel, licence hint wording).
+- **Node and Python SDKs 1.4.1:** an empty or blank `userId` / `user_id` is refused at mint time (core rejected such a token on decode, so the failure surfaced late); a numeric id is still accepted and becomes a string `sub`.
+
 ## [1.0.98] — 2026-12-20
 
 > Released: `core-v1.23.0`.

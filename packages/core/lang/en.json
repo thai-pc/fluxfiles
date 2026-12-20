@@ -250,6 +250,7 @@
     "invalid_parts": "Upload parts are missing or changed. Please restart the upload.",
     "forbidden": "You do not have permission to do this",
     "not_found": "Not found",
+    "method_not_allowed": "Method not allowed",
     "quota_exceeded": "Storage quota exceeded ({used} / {max})",
     "metadata_object_too_large": "This object is over 5 GiB, so its metadata can't be changed on S3.",
     "upload_too_large": "File is too large (max {max})",

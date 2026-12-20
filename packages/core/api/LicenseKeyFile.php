@@ -312,6 +312,10 @@ final class LicenseKeyFile
         $old = umask(0077);
         try {
             $lockPath = $path . '.lock';
+            // A planted symlink (or a dangling one) would have us create/chmod a file somewhere else.
+            if (is_link($lockPath)) {
+                throw new \RuntimeException('the licence lock file is a symlink - refusing (remove it)');
+            }
             $fresh = !file_exists($lockPath);
             $lock = @fopen($lockPath, 'c') ?: @fopen($lockPath, 'r');   // flock needs no write access
             if ($lock === false) {

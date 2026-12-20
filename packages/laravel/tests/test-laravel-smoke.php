@@ -1316,6 +1316,11 @@ test('A-H3: refresh ticket round-trips the rendered overrides and is bound to th
     $alice = new StubUser(1);
     $ticket = $mgr->refreshTicket($alice, ['prefix' => 'a/', 'perms' => ['read']]);
     assertEqual(['prefix' => 'a/', 'perms' => ['read']], $mgr->verifyRefreshTicket($alice, $ticket), 'round trip');
+    // The ticket is rendered into the page: its overrides (a webhook secret) must not be readable from it.
+    $withSecret = $mgr->refreshTicket($alice, ['webhook_secret' => 'whsec-do-not-leak-0123456789']);
+    $decoded = (string) base64_decode(strtr(explode('.', $withSecret)[0], '-_', '+/'), true);
+    assertTrue(!str_contains($decoded, 'whsec-do-not-leak') && !str_contains($withSecret, 'whsec-do-not-leak'), 'secret sealed');
+    assertEqual(['webhook_secret' => 'whsec-do-not-leak-0123456789'], $mgr->verifyRefreshTicket($alice, $withSecret), 'sealed round trip');
     foreach ([
         'other user' => fn () => $mgr->verifyRefreshTicket(new StubUser(2), $ticket),
         'tampered'   => fn () => $mgr->verifyRefreshTicket($alice, substr($ticket, 0, -2) . 'xx'),

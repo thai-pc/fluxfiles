@@ -250,6 +250,7 @@
     "invalid_parts": "アップロードの一部が不足しているか変更されています。再度アップロードしてください。",
     "forbidden": "この操作を行う権限がありません",
     "not_found": "見つかりません",
+    "method_not_allowed": "許可されていないメソッドです",
     "quota_exceeded": "ストレージ容量を超えました（{used} / {max}）",
     "metadata_object_too_large": "このオブジェクトは 5 GiB を超えているため、S3 上でメタデータを変更できません。",
     "upload_too_large": "ファイルが大きすぎます（最大 {max}）",

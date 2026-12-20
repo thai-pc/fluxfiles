@@ -250,6 +250,7 @@
     "invalid_parts": "Upload-Teile fehlen oder wurden geändert. Bitte starten Sie den Upload neu.",
     "forbidden": "Sie haben keine Berechtigung für diese Aktion",
     "not_found": "Nicht gefunden",
+    "method_not_allowed": "Methode nicht erlaubt",
     "quota_exceeded": "Speicherplatz überschritten ({used} / {max})",
     "metadata_object_too_large": "Dieses Objekt ist größer als 5 GiB; seine Metadaten können auf S3 nicht geändert werden.",
     "upload_too_large": "Datei ist zu groß (max. {max})",

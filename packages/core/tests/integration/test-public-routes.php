@@ -92,6 +92,14 @@ Seen::$pageFile = $tmp . '/share.html';
 
 echo "\n{$cyan}══ PublicRoutes ══{$reset}\n\n";
 
+test('a verb no recipient route uses is refused before any module sees it', function () {
+    foreach (['TRACE', 'CONNECT', 'FOO', 'get'] as $verb) {
+        [$code, $body] = run('share', $verb, '/api/fm/share/info', ctx());
+        assertEqual(405, $code, $verb);
+        assertEqual('method_not_allowed', $body['error_code'] ?? null, $verb);
+    }
+});
+
 test('moduleFor maps every public path to its module and nothing else', function () {
     foreach (['info', 'unlock', 'file', 'page'] as $r) {
         assertEqual('share', PublicRoutes::moduleFor("/api/fm/share/{$r}"));

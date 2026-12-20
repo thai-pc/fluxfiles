@@ -250,6 +250,7 @@
     "invalid_parts": "Alcune parti del caricamento mancano o sono cambiate. Riavvia il caricamento.",
     "forbidden": "Non hai i permessi per questa azione",
     "not_found": "Non trovato",
+    "method_not_allowed": "Metodo non consentito",
     "quota_exceeded": "Quota di archiviazione superata ({used} / {max})",
     "metadata_object_too_large": "Questo oggetto supera i 5 GiB, quindi i suoi metadati non possono essere modificati su S3.",
     "upload_too_large": "File troppo grande (max {max})",

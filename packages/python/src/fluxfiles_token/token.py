@@ -65,6 +65,14 @@ ROLE_PRESETS: dict[str, dict[str, Any]] = {
 # packages/core/data/editions.json (_editions.py).
 
 
+def _require_user_id(user_id: object) -> str:
+    """An empty ``sub`` would mint a token core refuses on decode: fail at mint time."""
+    sub = "" if user_id is None else str(user_id)
+    if sub.strip() == "":
+        raise ValueError("FluxFiles: user_id must not be empty.")
+    return sub
+
+
 def _resolve_edition(name: str | None) -> dict[str, Any] | None:
     if name is None or name == "":
         return None
@@ -684,7 +692,7 @@ def create_token(
     )
 
     payload: dict[str, Any] = {
-        "sub": str(user_id),
+        "sub": _require_user_id(user_id),
         "iat": now,
         "exp": now + _resolve_ttl(ttl, 3600),
         "jti": _new_jti(),
@@ -991,7 +999,7 @@ def create_byob_token(
 
     # Step 4: base payload.
     payload: dict[str, Any] = {
-        "sub": str(user_id),
+        "sub": _require_user_id(user_id),
         "iat": now,
         "exp": now + _resolve_ttl(ttl, 1800),
         "jti": _new_jti(),
