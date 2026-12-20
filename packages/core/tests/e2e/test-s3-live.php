@@ -237,8 +237,15 @@ test('presign PUT, upload bytes, then presign GET reads them', function () use (
     $putKey = $prefix . '/put.txt';
     $body = 'hello-presign-' . uniqid();
     $put = $fm->presign('s3test', $putKey, 'PUT', 600, strlen($body));
+    // The URL signs these headers (the owner, the content disposition, the content type): the client has to
+    // send them back. A real store enforces the signature (R2 answers 403 SignatureDoesNotMatch without
+    // them); an emulator such as LocalStack lets a bare PUT through.
+    $sent = [];
+    foreach (($put['headers'] ?? []) as $name => $value) {
+        $sent[] = "{$name}: {$value}";
+    }
     $ch = curl_init($put['url']);
-    curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => 'PUT', CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20]);
+    curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => 'PUT', CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => $sent]);
     curl_exec($ch); $putCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     assertTrue($putCode === 200, "PUT failed: {$putCode}");
     $get = $fm->presign('s3test', $putKey, 'GET', 600);

@@ -107,7 +107,7 @@ final class S3MetadataCodec
             }
             $raw = (string) $meta['fm-' . $name];
             $value = self::unmark($raw);
-            $legacy = $value === null && str_starts_with($raw, '=?');
+            $legacy = $value === null && self::words(self::utf8($raw)) !== [];
             if ($value === null) {
                 $value = self::decodeLegacy(self::utf8($raw));
             }
@@ -203,15 +203,35 @@ final class S3MetadataCodec
     private static function words(string $value): array
     {
         $word = '=\?UTF-8\?([BQ])\?([^?\s]*)\?=';
-        if (!str_starts_with($value, '=?') || preg_match('/^(?:' . $word . '\s*)+$/iD', $value) !== 1) {
+        if (!str_contains($value, '=?') || preg_match('/' . $word . '/i', $value) !== 1) {
             return [];
         }
-        preg_match_all('/' . $word . '/i', $value, $parts, PREG_SET_ORDER);
+        // AWS S3 returns the whole value as encoded words; Cloudflare R2 (RFC 2047 per word) encodes only
+        // the words that need it and leaves the ASCII ones in between ("Report =?utf-8?Q?Ti=E1=BA=BFng?= final").
+        // So the value is a run of encoded words and plain ASCII tokens. The whitespace between two
+        // encoded words is not text (RFC 2047 §6.2); everything else is kept. A plain token that is not
+        // ASCII means this is somebody's text, not an encoding.
+        preg_match_all('/=\?UTF-8\?[BQ]\?[^?\s]*\?=|\s+|\S+/i', $value, $found);
+        $pieces = [];
+        foreach ($found[0] as $t) {
+            if (preg_match('/^' . $word . '$/i', $t, $m) === 1) {
+                $pieces[] = ['enc', strtoupper($m[1]) === 'B'
+                    ? (string) base64_decode($m[2])
+                    : quoted_printable_decode(str_replace('_', ' ', $m[2]))];
+            } elseif (preg_match('/^\s+$/', $t) === 1) {
+                $pieces[] = ['ws', $t];
+            } elseif (preg_match('/[^\x00-\x7F]/', $t) === 1) {
+                return [];
+            } else {
+                $pieces[] = ['txt', $t];
+            }
+        }
         $bytes = '';
-        foreach ($parts as [, $type, $payload]) {
-            $bytes .= strtoupper($type) === 'B'
-                ? (string) base64_decode($payload)
-                : quoted_printable_decode(str_replace('_', ' ', $payload));
+        foreach ($pieces as $n => [$kind, $text]) {
+            if ($kind === 'ws' && ($pieces[$n - 1][0] ?? '') === 'enc' && ($pieces[$n + 1][0] ?? '') === 'enc') {
+                continue;
+            }
+            $bytes .= $text;
         }
         $once = self::utf8($bytes);
         // A store never encodes pure ASCII: such a word is somebody's text.
