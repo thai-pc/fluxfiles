@@ -150,6 +150,19 @@ test('owner_only: a folder whose tree cannot be listed is refused (fail closed),
     rmrf($root);
 });
 
+test('owner_only: a folder delete / rename whose tree cannot be listed is refused too (fail closed everywhere)', function () {
+    [$fm, $dm, $root] = env('mallory');
+    FlakyAdapter::$failList = true;
+    try {
+        assertEq([403, 'owner_only'], code(fn () => $fm->delete('x', 'mallory')), 'delete');
+        assertEq([403, 'owner_only'], code(fn () => $fm->rename('x', 'mallory', 'renamed')), 'rename');
+        assertTrue(is_dir($root . '/mallory'), 'folder untouched');
+    } finally {
+        FlakyAdapter::$failList = false;
+    }
+    rmrf($root);
+});
+
 test('without owner_only a folder chmod is not tree-checked (behaviour unchanged), root still refused', function () {
     [$fm, $dm, $root] = env('mallory', false);
     assertEq('755', $fm->setMode('x', 'alice', '755')['mode'], 'folder');

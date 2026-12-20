@@ -537,6 +537,7 @@
       "intake_upload": "Ontvangen via uploadportaal",
       "share_download": "Gedownload via deellink",
       "disk_doctor": "Opslagdiagnose uitgevoerd",
+      "metadata_export": "Metadata geëxporteerd",
       "fixity_mismatch": "Onverklaarde bestandswijziging",
       "fixity_rebaseline": "Integriteitsbasislijn opnieuw ingesteld",
       "retention_run": "Bewaartermijn uitgevoerd",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "Toestaan in het token: {claim}",
         "token_edition": "Of voor elk token: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "Plak je sleutel in het veld hierboven",
         "update": "fluxfiles update {module}",
         "core": "Werk de FluxFiles-core bij"
       },

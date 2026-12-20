@@ -40,7 +40,7 @@ final class NamePolicy
         'php', 'phtml', 'phar', 'php3', 'php4', 'php5', 'php7', 'phps',
         // Handler-mapped on common Apache/cPanel (EasyApache `.php8`, older
         // Debian/Ubuntu `ph(p[3457]?|t|tml)`), plus server-side includes.
-        'php8', 'pht', 'phtm', 'phpt', 'pgif', 'shtml', 'shtm', 'stm',
+        'php2', 'php6', 'php8', 'php9', 'pht', 'phtm', 'phpt', 'pgif', 'shtml', 'shtm', 'stm',
         'cgi', 'pl', 'py', 'rb', 'sh', 'bash', 'bat', 'cmd', 'com',
         'exe', 'dll', 'msi', 'scr', 'vbs', 'wsf', 'jsp', 'jspx',
         'asp', 'aspx', 'asa', 'ashx', 'asmx', 'htaccess', 'htpasswd',
@@ -73,6 +73,9 @@ final class NamePolicy
      * $dirUser/$name are UNSCOPED (user-relative); returns the chosen unscoped
      * filename. Falls back to a short random suffix if the numeric probe is exhausted.
      */
+    /** @var array<string,int> next ` (n)` to try per directory+name, so many same-name entries stay linear */
+    private array $collisionHint = [];
+
     public function uniqueName($fs, string $dirUser, string $name, array $planned = []): string
     {
         $dot  = strrpos($name, '.');
@@ -85,11 +88,19 @@ final class NamePolicy
             $base = mb_strcut($base, 0, $room, 'UTF-8');
         }
 
-        for ($i = 1; $i <= self::MAX_COLLISION_TRIES; $i++) {
+        // A zip with thousands of same-name entries asked for ` (1)`, ` (2)`, … from 1 every
+        // time (quadratic): resume where the last call for this name stopped. Names below
+        // the hint were taken when it was set, so skipping them never picks a taken name.
+        $hintKey = mb_strtolower($prefix . $base . $ext);
+        $useHint = $planned !== [];   // only an extract tracks what it has claimed; a presign claims nothing, so a repeat must see ` (1)` again
+        for ($i = $useHint ? ($this->collisionHint[$hintKey] ?? 1) : 1; $i <= self::MAX_COLLISION_TRIES; $i++) {
             $candidate = $base . ' (' . $i . ')' . $ext;
             $scopedCandidate = $this->access->scopedPath($prefix . $candidate);
             // $planned: case-folded keys an in-progress extract has already claimed.
             if (!isset($planned[mb_strtolower($scopedCandidate)]) && !$fs->fileExists($scopedCandidate)) {
+                if ($useHint) {
+                    $this->collisionHint[$hintKey] = $i + 1;
+                }
                 return $candidate;
             }
         }

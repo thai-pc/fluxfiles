@@ -537,6 +537,7 @@
       "intake_upload": "업로드 포털로 수신",
       "share_download": "공유 링크로 다운로드",
       "disk_doctor": "스토리지 진단 실행",
+      "metadata_export": "메타데이터 내보내기",
       "fixity_mismatch": "설명되지 않은 파일 변경",
       "fixity_rebaseline": "무결성 기준선 재설정",
       "retention_run": "보존 정책 실행",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "토큰에서 허용: {claim}",
         "token_edition": "또는 모든 토큰에: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "위 입력란에 키를 붙여넣으세요",
         "update": "fluxfiles update {module}",
         "core": "FluxFiles 코어 업데이트"
       },

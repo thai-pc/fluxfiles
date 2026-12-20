@@ -537,6 +537,7 @@
       "intake_upload": "通过上传门户接收",
       "share_download": "通过共享链接下载",
       "disk_doctor": "运行存储诊断",
+      "metadata_export": "已导出元数据",
       "fixity_mismatch": "无法解释的文件更改",
       "fixity_rebaseline": "完整性基线已重置",
       "retention_run": "执行保留策略",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "在令牌中启用：{claim}",
         "token_edition": "或对所有令牌：FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "请将密钥粘贴到上方输入框",
         "update": "fluxfiles update {module}",
         "core": "更新 FluxFiles 核心"
       },

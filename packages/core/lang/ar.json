@@ -537,6 +537,7 @@
       "intake_upload": "استُلم عبر بوابة الرفع",
       "share_download": "نُزّل عبر رابط مشاركة",
       "disk_doctor": "تشغيل تشخيص التخزين",
+      "metadata_export": "تم تصدير البيانات الوصفية",
       "fixity_mismatch": "تغيير ملف غير مبرر",
       "fixity_rebaseline": "تمت إعادة تعيين خط أساس السلامة",
       "retention_run": "تشغيل الاحتفاظ",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "اسمح بها في الرمز: {claim}",
         "token_edition": "أو لكل الرموز: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "الصق مفتاحك في الحقل أعلاه",
         "update": "fluxfiles update {module}",
         "core": "حدّث نواة FluxFiles"
       },

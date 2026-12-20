@@ -285,7 +285,9 @@
         return claim + " \xB7 " + this.t("license.panel.hint.token_edition", { edition: ed });
       },
       licenseHint(m) {
-        if (m.next === "key") return "fluxfiles activate";
+        if (m.next === "key") {
+          return this.licenseStatus && this.licenseStatus.ui_activate ? this.t("license.panel.hint.key") : "fluxfiles activate";
+        }
         if (m.next === "install") return this.t("license.panel.hint.install", { module: m.id });
         if (m.next === "token") return this.tokenHint(m);
         if (m.next === "update") return this.t("license.panel.hint.update", { module: m.id });

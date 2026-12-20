@@ -148,3 +148,21 @@ test('activate: no key field when the host does not offer the route (older adapt
   await expect(page.locator('.ff-license-panel')).toBeVisible();
   await expect(page.locator('.ff-license-activate')).toBeHidden();
 });
+
+test('no key yet: with the key field above the hint points at it, without it the CLI command stays', async ({ page }) => {
+  const NOKEY = { ...STATUS, edition: 'free', status: 'none', modules: [{ id: 'share', in_plan: false, licensed: false, installed: false, claim: 'allow_share', token_allows: false, next: 'key' }] };
+  await mockStatus(page, NOKEY);
+  await openManager(page, mintTokenWithClaims({ perms: ['read', 'audit'], prefix: '' }));
+  await openUsage(page);
+  const row = page.locator('.ff-license-module').first();
+  await expect(row).toContainText('Paste your key');
+  await expect(row).not.toContainText('fluxfiles activate');
+});
+
+test('no key yet and no key field (older adapter): the CLI command is shown', async ({ page }) => {
+  const NOKEY = { ...STATUS, ui_activate: undefined, edition: 'free', status: 'none', modules: [{ id: 'share', in_plan: false, licensed: false, installed: false, claim: 'allow_share', token_allows: false, next: 'key' }] };
+  await mockStatus(page, NOKEY);
+  await openManager(page, mintTokenWithClaims({ perms: ['read', 'audit'], prefix: '' }));
+  await openUsage(page);
+  await expect(page.locator('.ff-license-module').first()).toContainText('fluxfiles activate');
+});

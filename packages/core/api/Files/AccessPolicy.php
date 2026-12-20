@@ -204,9 +204,9 @@ final class AccessPolicy
      * directory before a folder-level delete/rename/move. Without this, the dir-path
      * assertOwner() (which skips directories) would let a user wipe/relocate a folder
      * full of other people's files. Files with no owner (legacy / pre-existing) are
-     * allowed; enumeration failures fall through (best-effort, like elsewhere).
+     * allowed; a tree that cannot be enumerated is refused (fail-closed) unless a caller passes `$failClosed = false`.
      */
-    public function assertOwnsTree(string $disk, string $scopedDir, bool $failClosed = false): void
+    public function assertOwnsTree(string $disk, string $scopedDir, bool $failClosed = true): void
     {
         if (!$this->claims->ownerOnly) {
             return;
@@ -269,9 +269,9 @@ final class AccessPolicy
         } catch (ApiException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            // Could not enumerate the tree — fall through; the operation itself will
-            // surface any real storage error. chmod has no storage error to surface
-            // (it would just apply), so it asks for fail-closed instead.
+            // Could not enumerate the tree: with owner_only on, an unverifiable folder is
+            // refused rather than waved through (a listing that fails for one caller can
+            // succeed for another, so "best effort" was a way around the owner check).
             if ($failClosed) {
                 throw new ApiException('Folder ownership could not be verified', 403, 'owner_only');
             }
