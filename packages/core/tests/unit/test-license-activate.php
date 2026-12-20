@@ -102,7 +102,9 @@ test('an env key always wins; activate warns when it differs', function () use (
 test('refusals write nothing: unverifiable, free edition, no modules, expired subscription', function () use ($noEnv, $file, $mint, $reset, $now) {
     $cases = [
         'garbage'      => ['not.a.key', 'invalid'],
-        'tampered'     => [substr($mint(), 0, -4) . 'AAAA', 'invalid'],
+        'tampered'     => [(function () use ($mint): string { [$h, $p, $g] = explode('.', $mint()); 
+        // Change a payload character (never the last signature char: its low bits are padding and a flip can decode to the same bytes).
+        $p[10] = $p[10] === 'A' ? 'B' : 'A'; return "$h.$p.$g"; })(), 'invalid'],
         'free'         => [$mint(['edition' => 'free', 'modules' => []]), 'invalid'],
         'no modules'   => [$mint(['modules' => []]), 'invalid'],
         'expired sub'  => [$mint(['issued' => $now - 900000, 'expires' => $now - 86400 * 40, 'grace' => 86400]), 'invalid'],
