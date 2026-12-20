@@ -36,5 +36,4 @@ EDITION_PRESETS: dict[str, dict[str, bool]] = {
 
 # Deprecated names that still resolve (with a DeprecationWarning) until the next major.
 EDITION_ALIASES: dict[str, str] = {
-    "agency": "pro",
 }

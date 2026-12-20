@@ -15,9 +15,8 @@ final class ModuleHandlers
     {
         $disk = ff_str_param($_GET, 'disk', 'local');
         $path = ff_str_param($_GET, 'path');
-        return ModuleDispatch::call($c, 'versioning', \FluxFiles\Module\VersioningProvider::class, 'listVersions',
-            static fn ($m, $host) => $m->listVersionsWithHost($host, $disk, $path),
-            static fn ($m) => $m->listVersions($c->fm, $c->diskManager, $c->claims, $disk, $path, $c->metaRepo));
+        return ModuleDispatch::call($c, 'versioning', \FluxFiles\Module\VersioningProvider::class,
+            static fn ($m, $host) => $m->listVersionsWithHost($host, $disk, $path));
     }
 
     // POST /api/fm/versions/restore
@@ -27,9 +26,8 @@ final class ModuleHandlers
         $disk = (string) ($body['disk'] ?? 'local');
         $path = (string) ($body['path'] ?? '');
         $versionId = (string) ($body['version_id'] ?? '');
-        return ModuleDispatch::call($c, 'versioning', \FluxFiles\Module\VersioningProvider::class, 'restore',
-            static fn ($m, $host) => $m->restoreWithHost($host, $disk, $path, $versionId),
-            static fn ($m) => $m->restore($c->fm, $c->diskManager, $c->claims, $disk, $path, $versionId, $c->metaRepo));
+        return ModuleDispatch::call($c, 'versioning', \FluxFiles\Module\VersioningProvider::class,
+            static fn ($m, $host) => $m->restoreWithHost($host, $disk, $path, $versionId));
     }
 
     /**
@@ -38,9 +36,8 @@ final class ModuleHandlers
     // POST /api/fm/webhooks/test
     public static function webhookTest(RouteContext $c): mixed
     {
-        return ModuleDispatch::call($c, 'webhooks', \FluxFiles\Module\WebhookDispatcher::class, 'test',
-            static fn ($m, $host) => $m->testWithHost($host),
-            static fn ($m) => $m->test($c->claims, (string) ($_ENV['FLUXFILES_SECRET'] ?? '')));
+        return ModuleDispatch::call($c, 'webhooks', \FluxFiles\Module\WebhookDispatcher::class,
+            static fn ($m, $host) => $m->testWithHost($host));
     }
 
     // POST /api/fm/notify/test
@@ -91,9 +88,8 @@ final class ModuleHandlers
     public static function aiVision(RouteContext $c): mixed
     {
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-        return ModuleDispatch::call($c, 'ai', \FluxFiles\Module\AiVisionProvider::class, 'run',
-            static fn ($m, $host) => $m->runWithHost($host, $body),
-            static fn ($m) => $m->run($c->fm, $c->diskManager, new \FluxFiles\ImageOptimizer(), $c->claims, $body));
+        return ModuleDispatch::call($c, 'ai', \FluxFiles\Module\AiVisionProvider::class,
+            static fn ($m, $host) => $m->runWithHost($host, $body));
     }
 
     /**
@@ -103,9 +99,8 @@ final class ModuleHandlers
     public static function virusScan(RouteContext $c): mixed
     {
         $fm = $c->fm;
-        // Same scanPath signature at both levels, so the gate is all the dispatch needs.
         $virus = \FluxFiles\ModuleRegistry::require('virus', $c->license->get(), $c->claims);
-        if (!$virus instanceof \FluxFiles\Module\VirusScanner && !is_callable([$virus, 'scanPath'])) { // level-1, remove in 2.0
+        if (!$virus instanceof \FluxFiles\Module\VirusScanner) {
             throw new \FluxFiles\ApiException("The 'virus' module is too old for this FluxFiles core; update it", 501, 'module_update_required', ['module' => 'virus']);
         }
         $body = Input::json();
@@ -120,35 +115,31 @@ final class ModuleHandlers
     public static function ocr(RouteContext $c): mixed
     {
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-        return ModuleDispatch::call($c, 'ocr', \FluxFiles\Module\OcrProvider::class, 'run',
-            static fn ($m, $host) => $m->runWithHost($host, $body),
-            static fn ($m) => $m->run($c->fm, $c->diskManager, $c->claims, $body));
+        return ModuleDispatch::call($c, 'ocr', \FluxFiles\Module\OcrProvider::class,
+            static fn ($m, $host) => $m->runWithHost($host, $body));
     }
 
     // POST /api/fm/backup
     public static function backup(RouteContext $c): mixed
     {
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-        return ModuleDispatch::call($c, 'backup', \FluxFiles\Module\BackupProvider::class, 'run',
-            static fn ($m, $host) => $m->runWithHost($host, $body),
-            static fn ($m) => $m->run($c->fm, $c->diskManager, $c->claims, $body));
+        return ModuleDispatch::call($c, 'backup', \FluxFiles\Module\BackupProvider::class,
+            static fn ($m, $host) => $m->runWithHost($host, $body));
     }
 
     // POST /api/fm/c2pa
     public static function c2paVerify(RouteContext $c): mixed
     {
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-        return ModuleDispatch::call($c, 'c2pa', \FluxFiles\Module\C2paProvider::class, 'verify',
-            static fn ($m, $host) => $m->verifyWithHost($host, $body),
-            static fn ($m) => $m->verify($c->fm, $c->diskManager, $c->claims, $body));
+        return ModuleDispatch::call($c, 'c2pa', \FluxFiles\Module\C2paProvider::class,
+            static fn ($m, $host) => $m->verifyWithHost($host, $body));
     }
 
     // POST /api/fm/c2pa/sign
     public static function c2paSign(RouteContext $c): mixed
     {
         $body = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-        return ModuleDispatch::call($c, 'c2pa', \FluxFiles\Module\C2paProvider::class, 'sign',
-            static fn ($m, $host) => $m->signWithHost($host, $body),
-            static fn ($m) => $m->sign($c->fm, $c->diskManager, $c->claims, $body));
+        return ModuleDispatch::call($c, 'c2pa', \FluxFiles\Module\C2paProvider::class,
+            static fn ($m, $host) => $m->signWithHost($host, $body));
     }
 }

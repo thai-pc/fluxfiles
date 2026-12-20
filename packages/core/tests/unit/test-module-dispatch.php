@@ -5,12 +5,11 @@
  * (docs/design/MODULE-CONTRACT-DESIGN.md §3, plan step 4). Locks in that
  *  - every capability interface has exactly the methods core calls (a rename or a dropped
  *    method breaks level 2 for the private modules, which core's CI cannot see);
- *  - a route reaches a level-2 module through its interface with a ModuleHost, a level-1
- *    module through the by-name method with the old arguments, and a module with neither
- *    gets 501 module_update_required (not a fatal);
+ *  - a route reaches a level-2 module through its interface with a ModuleHost, and a module
+ *    without it (the removed level-1 API) gets 501 module_update_required (not a fatal);
  *  - a module declaring a too-high API level is refused with core_update_required before
  *    any method runs;
- *  - the level-1 branches are counted, so removing them in 2.0 is a checklist.
+ *  - no level-1 branch remains (core 2.0 removed the by-name path).
  *
  * Usage: php tests/unit/test-module-dispatch.php
  */
@@ -337,15 +336,13 @@ test('a level-2 module gets the request body, owner and secret through the host'
     assertEqual([['v2 analytics', 'local', 'j1', 500, 0, 'view']], Rec::$calls, 'limit capped at 500');
 });
 
-test('a level-1 module is called by name with the old arguments (unchanged behaviour)', function () use ($dm, $meta, $secret) {
+test('a level-1 module (by-name methods only) is refused: 501 module_update_required, never called', function () use ($dm, $meta, $secret) {
     useModule('share', ShareV1::class);
     $_GET = ['disk' => 'local'];
-    SharingHandlers::shareList(ctx($dm, $meta, $secret));
-    assertEqual([['v1 list', 'local']], Rec::$calls);
-    Rec::$calls = [];
+    assertEqual('module_update_required', apiCode(fn () => SharingHandlers::shareList(ctx($dm, $meta, $secret))));
     $_GET = ['disk' => 'local', 'jti' => 'j2'];
-    SharingHandlers::shareAnalytics(ctx($dm, $meta, $secret));
-    assertEqual([['v1 analytics', 'local', 'j2', 100, 0, null]], Rec::$calls);
+    assertEqual('module_update_required', apiCode(fn () => SharingHandlers::shareAnalytics(ctx($dm, $meta, $secret))));
+    assertEqual([], Rec::$calls, 'the module was never called');
 });
 
 test('an installed module with neither path answers 501 module_update_required, not a fatal', function () use ($dm, $meta, $secret) {
@@ -436,10 +433,10 @@ function tagArgs(array $args, RouteContext $c): array {
     return $out;
 }
 
-test('parity: every handler hands a level-1 and a level-2 module the same request values (16 routes)', function () use ($rows, $dm, $meta, $secret) {
+test('parity: every handler hands a level-2 module the request values it needs (16 routes)', function () use ($rows, $dm, $meta, $secret) {
     assertEqual(16, count($rows));
     foreach ($rows as [$label, $handler, $id, $get, $body, $v1, $v2]) {
-        foreach ([1 => [$v1, 'L1'], 2 => [$v2, 'L2']] as $level => [$expect, $prefix]) {
+        foreach ([2 => [$v2, 'L2']] as $level => [$expect, $prefix]) {
             ModuleRegistry::reset();
             Rec::$calls = [];
             useModule($id, $prefix . ucfirst($id));
@@ -473,11 +470,11 @@ test('the claim layer: a module with a real claim() answers 403 <claim>_forbidde
     assertEqual([['claimed ran']], Rec::$calls);
 });
 
-test('a class that implements the interface without declaring level 2 stays on the by-name path', function () use ($dm, $meta, $secret) {
+test('a class that implements the interface without declaring level 2 is refused (no by-name path any more)', function () use ($dm, $meta, $secret) {
     useModule('share', ShareUnversionedImpl::class);
     $_GET = ['disk' => 'local'];
-    SharingHandlers::shareList(ctx($dm, $meta, $secret));
-    assertEqual([['by-name']], Rec::$calls);
+    assertEqual('module_update_required', apiCode(fn () => SharingHandlers::shareList(ctx($dm, $meta, $secret))));
+    assertEqual([], Rec::$calls);
 });
 
 test('a private level-1 method is not callable: 501 module_update_required, not an Error', function () use ($dm, $meta, $secret) {
@@ -485,14 +482,11 @@ test('a private level-1 method is not callable: 501 module_update_required, not 
     assertEqual('module_update_required', apiCode(fn () => SharingHandlers::shareList(ctx($dm, $meta, $secret))));
 });
 
-test('virus: a working level-1 module is called with the file path through scanForViruses', function () use ($dm, $meta, $secret) {
+test('virus: a module that only has scanPath() without the VirusScanner interface is 501 module_update_required', function () use ($dm, $meta, $secret) {
     useModule('virus', VirusV1::class);
     $c = ctx($dm, $meta, $secret);
-    $c->fm->upload('local', '', ['name' => 'clean.txt', 'tmp_name' => tempnam(sys_get_temp_dir(), 'ffv'), 'size' => 0, 'error' => 0, 'type' => 'text/plain'], true);
-    $res = withBody(['disk' => 'local', 'path' => 'clean.txt'], fn () => ModuleHandlers::virusScan($c));
-    assertEqual(1, count(Rec::$calls), 'scanPath ran once');
-    assertTrue(str_starts_with(Rec::$calls[0][1], 'ffscan'), 'on a local scan copy');
-    assertTrue(is_array($res));
+    assertEqual('module_update_required', apiCode(fn () => withBody(['disk' => 'local', 'path' => 'clean.txt'], fn () => ModuleHandlers::virusScan($c))));
+    assertEqual([], Rec::$calls, 'scanPath never ran');
 });
 
 test('virus: an installed module without scanPath is 501 module_update_required', function () use ($dm, $meta, $secret) {
@@ -510,19 +504,19 @@ test('nothing precedes the gate: the mailer is built only after the licence/clai
         public function info(): array { return ['status' => 'free']; }
     });
     $c = ctx($dm, $meta, $secret);
-    assertEqual('license_required', apiCode(fn () => ModuleDispatch::call($c, 'share', M\ShareProvider::class, 'listShares', fn () => 1, fn () => 1, $thunk)));
+    assertEqual('license_required', apiCode(fn () => ModuleDispatch::call($c, 'share', M\ShareProvider::class, fn () => 1, $thunk)));
     assertEqual(0, $built, 'not built when unlicensed');
     ModuleRegistry::reset();
-    useModule('share', L1Share::class);
+    useModule('share', L2Share::class);
     $c = ctx($dm, $meta, $secret); // the licence is cached per request context
-    ModuleDispatch::call($c, 'share', M\ShareProvider::class, 'listShares', fn () => 1, fn () => 1, $thunk);
+    ModuleDispatch::call($c, 'share', M\ShareProvider::class, fn () => 1, $thunk);
     assertEqual(1, $built, 'built once the gate passed');
 });
 
-test('intake send_now: the transport reaches a level-2 host and a level-1 module; without send_now it is null', function () use ($dm, $meta, $secret) {
+test('intake send_now: the transport reaches the level-2 host; without send_now it is null', function () use ($dm, $meta, $secret) {
     $_ENV['FLUXFILES_MAIL_TRANSPORT'] = 'log';
     try {
-        foreach (['L2Intake', 'L1Intake'] as $cls) {
+        foreach (['L2Intake'] as $cls) {
             foreach ([true, false] as $sendNow) {
                 ModuleRegistry::reset();
                 Rec::$calls = [];
@@ -530,7 +524,7 @@ test('intake send_now: the transport reaches a level-2 host and a level-1 module
                 useModule('intake', $cls);
                 $c = ctx($dm, $meta, $secret);
                 withBody(['path' => 'in', 'request' => ['send_now' => $sendNow]], fn () => SharingHandlers::intake($c));
-                $got = $cls === 'L2Intake' ? Rec::$mailer : Rec::$calls[0][1][5];
+                $got = Rec::$mailer;
                 assertEqual($sendNow, $got !== null, "{$cls} send_now={$sendNow}");
             }
         }
@@ -539,14 +533,16 @@ test('intake send_now: the transport reaches a level-2 host and a level-1 module
     }
 });
 
-// ── the level-1 branches are counted ──────────────────────────────────────
+// ── no level-1 branch is left ─────────────────────────────────────────────
 
-test('level-1 branches carry the marker and the count is pinned (delete them all in 2.0)', function () {
-    $n = 0;
-    foreach (glob(__DIR__ . '/../../api/Http/Handlers/*.php') as $f) {
-        $n += substr_count((string) file_get_contents($f), '// level-1, remove in 2.0');
+test('no level-1 marker is left in core, and the dispatch signatures carry no by-name closure', function () {
+    foreach (['api/Http/Handlers', 'api'] as $dir) {
+        foreach (glob(__DIR__ . '/../../' . $dir . '/*.php') as $f) {
+            assertTrue(!str_contains((string) file_get_contents($f), '// level-1, remove in 2.0'), basename($f) . ' still has a level-1 marker');
+        }
     }
-    assertEqual(3, $n, 'markers in api/Http/Handlers (ModuleDispatch call + server + virus). Update when a call site moves');
+    $m = new ReflectionMethod(ModuleDispatch::class, 'call');
+    assertEqual(['c', 'id', 'interface', 'viaHost', 'mailer'], array_map(fn ($p) => $p->getName(), $m->getParameters()));
 });
 
 echo "\n";

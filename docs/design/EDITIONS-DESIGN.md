@@ -35,9 +35,9 @@ them together, and `agency` survived in all of them although no plan ever sold i
 ## `agency`
 
 It never had a plan and granted exactly what `pro` grants. In 1.x it stays as a deprecated alias of
-`pro` and warns (`E_USER_DEPRECATED`, `console.warn` once per process, `DeprecationWarning`). The 2.0
-majors (core, Laravel, node, python) drop it from `deprecated_aliases`; an unknown edition then
-throws as any typo does.
+`pro` and warned (`E_USER_DEPRECATED`, `console.warn` once per process, `DeprecationWarning`). The 2.0
+majors (core, Laravel, node, python) dropped it: `deprecated_aliases` is empty, and `agency` now
+throws as any unknown edition does. The alias mechanism stays (empty) for a future deprecation.
 
 ## The shared token builder
 

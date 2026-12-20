@@ -54,7 +54,7 @@ $z->open("$tmp/dl/share-1.5.0.zip", ZipArchive::CREATE | ZipArchive::OVERWRITE);
 $z->addFromString('composer.json', (string) json_encode(['name' => 'fluxfiles/share', 'version' => '1.5.0']));
 $z->addFromString('src/Marker.php', "<?php // share 1.5.0\n");
 // The class ModuleRegistry::installed() looks for: a module counts as installed when it loads.
-$z->addFromString('src/ShareModule.php', "<?php\nnamespace FluxFiles\\Share;\nfinal class ShareModule {}\n");
+$z->addFromString('src/ShareModule.php', "<?php\nnamespace FluxFiles\\Share;\nfinal class ShareModule implements \\FluxFiles\\VersionedModuleInterface { public static function id(): string { return \"share\"; } public static function claim(): string { return \"allow_share\"; } public static function coreApi(): int { return 2; } }\n");
 $z->close();
 $zip = (string) file_get_contents("$tmp/dl/share-1.5.0.zip");
 

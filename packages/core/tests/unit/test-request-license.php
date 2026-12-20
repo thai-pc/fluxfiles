@@ -64,15 +64,19 @@ $mint = static function (array $over = []) use ($b64, $SEC): string {
     return $h . '.' . $pl . '.' . $b64(sodium_crypto_sign_detached($h . '.' . $pl, $SEC));
 };
 
-final class ScanModule implements ModuleInterface {
+final class ScanModule implements \FluxFiles\VersionedModuleInterface, \FluxFiles\Module\VirusScanner
+{
+    public static function coreApi(): int { return 2; }
     public static function id(): string { return 'virus'; }
     public static function claim(): string { return 'allow_virus_scan'; }
     public function scanPath(string $p): array { return ['clean' => true]; }
 }
-final class DlpFake implements ModuleInterface {
+final class DlpFake implements \FluxFiles\VersionedModuleInterface, \FluxFiles\Module\DlpScanner
+{
+    public static function coreApi(): int { return 2; }
     public static function id(): string { return 'dlp'; }
     public static function claim(): string { return 'allow_dlp_scan'; }
-    public function scanPath(string $p, $e = null, $m = null): array { return ['clean' => true]; }
+    public function scanPath(string $p, ?array $e, float $m): array { return ['clean' => true]; }
 }
 final class Counting implements LicenseCheckInterface {
     public function __construct(public int $calls = 0) {}
@@ -240,7 +244,10 @@ function codeOnly(string $file): string {
     return $out;
 }
 
-final class WebhookFake implements ModuleInterface {
+final class WebhookFake implements \FluxFiles\VersionedModuleInterface, \FluxFiles\Module\WebhookEvents
+{
+    public static function coreApi(): int { return 2; }
+    public function dispatchWithHost(\FluxFiles\ModuleHost $host, string $event, array $context): void {}
     public static function id(): string { return 'webhooks'; }
     public static function claim(): string { return 'allow_webhooks'; }
 }
@@ -295,13 +302,16 @@ test('fail-closed pin: a throwing resolver through RequestLicense makes the viru
     }
 });
 
-test('webhookDispatcher() USES the RequestLicense it is given (both directions)', function () {
+test('webhookDispatcher() USES the RequestLicense it is given (both directions)', function () use ($dir) {
     ModuleRegistry::register('webhooks', WebhookFake::class);
     $key = $_ENV['FLUXFILES_LICENSE_KEY'];
     $claims = Claims::fromJwtPayload((object) ['sub' => 'u', 'allow_webhooks' => true, 'webhook_url' => 'https://example.com/h'], 'secret');
     try {
         unset($_ENV['FLUXFILES_LICENSE_KEY']);
-        assertTrue(FileManagerFactory::webhookDispatcher($claims, 's', new RequestLicense(new Counting())) !== null, 'fixed licensed, env free');
+        $dm = new DiskManager(['local' => ['driver' => 'local', 'root' => $dir]]);
+        $meta = new \FluxFiles\StorageMetadataHandler($dm);
+        $fm = new FileManager($dm, $claims, $meta);
+        assertTrue(FileManagerFactory::webhookDispatcher($claims, 's', new RequestLicense(new Counting()), $fm, $dm, $meta) !== null, 'fixed licensed, env free');
         $_ENV['FLUXFILES_LICENSE_KEY'] = $key;   // env key entitles virus+dlp, not webhooks: use NoLicense vs a licensed fixed one
         assertEqual(null, FileManagerFactory::webhookDispatcher($claims, 's', new RequestLicense(new NoLicense())), 'fixed unlicensed');
     } finally {

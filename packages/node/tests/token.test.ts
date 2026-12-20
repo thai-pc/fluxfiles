@@ -46,7 +46,7 @@ const VECTORS = JSON.parse(readFileSync(VECTORS_PATH, 'utf8')) as {
  * every boolean claim these fixtures cover.
  */
 const VALID_ROLES = ['viewer', 'editor', 'admin', 'superadmin'];
-const VALID_EDITIONS = ['free', 'pro', 'agency', 'studio', 'enterprise']; // agency: deprecated alias of pro
+const VALID_EDITIONS = ['free', 'pro', 'studio', 'enterprise'];
 
 function assertVector(v: TokenVector): void {
   // A vector naming an unknown role/edition must now throw (A-N2): a typo used to

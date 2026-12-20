@@ -187,7 +187,7 @@ test('the 4a interfaces were not extended (a method added to a released interfac
 foreach (['virus' => [Virus1::class, Virus2::class, VirusBad::class, 'allowVirusScan', NEEDLE, 'virus_detected'],
           'dlp' => [Dlp1::class, Dlp2::class, DlpBad::class, 'allowDlpScan', SSN, 'pii_detected']] as $id => [$l1, $l2, $bad, $claim, $needle, $detected]) {
     $setup = function (Claims $c) use ($claim) { $c->$claim = true; $c->dlpScanExtensions = ['txt']; $c->dlpEntityTypes = ['US_SSN']; $c->dlpMinScore = 0.7; };
-    foreach ([$l1 => 'level-1', $l2 => 'level-2'] as $class => $label) {
+    foreach ([$l2 => 'level-2'] as $class => $label) {
         test("{$id} {$label}: a clean file is written, an infected one is refused, the scanner really ran", function () use ($id, $class, $setup, $needle, $detected) {
             [$fm, , , , $root] = world([$id => $class], $setup);
             put($fm, 'ok.txt', 'fine');
@@ -198,6 +198,12 @@ foreach (['virus' => [Virus1::class, Virus2::class, VirusBad::class, 'allowVirus
             if ($id === 'dlp') { assertEqual([['US_SSN'], 0.7], [Rec::$calls[0][2], Rec::$calls[0][3]], 'the token filter reaches the module'); }
         });
     }
+    test("{$id}: a level-1 module (scanPath() but no scanner interface) is refused 501 module_update_required, never called", function () use ($id, $l1, $setup) {
+        [$fm, , , , $root] = world([$id => $l1], $setup);
+        assertEqual([501, 'module_update_required'], refused(fn () => put($fm, 'x.txt', 'harmless')));
+        assertTrue(!file_exists($root . '/x.txt'), 'the unscanned file was NOT stored');
+        assertEqual([], Rec::$calls);
+    });
     test("{$id}: an installed, licensed, claim-on module that cannot scan REFUSES the write (501), never skips the scan", function () use ($id, $bad, $setup) {
         [$fm, , , , $root] = world([$id => $bad], $setup);
         assertEqual([501, 'module_update_required'], refused(fn () => put($fm, 'x.txt', 'harmless')));
@@ -230,44 +236,37 @@ function versionRun(string $class, bool $versioning = true): array {
 /** The observed file state, without the instance tags. */
 function observed(array $calls): array { return array_values(array_filter($calls, fn ($e) => $e[0] !== 'ids')); }
 
-test('versioning level-1 vs level-2: same events and order relative to the write, same core instances', function () {
-    [$one, $c1, $dm1, $meta1] = versionRun(Ver1::class);
-    Rec::$calls = [];
+test('versioning: events and order relative to the write, and the request instances the host carries', function () {
     [$two, $c2, $dm2, $meta2, $fm2] = versionRun(Ver2::class);
-    foreach ([[$one, $c1, $dm1, $meta1, null], [$two, $c2, $dm2, $meta2, $fm2]] as [$calls, $c, $dm, $meta, $fm]) {
-        foreach ($calls as $e) {
-            if ($e[0] !== 'ids') { continue; }
-            assertTrue($e[2] === $dm, 'the request DiskManager');
-            assertTrue($e[1] === null || $e[1] === $c, 'the request Claims');
-            assertTrue($e[3] === null || $e[3] === $meta, 'the request metadata repository');
-            assertTrue($fm === null || $e[5] === $fm, 'the request FileManager');
-            assertEqual('local', $e[4]);
-        }
+    foreach ($two as $e) {
+        if ($e[0] !== 'ids') { continue; }
+        assertTrue($e[2] === $dm2, 'the request DiskManager');
+        assertTrue($e[1] === null || $e[1] === $c2, 'the request Claims');
+        assertTrue($e[3] === null || $e[3] === $meta2, 'the request metadata repository');
+        assertTrue($e[5] === $fm2, 'the request FileManager');
+        assertEqual('local', $e[4]);
     }
-    assertEqual(observed($one), observed($two), 'level 2 sees what level 1 sees');
     assertEqual([['keep', 'a.txt', 'v1'], ['move', 'a.txt', null], ['to', 'b.txt', true], ['purge', 'b.txt', 'v2']], observed($two),
         'keep runs BEFORE the overwrite lands; move after the rename (source gone); purge before the delete');
     assertEqual(3, count(array_filter($two, fn ($e) => $e[0] === 'ids')), 'keep, move and purge each got a host');
 });
 
-test('versioning: a token without allow_versioning still gets the passive purger/mover (and no keeper) at both levels', function () {
-    foreach ([Ver1::class, Ver2::class] as $class) {
+test('versioning: a token without allow_versioning still gets the passive purger/mover (and no keeper)', function () {
+    Rec::$calls = [];
+    [$calls] = versionRun(Ver2::class, false);
+    assertEqual([['move', 'a.txt', null], ['to', 'b.txt', true], ['purge', 'b.txt', 'v2']], observed($calls));
+});
+
+test('versioning: a level-1 module (even one implementing VersionHooks without a level) gets no hooks and the write still works', function () {
+    foreach ([Ver1::class, Ver1NoMove::class, VerUnversioned::class] as $class) {
         Rec::$calls = [];
-        [$calls] = versionRun($class, false);
-        assertEqual([['move', 'a.txt', null], ['to', 'b.txt', true], ['purge', 'b.txt', 'v2']], observed($calls), $class);
+        [$fm] = world(['versioning' => $class]);
+        $w = $fm->wiring();
+        assertEqual([null, null, null], [$w['versionKeeper'], $w['versionPurger'], $w['versionMover']], $class);
+        put($fm, 'a.txt', 'v1');
+        put($fm, 'a.txt', 'v2');
+        assertEqual([], Rec::$calls, $class . ': the module was never called');
     }
-});
-
-test('versioning: an older level-1 module without move() keeps keep+purge and gets no mover', function () {
-    [$fm] = world(['versioning' => Ver1NoMove::class]);
-    $w = $fm->wiring();
-    assertTrue(is_callable($w['versionKeeper']) && is_callable($w['versionPurger']));
-    assertEqual(null, $w['versionMover']);
-});
-
-test('versioning: a class that implements VersionHooks but declares no level stays on the by-name path', function () {
-    [$calls] = versionRun(VerUnversioned::class);
-    assertTrue(in_array(['by-name keep'], $calls, true) && !in_array(['WRONG PATH'], $calls, true));
 });
 
 // ── webhook dispatch ───────────────────────────────────────────────────────
@@ -277,24 +276,19 @@ function hookClaims(): Claims {
     $c->webhookUrl = 'https://example.com/hook';
     return $c;
 }
-test('webhook level-1 vs level-2: same event, context, secret and claims; level 2 gets a host', function () {
+test('webhook: the module gets the event, context, secret and the request Claims, and a host', function () {
     $secret = str_repeat('w', 40);
-    $out = [];
-    foreach ([Wh1::class, Wh2::class] as $class) {
-        Rec::$calls = [];
-        [$fm, , $dm, $meta] = world([]);
-        ModuleRegistry::register('webhooks', $class);
-        $c = hookClaims();
-        $fm = FileManagerFactory::wire(new FileManager($dm, $c, $meta), $c, $dm, $meta, $secret, null, new RequestLicense(new LicAll()));
-        $d = FileManagerFactory::webhookDispatcher($c, $secret, new RequestLicense(new LicAll()), $fm, $dm, $meta);
-        assertTrue(is_callable($d));
-        $d('upload', ['disk' => 'local', 'path' => 'a.txt']);
-        assertEqual(1, count(Rec::$calls));
-        assertTrue(Rec::$calls[0][4] === $c, 'the request Claims');
-        $out[] = array_slice(Rec::$calls[0], 0, 4);
-    }
-    assertEqual($out[0], $out[1]);
-    assertEqual(['wh', 'upload', ['disk' => 'local', 'path' => 'a.txt'], $secret], $out[1]);
+    Rec::$calls = [];
+    [$fm, , $dm, $meta] = world([]);
+    ModuleRegistry::register('webhooks', Wh2::class);
+    $c = hookClaims();
+    $fm = FileManagerFactory::wire(new FileManager($dm, $c, $meta), $c, $dm, $meta, $secret, null, new RequestLicense(new LicAll()));
+    $d = FileManagerFactory::webhookDispatcher($c, $secret, new RequestLicense(new LicAll()), $fm, $dm, $meta);
+    assertTrue(is_callable($d));
+    $d('upload', ['disk' => 'local', 'path' => 'a.txt']);
+    assertEqual(1, count(Rec::$calls));
+    assertTrue(Rec::$calls[0][4] === $c, 'the request Claims');
+    assertEqual(['wh', 'upload', ['disk' => 'local', 'path' => 'a.txt'], $secret], array_slice(Rec::$calls[0], 0, 4));
 });
 test('webhook: a level-2 module is called through its interface (not by name) when core passes its host inputs', function () {
     [$fm, , $dm, $meta] = world([]);
@@ -304,16 +298,12 @@ test('webhook: a level-2 module is called through its interface (not by name) wh
     FileManagerFactory::webhookDispatcher($c, 'k', new RequestLicense(new LicAll()), $fm, $dm, $meta)('delete', []);
     assertEqual('wh', Rec::$calls[0][0]);
 });
-test('webhook: an adapter that passes no FileManager still dispatches by name; a module without that wrapper is a quiet no-op', function () {
+test('webhook: a caller that passes no FileManager gets no dispatcher (no by-name path any more)', function () {
     ModuleRegistry::register('webhooks', Wh2::class);
     ModuleRegistry::setLicenseResolver(static fn () => new LicAll());
     $c = hookClaims();
-    FileManagerFactory::webhookDispatcher($c, 'k', new RequestLicense(new LicAll()))('upload', []);
-    assertEqual([['wh by name', 'upload']], Rec::$calls);
-    Rec::$calls = [];
-    ModuleRegistry::register('webhooks', Wh2NoWrapper::class);
-    FileManagerFactory::webhookDispatcher($c, 'k', new RequestLicense(new LicAll()))('upload', []);
-    assertEqual([], Rec::$calls, 'best-effort: never throws');
+    assertEqual(null, FileManagerFactory::webhookDispatcher($c, 'k', new RequestLicense(new LicAll())));
+    assertEqual([], Rec::$calls, 'nothing dispatched');
 });
 test('webhook: index.php fires the dispatcher AFTER the response is flushed (at-most-once, no retry/queue)', function () {
     $src = (string) file_get_contents(__DIR__ . '/../../api/index.php');
@@ -383,7 +373,7 @@ foreach (['virus' => [VirusP1::class, VirusP2::class, 'allowVirusScan', 'virus_d
         ['false', false, true, [400, 'invalid_param']],
         ['a string', 'clean', true, [400, 'invalid_param']],
     ];
-    foreach ([[$p1, 'level-1'], [$p2, 'level-2']] as [$class, $label]) {
+    foreach ([[$p2, 'level-2']] as [$class, $label]) {
         test("{$id} {$label}: every failed or malformed scan result refuses the write and stores nothing", function () use ($id, $class, $label, $setup, $cases) {
             foreach ($cases as [$name, $verdict, $l1only, $want]) {
                 if ($l1only && $label === 'level-2') { continue; } // the interface's `: array` forbids returning it
@@ -398,11 +388,11 @@ foreach (['virus' => [VirusP1::class, VirusP2::class, 'allowVirusScan', 'virus_d
             assertTrue(file_exists($root . '/v.txt'), 'control: a literal clean=true verdict stores the file');
         });
     }
-    foreach ([$arity => 'too many required parameters (501)', $type => 'a wrong parameter type (still a refusal)'] as $class => $what) {
-        test("{$id} level-1 module with {$what}: refused, the file is not stored and no scan is skipped", function () use ($id, $class, $setup, $arity) {
+    foreach ([$arity => 'too many required parameters', $type => 'a wrong parameter type', $p1 => 'no scanner interface'] as $class => $what) {
+        test("{$id} level-1 module with {$what}: refused 501, the file is not stored and no scan is skipped", function () use ($id, $class, $setup, $arity) {
             [$fm, , , , $root] = world([$id => $class], $setup);
             $got = answered(fn () => put($fm, 'w.txt', 'harmless'));
-            assertEqual($class === $arity ? [501, 'module_update_required'] : [400, 'invalid_param'], $got);
+            assertEqual([501, 'module_update_required'], $got);
             assertTrue(!file_exists($root . '/w.txt'));
             assertEqual([], Rec::$calls);
         });
@@ -426,7 +416,7 @@ function captureLog(callable $fn): array {
     try { $fn(); } finally { \FluxFiles\Log::setSink(null); }
     return $lines;
 }
-foreach ([WhBoom1::class => 'level-1', WhBoom2::class => 'level-2'] as $class => $label) {
+foreach ([WhBoom2::class => 'level-2'] as $class => $label) {
     test("webhook {$label}: a module that throws is logged and swallowed (no retry, the request is not broken)", function () use ($class) {
         [$fm, , $dm, $meta] = world([]);
         ModuleRegistry::register('webhooks', $class);
@@ -438,41 +428,44 @@ foreach ([WhBoom1::class => 'level-1', WhBoom2::class => 'level-2'] as $class =>
         assertTrue(count($lines) === 1 && str_contains($lines[0], 'webhook dispatch failed'), 'logged: ' . json_encode($lines));
     });
 }
-test('webhook: a level-2-only module reached by an adapter (no host) warns once an hour, and stays a no-op', function () {
-    @unlink(warnMarker('webhooks-no-dispatch'));
+test('webhook: a caller that gives no host inputs warns once an hour, and gets no dispatcher', function () {
+    @unlink(warnMarker('webhooks-no-host'));
     ModuleRegistry::register('webhooks', Wh2NoWrapper::class);
-    $d = FileManagerFactory::webhookDispatcher(hookClaims(), 'k', new RequestLicense(new LicAll()));
-    $lines = captureLog(function () use ($d) { $d('upload', []); $d('delete', []); });
+    $got = [];
+    $lines = captureLog(function () use (&$got) {
+        $got[] = FileManagerFactory::webhookDispatcher(hookClaims(), 'k', new RequestLicense(new LicAll()));
+        $got[] = FileManagerFactory::webhookDispatcher(hookClaims(), 'k', new RequestLicense(new LicAll()));
+    });
+    assertEqual([null, null], $got);
     assertEqual([], Rec::$calls);
     assertEqual(1, count($lines), 'throttled to one line: ' . json_encode($lines));
-    assertTrue(str_contains($lines[0], 'no by-name dispatch'));
-    @unlink(warnMarker('webhooks-no-dispatch'));
+    assertTrue(str_contains($lines[0], 'no ModuleHost inputs'));
+    @unlink(warnMarker('webhooks-no-host'));
 });
 
 // ── versioning: an old level-1 module without keep/purge ──────────────────
 final class VerNoKeep implements ModuleInterface {
     public static function id(): string { return 'versioning'; } public static function claim(): string { return 'allow_versioning'; }
 }
-test('versioning level-1 without keep()/purge(): the write still succeeds and the log line is rate-limited', function () {
-    @unlink(warnMarker('versioning-no-keep')); @unlink(warnMarker('versioning-no-purge'));
+test('versioning level-1: the write still succeeds and the log line is rate-limited', function () {
+    @unlink(warnMarker('versioning-level1'));
+    $lines = captureLog(function () { world(['versioning' => VerNoKeep::class]); world(['versioning' => VerNoKeep::class]); });
+    assertEqual(1, count(array_filter($lines, fn ($l) => str_contains($l, 'removed module API level 1'))), json_encode($lines));
     [$fm, , , , $root] = world(['versioning' => VerNoKeep::class]);
-    $lines = captureLog(function () use ($fm) {
-        put($fm, 'a.txt', 'v1'); put($fm, 'a.txt', 'v2'); put($fm, 'a.txt', 'v3');
-        $fm->delete('local', 'a.txt');
-    });
-    assertEqual(1, count(array_filter($lines, fn ($l) => str_contains($l, 'no keep()'))), json_encode($lines));
-    assertEqual(1, count(array_filter($lines, fn ($l) => str_contains($l, 'no purge()'))), json_encode($lines));
-    @unlink(warnMarker('versioning-no-keep')); @unlink(warnMarker('versioning-no-purge'));
+    put($fm, 'a.txt', 'v1'); put($fm, 'a.txt', 'v2');
+    $fm->delete('local', 'a.txt');
+    assertTrue(!file_exists($root . '/a.txt'), 'the writes and the delete went through');
+    @unlink(warnMarker('versioning-level1'));
 });
 
 // ── structure ──────────────────────────────────────────────────────────────
-test('FileManagerFactory names no module class and probes nothing with method_exists; level-1 branches are marked and counted', function () {
+test('FileManagerFactory names no module class and probes nothing with method_exists; no level-1 branch is left', function () {
     $raw = (string) file_get_contents(__DIR__ . '/../../api/FileManagerFactory.php');
     $code = preg_replace('#/\*.*?\*/#s', '', $raw);
     $code = preg_replace('#^\s*//[^\n]*$#m', '', $code);
     assertEqual(0, substr_count($code, 'method_exists('), 'the move probe is gone');
     assertEqual(0, preg_match('~\\\\FluxFiles\\\\(Virus|Dlp|Versioning|Webhooks)\\\\~', $code), 'no module class by name');
-    assertEqual(4, substr_count($raw, '// level-1, remove in 2.0'), 'webhook, versioning, virus, dlp');
+    assertEqual(0, substr_count($raw, '// level-1, remove in 2.0'), 'no level-1 marker is left');
 });
 
 echo "\n";

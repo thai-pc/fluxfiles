@@ -404,7 +404,7 @@ array_walk_recursive($rowsOther, static function (&$v) { if ($v === 'local') { $
 function runParity(array $rows, string $tag, DiskManager $dm, $meta, string $secret, ?Claims $claims, bool $scoped): void {
     foreach ($rows as [$label, $handler, $id, $get, $body, $v1, $v2]) {
         if ($scoped && $label === 'auditPurge') { continue; } // admin-only: refused for a scoped token (tested below)
-        foreach ([1 => [$v1, 'L1'], 2 => [$v2, 'L2']] as $level => [$expect, $prefix]) {
+        foreach ([2 => [$v2, 'L2']] as $level => [$expect, $prefix]) {
             ModuleRegistry::reset();
             Rec::$calls = [];
             useModule($id, $prefix . ($id === 'legal-hold' ? 'LegalHold' : 'AuditExport'));
@@ -422,7 +422,7 @@ function runParity(array $rows, string $tag, DiskManager $dm, $meta, string $sec
     }
 }
 
-test('parity: every compliance route hands a level-1 and a level-2 module the same request values (disk local, unscoped token)', function () use ($rows, $dm, $meta, $secret) {
+test('parity: every compliance route hands a level-2 module the request values it needs (disk local, unscoped token)', function () use ($rows, $dm, $meta, $secret) {
     assertEqual(11, count($rows));
     runParity($rows, 'local', $dm, $meta, $secret, null, false);
 });
@@ -448,10 +448,10 @@ test('a level-2 module with ONLY the new interfaces works on every route (no lev
     }
 });
 
-test('a class that implements the interface without declaring level 2 stays on the by-name path', function () use ($dm, $meta, $secret) {
+test('a class that implements the interface without declaring level 2 is refused (no by-name path any more)', function () use ($dm, $meta, $secret) {
     useModule('legal-hold', UnversionedHold::class);
-    withBody(['disk' => 'local', 'path' => 'a', 'reason' => 'r'], fn () => ComplianceHandlers::hold(ctx($dm, $meta, $secret)));
-    assertEqual([['by-name']], Rec::$calls);
+    assertEqual('module_update_required', apiCode(fn () => withBody(['disk' => 'local', 'path' => 'a', 'reason' => 'r'], fn () => ComplianceHandlers::hold(ctx($dm, $meta, $secret)))));
+    assertEqual([], Rec::$calls);
 });
 
 // ── 501 / 402 / 403 ───────────────────────────────────────────────────────
@@ -475,12 +475,11 @@ test('retention/fixity keep their level-1 gate: the released interface, not just
     assertEqual([], Rec::$calls, 'no module method ran');
 });
 
-test('a level-1 fixity without $rebaseline still refuses rebaseline with 501 and runs without it', function () use ($dm, $meta, $secret) {
+test('a level-1 fixity module is refused, with or without $rebaseline', function () use ($dm, $meta, $secret) {
     useModule('audit-export', OldFixity::class);
     assertEqual('module_update_required', apiCode(fn () => withBody(['disk' => 'local', 'rebaseline' => true], fn () => ComplianceHandlers::fixityCheck(ctx($dm, $meta, $secret)))));
+    assertEqual('module_update_required', apiCode(fn () => withBody(['disk' => 'local'], fn () => ComplianceHandlers::fixityCheck(ctx($dm, $meta, $secret)))));
     assertEqual([], Rec::$calls);
-    withBody(['disk' => 'local'], fn () => ComplianceHandlers::fixityCheck(ctx($dm, $meta, $secret)));
-    assertEqual([['ran']], Rec::$calls);
 });
 
 test('the gate runs first on every route: not installed 501, unlicensed 402, claim 403; no module code runs', function () use ($rows, $dm, $meta, $secret) {
@@ -564,13 +563,13 @@ test('purge and verify are admin-only: a path-scoped token is refused 403 before
     assertEqual([], Rec::$calls);
 });
 
-test('a live retention sweep writes one retention_<action> audit line per trashed/deleted item (both levels, scoped key); a dry run writes none', function () use ($dm, $meta, $secret) {
+test('a live retention sweep writes one retention_<action> audit line per trashed/deleted item (scoped key); a dry run writes none', function () use ($dm, $meta, $secret) {
     $items = [
         ['path' => 'old/a.txt', 'action' => 'trash', 'age_days' => 40, 'result' => 'trashed'],
         ['path' => 'old/b.txt', 'action' => 'delete', 'age_days' => 90, 'result' => 'deleted'],
         ['path' => 'old/c.txt', 'action' => 'trash', 'age_days' => 41, 'result' => 'held'],
     ];
-    foreach (['L1LegalHold', 'L2LegalHold'] as $cls) {
+    foreach (['L2LegalHold'] as $cls) {
         foreach ([false, true] as $dry) {
             ModuleRegistry::reset();
             useModule('legal-hold', $cls);
@@ -622,38 +621,27 @@ test('ModuleHost::auditEntries enforces the audit permission itself (a read-only
 
 // ── SSO: pre-auth ──────────────────────────────────────────────────────────
 
-test('sso: server() returns a level-2 module and a level-1 module; bare/partial modules are 501, never a fatal', function () {
+test('sso: server() returns a level-2 module; level-1, bare and partial modules are 501, never a fatal', function () {
     $lic = new LicAll();
-    foreach ([[L2Sso::class, 'login'], [L1Sso::class, 'callback'], [L1Sso::class, 'exchange'], [PartialSso::class, 'login']] as [$cls, $method]) {
-        ModuleRegistry::reset();
-        ModuleRegistry::register('sso', $cls);
-        assertTrue(ModuleDispatch::server('sso', M\SsoProvider::class, $method, $lic) instanceof $cls, "{$cls}::{$method}");
-    }
-    foreach ([[BareSso::class, 'login'], [PartialSso::class, 'callback'], [PartialSso::class, 'exchange']] as [$cls, $method]) {
-        ModuleRegistry::reset();
-        ModuleRegistry::register('sso', $cls);
-        assertEqual('module_update_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, $method, $lic)), "{$cls}::{$method}");
-    }
-});
-
-test('sso: server() judges the level: an interface at level 1 is held to the callable check; a private method is 501', function () {
-    $lic = new LicAll();
-    ModuleRegistry::register('sso', UnversionedSso::class);
-    assertTrue(ModuleDispatch::server('sso', M\SsoProvider::class, 'exchange', $lic) instanceof UnversionedSso);
     ModuleRegistry::reset();
-    ModuleRegistry::register('sso', PrivateSso::class);
-    assertEqual('module_update_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, 'login', $lic)));
+    ModuleRegistry::register('sso', L2Sso::class);
+    assertTrue(ModuleDispatch::server('sso', M\SsoProvider::class, $lic) instanceof L2Sso);
+    foreach ([L1Sso::class, UnversionedSso::class, PrivateSso::class, BareSso::class, PartialSso::class] as $cls) {
+        ModuleRegistry::reset();
+        ModuleRegistry::register('sso', $cls);
+        assertEqual('module_update_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, $lic)), $cls);
+    }
 });
 
 test('sso: server() keeps layers 1+2 (501 not installed, 402 unlicensed) and refuses a newer API level', function () {
-    assertEqual('module_not_installed', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, 'login', new LicAll())));
+    assertEqual('module_not_installed', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, new LicAll())));
     ModuleRegistry::register('sso', L2Sso::class);
-    assertEqual('license_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, 'login', new LicNone())));
+    assertEqual('license_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, new LicNone())));
 });
 
 test('sso: a module built for a newer API level is refused by the server gate', function () {
     ModuleRegistry::register('sso', SsoFuture::class);
-    assertEqual('core_update_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, 'login', new LicAll())));
+    assertEqual('core_update_required', apiCode(fn () => ModuleDispatch::server('sso', M\SsoProvider::class, new LicAll())));
 });
 
 test('sso: index.php keeps its order per route: SSO_ENABLED, rate limit, gate, module call; the module is never touched earlier', function () {
@@ -664,7 +652,7 @@ test('sso: index.php keeps its order per route: SSO_ENABLED, rate limit, gate, m
         $order = [
             strpos($body, "FLUXFILES_SSO_ENABLED'] ?? '') !== 'true'"),
             strpos($body, "ff_sso_rate_limit('{$method}')"),
-            strpos($body, "ModuleDispatch::server('sso', \\FluxFiles\\Module\\SsoProvider::class, '{$method}'"),
+            strpos($body, "ModuleDispatch::server('sso', \\FluxFiles\\Module\\SsoProvider::class, "),
             strpos($body, "\$module->{$method}("),
         ];
         assertTrue(!in_array(false, $order, true), "{$fn}: all four steps present");
@@ -683,12 +671,10 @@ test('ComplianceHandlers no longer calls a module by name or resolves it itself,
     assertEqual(0, substr_count($src, 'new \\FluxFiles\\RequestLicense'), 'the request licence, never a fresh one');
 });
 
-test('level-1 branches carry the marker and the count is pinned (delete them all in 2.0)', function () {
-    $n = 0;
+test('no level-1 marker is left in the handlers', function () {
     foreach (glob(__DIR__ . '/../../api/Http/Handlers/*.php') as $f) {
-        $n += substr_count((string) file_get_contents($f), '// level-1, remove in 2.0');
+        assertTrue(!str_contains((string) file_get_contents($f), '// level-1, remove in 2.0'), basename($f));
     }
-    assertEqual(3, $n, 'ModuleDispatch::call + ::server + virus scan');
 });
 
 echo "\n";

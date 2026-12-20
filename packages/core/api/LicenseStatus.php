@@ -21,28 +21,6 @@ namespace FluxFiles;
 final class LicenseStatus
 {
     /**
-     * Each module's token claim; null when it is switched on server-side (SSO: FLUXFILES_SSO_ENABLED).
-     *
-     * @deprecated Derived from the ClaimRegistry table, which build() now reads (ClaimRegistry::moduleGate()).
-     *             Kept through 1.x for callers outside core; removed in 2.0.
-     */
-    public const MODULE_CLAIMS = [
-        'share'        => 'allow_share',
-        'intake'       => 'allow_intake',
-        'versioning'   => 'allow_versioning',
-        'webhooks'     => 'allow_webhooks',
-        'ai'           => 'allow_ai_vision',
-        'ocr'          => 'allow_ocr',
-        'virus'        => 'allow_virus_scan',
-        'backup'       => 'allow_backup',
-        'c2pa'         => 'allow_c2pa',
-        'audit-export' => 'allow_audit_export',
-        'sso'          => null,
-        'dlp'          => 'allow_dlp_scan',
-        'legal-hold'   => 'allow_legal_hold',
-    ];
-
-    /**
      * @param array<string,mixed>|null $env defaults to $_ENV
      * @return array<string,mixed>
      */

@@ -41,7 +41,9 @@ final class FakeLicense implements LicenseCheckInterface {
     public function info(): array { return ['edition' => 'fake', 'status' => $this->status, 'modules' => $this->modules]; }
 }
 
-final class SeamModule implements ModuleInterface {
+final class SeamModule implements \FluxFiles\VersionedModuleInterface
+{
+    public static function coreApi(): int { return 2; }
     public static function id(): string { return 'seam'; }
     public static function claim(): string { return ''; }
 }

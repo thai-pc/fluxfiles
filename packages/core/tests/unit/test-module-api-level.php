@@ -78,17 +78,20 @@ $refusal = static function (callable $call): ?ApiException {
 
 echo "\n{$cyan}══ Module API level ══{$reset}\n\n";
 
-test('core runs level 1 (until 2.0) and its own level', function () {
+test('core runs its own level only: level 1 ended in 2.0', function () {
     assertEqual(2, ModuleHost::API, 'current level');
-    assertEqual(true, ModuleRegistry::apiSupported(1), 'level 1 still runs before 2.0');
+    assertEqual(2, ModuleHost::API_MIN, 'lowest level');
+    assertEqual(false, ModuleRegistry::apiSupported(1), 'level 1 no longer runs');
     assertEqual(true, ModuleRegistry::apiSupported(ModuleHost::API));
     assertEqual(false, ModuleRegistry::apiSupported(ModuleHost::API + 1));
 });
 
-test('an unversioned module is level 1 and passes every gate', function () use ($gates, $refusal) {
+test('an unversioned module is level 1 and is refused on every gate: 501 module_update_required', function () use ($gates, $refusal) {
     assertEqual(1, ModuleRegistry::apiLevel('fflv1'));
     foreach ($gates('fflv1') as $name => $call) {
-        assertEqual(null, $refusal($call), $name);
+        $e = $refusal($call);
+        assertEqual(501, $e?->getHttpCode(), $name);
+        assertEqual('module_update_required', $e?->getErrorCode(), $name);
     }
 });
 
@@ -120,7 +123,7 @@ test('the licence panel names the step: update the module, or update core', func
     foreach (LicenseStatus::build($lic, null, [])['modules'] as $m) {
         $next[$m['id']] = [$m['next'], $m['api_level']];
     }
-    assertEqual([null, 1], $next['fflv1']);
+    assertEqual(['update', 1], $next['fflv1']);
     assertEqual([null, ModuleHost::API], $next['fflv2']);
     assertEqual(['core', ModuleHost::API + 1], $next['fflv9']);
     assertEqual(['update', ModuleHost::API_MIN - 1], $next['fflv0']);

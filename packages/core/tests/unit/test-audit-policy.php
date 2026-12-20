@@ -166,13 +166,13 @@ test('fixity_rebaseline and fixity_check are the only fixity route actions (rout
     assertEqual('fixity_check', AuditPolicy::resolveAction('/api/fm/fixity/check'));
 });
 
-test('fixity route wiring: 5th-arg rebaseline, reflection 501, fixity_rebaseline audit', function () {
+test('fixity route wiring: rebaseline reaches the module, fixity_rebaseline audit', function () {
     // The route's handler (route manifest stage 3: served by Http\Handlers, not index.php).
     $src = (string) file_get_contents(__DIR__ . '/../../api/Http/Handlers/ComplianceHandlers.php');
     $pos = strpos($src, '// POST /api/fm/fixity/check');
     assertTrue($pos !== false, 'route present');
     $route = substr($src, $pos, 3500);
-    foreach (["'rebaseline'", 'ReflectionMethod', 'getNumberOfParameters() < 5', "'module_update_required'", "'fixity_rebaseline'", "scopePath('')"] as $needle) {
+    foreach (["'rebaseline'", 'runFixityCheckWithHost', "'fixity_rebaseline'", "scopePath('')"] as $needle) {
         assertTrue(strpos($route, $needle) !== false, "route contains {$needle}");
     }
 });

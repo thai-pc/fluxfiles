@@ -82,9 +82,8 @@ final class ComplianceHandlers
             'actor'  => $_GET['actor'] ?? null,
         ];
         $format = (string) ($_GET['format'] ?? 'ndjson');
-        ModuleDispatch::call($c, 'audit-export', \FluxFiles\Module\AuditExportProvider::class, 'export',
-            static fn ($m, $host) => $m->exportWithHost($host, $filters, $format),
-            static fn ($m) => $m->export($c->auditLog, $claims, $filters, $format));
+        ModuleDispatch::call($c, 'audit-export', \FluxFiles\Module\AuditExportProvider::class,
+            static fn ($m, $host) => $m->exportWithHost($host, $filters, $format));
     }
 
     /**
@@ -109,10 +108,8 @@ final class ComplianceHandlers
         // Fail safe: only an explicit false (false, int 0, or the string 0/false/no/off) runs live; anything else is a dry run.
         $dryRun = !(($raw = $body['dry_run'] ?? true) === false || $raw === 0 || (is_string($raw) && in_array(strtolower(trim($raw, " \t\n\r")), ['0', 'false', 'no', 'off'], true)));
         // The module owns the sweep; core carries no fallback (an old module gets 501 module_update_required).
-        $report = ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\RetentionProvider::class, 'runRetention',
-            static fn ($m, $host) => $m->runRetentionWithHost($host, $disk, $dryRun),
-            static fn ($m) => $m->runRetention($fm, $disk, $dryRun),
-            legacyInterface: \FluxFiles\RetentionProviderInterface::class);
+        $report = ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\RetentionProvider::class,
+            static fn ($m, $host) => $m->runRetentionWithHost($host, $disk, $dryRun));
         if (!$dryRun) {
             foreach ($report['items'] as $it) {
                 if (in_array($it['result'], ['trashed', 'deleted'], true)) {
@@ -157,15 +154,8 @@ final class ComplianceHandlers
         // predates it must say so, not ignore it.
         $rebaseline = ($body['rebaseline'] ?? false) === true;
         $budget = 1024 * 1024 * 1024;
-        $report = ModuleDispatch::call($c, 'audit-export', \FluxFiles\Module\FixityProvider::class, 'runFixityCheck',
-            static fn ($m, $host) => $m->runFixityCheckWithHost($host, $disk, $auditRows, $budget, $rebaseline),
-            static function ($m) use ($fm, $disk, $auditRows, $budget, $rebaseline) {
-                if ($rebaseline && (new \ReflectionMethod($m, 'runFixityCheck'))->getNumberOfParameters() < 5) {
-                    throw new ApiException("The 'audit-export' module must be updated", 501, 'module_update_required', ['module' => 'audit-export']);
-                }
-                return $m->runFixityCheck($fm, $disk, $auditRows, $budget, $rebaseline);
-            },
-            legacyInterface: \FluxFiles\FixityProviderInterface::class);
+        $report = ModuleDispatch::call($c, 'audit-export', \FluxFiles\Module\FixityProvider::class,
+            static fn ($m, $host) => $m->runFixityCheckWithHost($host, $disk, $auditRows, $budget, $rebaseline));
         if (!empty($report['rebaselined'])) {
             // Wiping an invalid baseline discards evidence: always leave a trace.
             try {
@@ -241,9 +231,8 @@ final class ComplianceHandlers
         if ($before <= 0) {
             throw new ApiException('An explicit `before` cutoff (or a token audit_retention_days) is required', 400, 'audit_purge_no_cutoff');
         }
-        return ModuleDispatch::call($c, 'audit-export', \FluxFiles\Module\AuditExportProvider::class, 'purge',
-            static fn ($m, $host) => $m->purgeWithHost($host, $disk, $before),
-            static fn ($m) => $m->purge($metaRepo, $claims, $disk, $before));
+        return ModuleDispatch::call($c, 'audit-export', \FluxFiles\Module\AuditExportProvider::class,
+            static fn ($m, $host) => $m->purgeWithHost($host, $disk, $before));
     }
 
     /**
@@ -306,9 +295,8 @@ final class ComplianceHandlers
         }
         $path = (string) $b['path'];
         $reason = (string) ($b['reason'] ?? '');
-        return ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class, 'place',
-            static fn ($m, $host) => $m->placeWithHost($host, $disk, $path, $reason),
-            static fn ($m) => $m->place($metaRepo, $diskManager, $claims, $disk, $path, $reason));
+        return ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class,
+            static fn ($m, $host) => $m->placeWithHost($host, $disk, $path, $reason));
     }
 
     // POST /api/fm/hold/release
@@ -329,9 +317,8 @@ final class ComplianceHandlers
         }
         $holdId = (string) $b['hold_id'];
         $reason = (string) ($b['reason'] ?? '');
-        return ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class, 'release',
-            static fn ($m, $host) => $m->releaseWithHost($host, $disk, $holdId, $reason),
-            static fn ($m) => $m->release($metaRepo, $claims, $disk, $holdId, $reason));
+        return ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class,
+            static fn ($m, $host) => $m->releaseWithHost($host, $disk, $holdId, $reason));
     }
 
     // GET /api/fm/hold/list
@@ -347,9 +334,8 @@ final class ComplianceHandlers
             throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
         }
         $includeReleased = filter_var($_GET['include_released'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        return ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class, 'list',
-            static fn ($m, $host) => $m->listWithHost($host, $disk, $includeReleased),
-            static fn ($m) => $m->list($metaRepo, $claims, $disk, $includeReleased));
+        return ModuleDispatch::call($c, 'legal-hold', \FluxFiles\Module\LegalHoldProvider::class,
+            static fn ($m, $host) => $m->listWithHost($host, $disk, $includeReleased));
     }
 
     /**

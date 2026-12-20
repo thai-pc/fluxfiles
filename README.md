@@ -203,6 +203,7 @@ The WordPress plugin 1.3.11 bundles core 1.9.1. Full details are in the [CHANGEL
 | [Configuration reference](docs/reference/CONFIG.md) | Every token claim and environment variable |
 | [API](docs/guides/API.md) | Every route |
 | [Integration contract](docs/reference/INTEGRATION-CONTRACT.md) | What stays stable across releases, what is internal, and how breaking changes are announced |
+| [Upgrading to 2.0](docs/guides/UPGRADE-2.0.md) | What 2.0 removes (module API level 1, the `agency` alias) and what to do before upgrading |
 | [Migrating](docs/guides/MIGRATING.md) | Coming from Responsive FileManager, RichFilemanager, KCFinder, Roxy Fileman, Tiny File Manager or File Browser |
 | [All documents](docs/README.md) | Guides, references, design and security records |
 | [llms.txt](llms.txt) | For AI assistants (Claude, ChatGPT, Cursor, Copilot): install paths, packages, token example and security rules in one file, with links to the raw docs |

@@ -57,14 +57,15 @@ function byId(array $status): array
 
 // Pretend the share module is installed: any class at ModuleRegistry's map entry works.
 if (!class_exists('\\FluxFiles\\Share\\ShareModule')) {
-    eval('namespace FluxFiles\\Share; final class ShareModule {}');
+    eval('namespace FluxFiles\\Share; final class ShareModule implements \\FluxFiles\\VersionedModuleInterface { public static function id(): string { return "share"; } public static function claim(): string { return "allow_share"; } public static function coreApi(): int { return 2; } }');
 }
 
 echo "\n\033[36mLicenseStatus\033[0m\n\n";
 
 test('every registered module has a claim entry (null only for the server-side SSO switch)', function () {
-    eq(ModuleRegistry::ids(), array_keys(LicenseStatus::MODULE_CLAIMS), 'MODULE_CLAIMS must list ModuleRegistry::ids() in order');
-    eq(['sso'], array_keys(array_filter(LicenseStatus::MODULE_CLAIMS, static fn ($c) => $c === null)));
+    $gates = [];
+    foreach (ModuleRegistry::ids() as $id) { $gates[$id] = \FluxFiles\ClaimRegistry::moduleGate($id); }
+    eq(['sso'], array_keys(array_filter($gates, static fn ($c) => $c === null)));
 });
 
 test('free edition: every module needs a key first', function () {
@@ -92,7 +93,7 @@ test('without a token (the CLI), the token step is not judged', function () {
 });
 
 test('SSO follows FLUXFILES_SSO_ENABLED, not a claim', function () {
-    eval('namespace FluxFiles\\Sso; if (!class_exists(SsoModule::class)) { final class SsoModule {} }');
+    eval('namespace FluxFiles\\Sso; if (!class_exists(SsoModule::class)) { final class SsoModule implements \\FluxFiles\\VersionedModuleInterface { public static function id(): string { return "sso"; } public static function claim(): string { return ""; } public static function coreApi(): int { return 2; } } }');
     $off = byId(LicenseStatus::build(lic('enterprise', ['sso']), claims([]), []));
     eq('token', $off['sso']['next']);
     $on = byId(LicenseStatus::build(lic('enterprise', ['sso']), claims([]), ['FLUXFILES_SSO_ENABLED' => 'true']));

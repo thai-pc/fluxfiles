@@ -131,7 +131,7 @@ $gates = [];
 foreach (ModuleRegistry::ids() as $id) {
     $gates[$id] = ClaimRegistry::moduleGate($id);
 }
-check('moduleGate() equals LicenseStatus::MODULE_CLAIMS (sso is null)', $gates === LicenseStatus::MODULE_CLAIMS && $gates['sso'] === null);
+check('moduleGate(): sso is the one module with no claim (server-side switch)', $gates['sso'] === null && $gates['share'] === 'allow_share' && count(array_filter($gates, static fn ($c) => $c === null)) === 1);
 // The module -> UI-claim list ModuleRegistry::UI_CLAIMS held before the registry replaced it (order matters: it is the order unavailableFor() reports).
 $ui = [
     'share' => 'allow_share', 'intake' => 'allow_intake', 'versioning' => 'allow_versioning', 'ai' => 'allow_ai_vision', 'ocr' => 'allow_ocr',
@@ -195,7 +195,7 @@ $derived = [];
 foreach (ModuleRegistry::ids() as $id) {
     $derived[$id] = ClaimRegistry::moduleGate($id);
 }
-check('every module has an entry in the derived map and in the deprecated MODULE_CLAIMS', $derived === LicenseStatus::MODULE_CLAIMS);
+check('every module has an entry in the derived map', array_keys($derived) === ModuleRegistry::ids());
 
 // Secrets: every row is either exposed through Claims::value() or listed in SECRET_CLAIMS. A new row must be
 // added to one list on purpose; a credential, secret, key or token never goes in the exposed one.
