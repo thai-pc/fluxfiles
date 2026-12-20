@@ -127,7 +127,7 @@ These values reach an iframe `src`, an `href` or an outbound POST, so a single s
   Absent means `!isset($payload->{$name})`, which is what both `isset ? … : dflt` and `?? dflt` do today.
 - **`Claims::isAllowed($name)`** returns `ClaimRegistry::isGate($name) ? $this->{prop} : false`. Unknown names stay denied. This adds `allow_url_import`, `allow_presign_put` and `allow_chunk_upload`, which no caller passes today: the one deliberate widening, pinned by a test.
 - **`ModuleRegistry::unavailableFor()`** iterates `ClaimRegistry::uiModuleGates()`. `UI_CLAIMS` is deleted (it is private).
-- **`LicenseStatus::build()`** reads `ClaimRegistry::moduleGate($id)`. `LicenseStatus::MODULE_CLAIMS` is a public const, so it stays through 1.x, `@deprecated`, and a test asserts it equals the derived map. It is removed in 2.0.
+- **`LicenseStatus::build()`** reads `ClaimRegistry::moduleGate($id)`. `LicenseStatus::MODULE_CLAIMS` was a public const that stayed through 1.x, `@deprecated`; it was removed in 2.0.
 - **`ModuleRegistry::require()`** keeps asking the module for `claim()`, because the module owns its contract. A claim missing from the registry is denied by `isAllowed()`, as today.
 - **New `Claims::value(string $name): mixed`** reads a claim by its raw name through the registry. Modules can move to it, through `ModuleHost::claims()`, before 2.x narrows the property surface.
 

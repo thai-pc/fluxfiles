@@ -20,11 +20,10 @@ use FluxFiles\ModuleRegistry;
  * (docs/design/MODULE-CONTRACT-DESIGN.md, Transition step 5): the same dual path for the
  * routes this adapter serves itself.
  *
- *  - the module implements the route's capability interface AND declares level 2
- *    (VersionedModuleInterface) -> the level-2 closure runs with a request-scoped ModuleHost;
- *  - else it still has the level-1 method this adapter always called by name -> the by-name
- *    closure runs;
- *  - else it is too old for this route -> 501 module_update_required, never a PHP fatal.
+ *  - the module implements the route's capability interface AND declares a supported level
+ *    (VersionedModuleInterface) -> the closure runs with a request-scoped ModuleHost;
+ *  - else it is too old for this route (the removed level-1 API) -> 501 module_update_required,
+ *    never a PHP fatal.
  *
  * The 3-layer gate ({@see ModuleRegistry::require()}) runs first, exactly as before.
  *
@@ -40,35 +39,23 @@ final class ModuleBridge
      * starts its response, but the module call itself runs when the returned closure does.
      *
      * @param class-string $interface      the capability interface of this route group
-     * @param string       $legacyMethod   the level-1 method the by-name closure calls
-     * @param callable(?MailTransportInterface):ModuleHost $hostFor builds the host (level 2 only)
-     * @param callable(object,ModuleHost):mixed $viaHost  level 2
-     * @param callable(object,?MailTransportInterface):mixed $byName level 1
+     * @param callable(?MailTransportInterface):ModuleHost $hostFor builds the host
+     * @param callable(object,ModuleHost):mixed $viaHost
      * @param (callable():?MailTransportInterface)|null $mailer built only after the gate passed
-     * @param class-string|null $legacyInterface when the level-1 route was always gated by a
-     *        released interface (retention, fixity), the by-name branch needs the module to
-     *        implement it, not just to have the method
      */
     public static function prepare(
         LicenseCheckInterface $license,
         Claims $claims,
         string $id,
         string $interface,
-        string $legacyMethod,
         callable $hostFor,
         callable $viaHost,
-        callable $byName,
-        ?callable $mailer = null,
-        ?string $legacyInterface = null
+        ?callable $mailer = null
     ): \Closure {
         $module = ModuleRegistry::require($id, $license, $claims);
         $transport = $mailer === null ? null : $mailer();
         if (self::isLevel2($module, $interface)) {
             return static fn () => $viaHost($module, $hostFor($transport));
-        }
-        // level-1, remove in 2.0
-        if ($legacyInterface !== null ? $module instanceof $legacyInterface : is_callable([$module, $legacyMethod])) {
-            return static fn () => $byName($module, $transport);
         }
         throw self::tooOld($id);
     }
@@ -79,26 +66,23 @@ final class ModuleBridge
         Claims $claims,
         string $id,
         string $interface,
-        string $legacyMethod,
         callable $hostFor,
         callable $viaHost,
-        callable $byName,
-        ?callable $mailer = null,
-        ?string $legacyInterface = null
+        ?callable $mailer = null
     ): mixed {
-        return (self::prepare($license, $claims, $id, $interface, $legacyMethod, $hostFor, $viaHost, $byName, $mailer, $legacyInterface))();
+        return (self::prepare($license, $claims, $id, $interface, $hostFor, $viaHost, $mailer))();
     }
 
     /**
-     * A module whose method has the same signature at both levels (the scanners): the gate is
-     * all the dispatch needs. A module with neither the interface nor the method is 501.
+     * A module whose method takes no core service (the scanners): the gate is all the dispatch
+     * needs, but it must implement the capability interface (a pre-2.0 module is 501).
      *
      * @param class-string $interface
      */
-    public static function sameSignature(LicenseCheckInterface $license, Claims $claims, string $id, string $interface, string $method): object
+    public static function sameSignature(LicenseCheckInterface $license, Claims $claims, string $id, string $interface): object
     {
         $module = ModuleRegistry::require($id, $license, $claims);
-        if (!$module instanceof $interface && !is_callable([$module, $method])) { // level-1, remove in 2.0
+        if (!$module instanceof $interface) {
             throw self::tooOld($id);
         }
         return $module;

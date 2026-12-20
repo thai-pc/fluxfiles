@@ -53,7 +53,8 @@ final class AllLicense implements LicenseCheckInterface {
 final class Seen { public static array $calls = []; public static string $pageFile = ''; }
 
 /** A current module: implements PublicModuleInterface. */
-final class FakePublicShare implements PublicModuleInterface {
+final class FakePublicShare implements PublicModuleInterface, \FluxFiles\VersionedModuleInterface {
+    public static function coreApi(): int { return 2; }
     public static function id(): string { return 'share'; }
     public static function claim(): string { return 'allow_share'; }
     public static function pages(): array { return ['share' => Seen::$pageFile]; }

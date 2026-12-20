@@ -28,7 +28,6 @@ final class Editions
 
     /** Deprecated names that still resolve until the next major (the caller warns, see aliasOf()). */
     public const ALIASES = [
-        'agency' => 'pro',
     ];
 
     /**

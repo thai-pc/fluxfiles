@@ -15,5 +15,5 @@
       "claims": ["allow_optimize", "allow_share", "allow_intake", "allow_versioning", "allow_webhooks", "allow_ai_vision", "allow_ocr", "allow_c2pa", "allow_backup", "allow_audit_export", "allow_legal_hold"]
     }
   },
-  "deprecated_aliases": { "agency": "pro" }
+  "deprecated_aliases": {}
 }

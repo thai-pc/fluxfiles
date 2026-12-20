@@ -45,8 +45,9 @@ final class SchedMailer implements MailTransportInterface
     public function send(MailMessage $m): void {}
     public function name(): string { return 'capture'; }
 }
-final class SchedIntake implements ModuleInterface, NotifyProviderInterface
+final class SchedIntake implements \FluxFiles\VersionedModuleInterface, NotifyProviderInterface
 {
+    public static function coreApi(): int { return 2; }
     public static array $seen = [];
     public static array $prefixes = [];
     public static array $failOn = [];

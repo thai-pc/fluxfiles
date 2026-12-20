@@ -10,5 +10,4 @@ export const EDITION_PRESETS: Record<string, Record<string, boolean>> = {
 
 /** Deprecated names that still resolve (with a warning) until the next major. */
 export const EDITION_ALIASES: Record<string, string> = {
-  agency: 'pro',
 };

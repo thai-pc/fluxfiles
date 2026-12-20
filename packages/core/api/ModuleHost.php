@@ -28,8 +28,8 @@ final class ModuleHost
 {
     public const API = 2;
 
-    /** Lowest level this core still runs. Raised to API in core 2.0. */
-    public const API_MIN = 1;
+    /** Lowest level this core runs. Level 1 (modules calling core services by name) ended in core 2.0. */
+    public const API_MIN = 2;
 
     /** Flysystem write config for FluxFiles-internal objects (private ACL on S3/R2). */
     public const INTERNAL_WRITE = StorageMetadataHandler::INTERNAL_WRITE;

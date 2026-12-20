@@ -32,7 +32,7 @@ VECTORS: dict[str, Any] = json.loads(VECTORS_PATH.read_text())
 
 
 VALID_ROLES = {"viewer", "editor", "admin", "superadmin"}
-VALID_EDITIONS = {"free", "pro", "agency", "studio", "enterprise"}  # agency: deprecated alias of pro
+VALID_EDITIONS = {"free", "pro", "studio", "enterprise"}
 
 
 def _assert_vector(v: dict[str, Any]) -> None:

@@ -42,14 +42,18 @@ function expectApi(callable $f, int $code, string $errCode) {
 /** Capability interface used to exercise requireCapability(). */
 interface DemoCapability { public function sweep(): string; }
 /** A module that predates DemoCapability (the FakeModule above) and one that has it. */
-final class CapableModule implements ModuleInterface, DemoCapability {
+final class CapableModule implements \FluxFiles\VersionedModuleInterface, DemoCapability
+{
+    public static function coreApi(): int { return 2; }
     public static function id(): string { return 'demo'; }
     public static function claim(): string { return 'allow_optimize'; }
     public function sweep(): string { return 'swept'; }
 }
 
 /** A fake paid module with a claim, registered under id 'demo'. */
-final class FakeModule implements ModuleInterface {
+final class FakeModule implements \FluxFiles\VersionedModuleInterface
+{
+    public static function coreApi(): int { return 2; }
     public static function id(): string { return 'demo'; }
     public static function claim(): string { return 'allow_optimize'; } // reuse a real claim
     public function run(): string { return 'ran'; }

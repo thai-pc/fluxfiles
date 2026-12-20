@@ -64,8 +64,9 @@ final class CaptureMailer implements MailTransportInterface
     public function send(MailMessage $m): void { if ($this->fail) { throw new MailException('smtp: 550 mailbox unavailable'); } $this->sent[] = $m; }
     public function name(): string { return 'capture'; }
 }
-final class FakeIntake implements ModuleInterface, NotifyProviderInterface
+final class FakeIntake implements \FluxFiles\VersionedModuleInterface, NotifyProviderInterface
 {
+    public static function coreApi(): int { return 2; }
     public static array $runs = [];
     public static function id(): string { return 'intake'; }
     public static function claim(): string { return 'allow_intake'; }
@@ -166,13 +167,13 @@ test('sends to notify_to[0] by default, in the claim locale; `to` must be on the
     eq('notify_invalid_address', apiErr(fn () => NotifyEndpoint::test($c, $m, ['to' => "x\r\n@y"], new AllLicensed()))->getErrorCode());
 });
 test('a provider failure is reported, not thrown', function () use ($claims) {
-    ModuleRegistry::register('share', FakeIntake::class);   // any notify-capable module behind the share id
+    ModuleRegistry::register('intake', FakeIntake::class);
     ModuleRegistry::register('share', OldShare::class);
-    $r = NotifyEndpoint::test($claims(['allow_share' => true, 'notify_to' => 'a@x.io']), new CaptureMailer(true), [], new AllLicensed());
+    $r = NotifyEndpoint::test($claims(['allow_share' => true, 'allow_intake' => true, 'notify_to' => 'a@x.io']), new CaptureMailer(true), [], new AllLicensed());
     eq(false, $r['sent']);
     ok(str_contains((string) $r['error'], '550'), (string) $r['error']);
     // A transport that throws something other than MailException: a report, not a 500, and its raw text never surfaces.
-    $r2 = NotifyEndpoint::test($claims(['allow_share' => true, 'notify_to' => 'a@x.io']), new BrokenMailer(), [], new AllLicensed());
+    $r2 = NotifyEndpoint::test($claims(['allow_share' => true, 'allow_intake' => true, 'notify_to' => 'a@x.io']), new BrokenMailer(), [], new AllLicensed());
     eq(false, $r2['sent']);
     ok(!str_contains((string) $r2['error'], 'hunter2'), (string) $r2['error']);
 });

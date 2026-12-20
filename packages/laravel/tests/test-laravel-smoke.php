@@ -307,11 +307,11 @@ test('list forwards dirs_only/compact_srcset and /img hands If-None-Match to cor
         assertEqual('"abc"', $h['if_none_match'], 'If-None-Match reaches the 304 check');
     }
 });
-test('createPortal gets a mailer only for request.send_now, plus an audit callback', function () {
+test('createPortal gets a mailer only for request.send_now', function () {
     $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
     $call = substr($src, (int) strpos($src, '$mailer = is_array($body[\'request\']'), 1400);
     assertTrue(str_contains($call, "!empty(\$body['request']['send_now']) ? fn () => \$this->mailer() : null"), 'mailer only for send_now');
-    assertTrue(str_contains($call, "logAuditQuiet(\$claims, 'notify_sent'"), 'audit callback writes notify_sent');
+    assertTrue(str_contains($call, 'createPortalWithHost($host, $body)'), 'the module gets the request body through its host (the host writes the audit lines)');
 });
 test('share/intake gates + their config forward in proxy mode', function () use ($secret) {
     $mgr = new FluxFilesManager();
@@ -739,9 +739,9 @@ test('public share/intake routes dispatch through PublicRoutes (no legacy Public
     assertTrue(!str_contains($src, 'PublicLinks.php'), 'no PublicLinks.php include');
     assertTrue(!str_contains($src, 'handleSharePublic') && !str_contains($src, 'handleIntakePublic'), 'no legacy handlers');
     assertTrue(str_contains($src, 'PublicRoutes::dispatch(') && str_contains($src, 'new \FluxFiles\PublicContext('), 'dispatches via PublicRoutes/PublicContext');
-    foreach (['RetentionProviderInterface', 'FixityProviderInterface', 'AuditVerifierInterface'] as $i) {
-        // The released provider interfaces gate the level-1 path (legacyInterface:), the verifier is an instanceof.
-        assertTrue(str_contains($src, 'instanceof \FluxFiles\\' . $i) || str_contains($src, 'legacyInterface: \FluxFiles\\' . $i . '::class'), "dispatches to {$i}");
+    foreach (['AuditVerifierInterface'] as $i) {
+        // The chain verifier has no host method: an instanceof on the released interface.
+        assertTrue(str_contains($src, 'instanceof \FluxFiles\\' . $i), "dispatches to {$i}");
     }
     $routes = laravelCoreRoutes();
     assertTrue(isset($routes['GET /api/fm/share/page'], $routes['GET /api/fm/intake/page']), 'page routes registered');
@@ -1639,7 +1639,7 @@ test('B2: version purger + mover are wired whenever versioning is installed+lice
 // ── N3: audit purge gets the repository the controller already has ─────────
 test('N3: auditPurge passes the MetadataRepositoryInterface (works in DB mode), nothing assumes StorageMetadataHandler', function () {
     $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
-    assertTrue(strpos($src, '$m->purge($this->metaRepo, $claims, $disk, $before)') !== false, 'purge() gets $this->metaRepo');
+    assertTrue(strpos($src, '$m->purgeWithHost($host, $disk, $before)') !== false, 'purge goes through the host (its metadata repository is the controller\'s own)');
     $prop = new \ReflectionProperty(FluxFilesController::class, 'metaRepo');
     assertEqual(\FluxFiles\MetadataRepositoryInterface::class, (string) $prop->getType(), 'typed as the interface');
     assertEqual(1, substr_count($src, 'new StorageMetadataHandler('), 'StorageMetadataHandler only built as the json backend');
@@ -1854,12 +1854,12 @@ test('retention/fixity/verify gate order without modules: perm, disk, scope, the
 });
 
 
-test('fixity host wiring: anchor row (scope key + mac=), fixity_rebaseline, 5th-arg reflection 501', function () {
+test('fixity host wiring: anchor row (scope key + mac=), fixity_rebaseline', function () {
     $src = (string) file_get_contents(__DIR__ . '/../src/Http/Controllers/FluxFilesController.php');
     $pos = strpos($src, 'function fixityCheck(');
     assertTrue($pos !== false, 'handler present');
     $h = substr($src, $pos, 4500);
-    foreach (["'rebaseline'", 'ReflectionMethod', 'getNumberOfParameters() < 5', "'module_update_required'", "'fixity_rebaseline'", "'fixity_check'", "scopePath('')", "' mac='"] as $needle) {
+    foreach (["'rebaseline'", 'runFixityCheckWithHost', "'fixity_rebaseline'", "'fixity_check'", "scopePath('')", "' mac='"] as $needle) {
         assertTrue(strpos($h, $needle) !== false, "contains {$needle}");
     }
 });
@@ -2617,7 +2617,8 @@ if (interface_exists(\FluxFiles\Mail\MailTransportInterface::class)) {
     // fluxfiles:notify-run (design INTAKE-DOCUMENT-REQUESTS §11). Needs a core that ships the sweep.
     if (class_exists(\FluxFiles\NotifyScheduler::class) && interface_exists(\FluxFiles\NotifyProviderInterface::class)) {
         require_once __DIR__ . '/../src/Console/NotifyRunCommand.php';
-        eval('namespace FluxFiles\Laravel\Tests; final class FakeNotifyIntake implements \FluxFiles\ModuleInterface, \FluxFiles\NotifyProviderInterface {
+        eval('namespace FluxFiles\Laravel\Tests; final class FakeNotifyIntake implements \FluxFiles\VersionedModuleInterface, \FluxFiles\NotifyProviderInterface {
+            public static function coreApi(): int { return 2; }
             public static array $seen = []; public static array $prefixes = []; public static bool $fail = false;
             public static function id(): string { return "intake"; }
             public static function claim(): string { return "allow_intake"; }
@@ -2733,10 +2734,8 @@ test('activation UX: the provider registers <storage_path>/modules with the modu
 });
 
 // ══ Module dual path (docs/design/MODULE-CONTRACT-DESIGN.md, Transition step 5) ══
-// The same request reaches a level-1 module by name and a level-2 module through its interface
-// with a ModuleHost, and both record the same values. The level-1 half also runs against the
-// core floor composer.json declares (scripts/check-adapter-core-floor.sh), where there is no
-// ModuleHost at all: that is the proof the by-name fallback is intact.
+// A request reaches a level-2 module through its interface with a ModuleHost; a level-1 module
+// (the removed by-name API) is refused with 501 module_update_required, never called.
 require_once __DIR__ . '/module-dual-path-fixtures.php';
 
 /** Run one module route of the adapter with $class registered as that module. */
@@ -2757,34 +2756,25 @@ function dualCall(array $route, string $class, ?array $tokenOver = null, ?callab
     }
 }
 
-test('dual path: a level-1 module is called by name on every module route, with the old values', function () {
+test('dual path: a level-1 module is refused 501 module_update_required on every module route, never called', function () {
     foreach (\FxDual\routes() as $r) {
-        if ($r['id'] === 'versioning' && !interface_exists(\FluxFiles\Module\VersionHooks::class)) {
-            continue; // an old core names the versioning class itself while building the FileManager
-        }
         [$status, $body, $calls] = dualCall($r, $r['l1']);
-        assertEqual(200, $status, "{$r['label']} status: " . json_encode($body));
-        assertEqual(1, count($calls), "{$r['label']}: one module call: " . json_encode($calls));
-        assertEqual($r['name'], $calls[0][0], "{$r['label']} by-name method");
-        assertTrue(($body['data']['ok'] ?? null) === 1 || isset($body['data']), "{$r['label']} returns the module's data");
+        assertEqual(501, $status, "{$r['label']} status: " . json_encode($body));
+        assertEqual('module_update_required', $body['error_code'] ?? null, "{$r['label']} code");
+        assertEqual([], $calls, "{$r['label']}: the module was never called");
     }
 });
 
-test('dual path: a level-2 module gets a ModuleHost for the same request and records the same values', function () {
-    if (!interface_exists(\FluxFiles\Module\WebhookEvents::class)) {
-        return; // core older than the module API level: the adapter has only the by-name path
-    }
+test('dual path: a level-2 module gets a ModuleHost for the request', function () {
     $n = 0;
     foreach (\FxDual\routes() as $r) {
         if ($r['l2'] === null) {
             continue;
         }
         $n++;
-        [$s1, $b1, $c1] = dualCall($r, $r['l1']);
         [$s2, $b2, $c2] = dualCall($r, $r['l2']);
         assertEqual(200, $s2, "{$r['label']} level-2 status: " . json_encode($b2));
-        assertEqual($c1, $c2, "{$r['label']}: same request, same recorded values");
-        assertEqual($b1['data'], $b2['data'], "{$r['label']}: same response data");
+        assertEqual(1, count($c2), "{$r['label']}: one module call: " . json_encode($c2));
         assertEqual('u1', \FxDual\Rec::$hostUser, "{$r['label']}: the host carries the request's claims");
         assertEqual(1, \FxDual\Rec::$hostCalls, "{$r['label']}: dispatched through the interface exactly once");
     }
@@ -2810,7 +2800,7 @@ test('dual path: the gate order is unchanged (not installed 501, unlicensed 402,
     assertEqual(['module_not_installed', 501], [$resp->getData()['error_code'] ?? null, $resp->getStatusCode()], 'not installed');
     // Installed, no licence: the module never runs.
     \FluxFiles\ModuleRegistry::reset();
-    \FluxFiles\ModuleRegistry::register('versioning', \FxDual\L1Versioning::class);
+    \FluxFiles\ModuleRegistry::register('versioning', \FxDual\L2Versioning::class);
     \FluxFiles\ModuleRegistry::setLicenseResolver(static fn () => new \FluxFiles\NoLicense());
     \FxDual\Rec::reset();
     try {
@@ -2823,27 +2813,23 @@ test('dual path: the gate order is unchanged (not installed 501, unlicensed 402,
     }
 });
 
-test('dual path: a class with the interface but no declared level stays on the by-name path; a future level is refused', function () {
-    if (!class_exists(\FxDual\ShareHalf::class)) {
-        return; // core without the module interfaces
-    }
+test('dual path: a class with the interface but no declared level is refused; a future level is refused differently', function () {
     $list = ['label' => 'share list', 'id' => 'share', 'lv' => 'shareList', 'verb' => 'GET', 'req' => ['disk' => 'local'], 'tok' => []];
-    [$status, , $calls] = dualCall($list, \FxDual\ShareHalf::class);
-    assertEqual(200, $status, 'status');
-    assertEqual([['listShares', ['local']]], $calls, 'level 1 by name, the *WithHost twin never ran');
+    [$status, $body, $calls] = dualCall($list, \FxDual\ShareHalf::class);
+    assertEqual([501, 'module_update_required', []], [$status, $body['error_code'] ?? null, $calls], 'no level declared: not called by name');
     [$status, $body, $calls] = dualCall($list, \FxDual\ShareFuture::class);
     assertEqual([501, 'core_update_required', []], [$status, $body['error_code'] ?? null, $calls], 'a module from the future does not run');
 });
 
-test('dual path: the on-demand virus scan takes the same scanPath at both levels, and 501s without it', function () {
+test('dual path: the on-demand virus scan needs the VirusScanner interface; a method alone is 501', function () {
     $r = ['label' => 'virus scan', 'id' => 'virus', 'lv' => 'virusScan', 'verb' => 'POST', 'req' => ['disk' => 'local', 'path' => 'nothing.txt'], 'tok' => ['allow_virus_scan' => true]];
     [$status, $body] = dualCall($r, \FxDual\BareVirus::class);
     assertEqual([501, 'module_update_required'], [$status, $body['error_code'] ?? null], 'bare module');
     // A real scanner passes the gate: the next failure is the (missing) file, not the dispatch.
-    foreach (array_filter([\FxDual\L1Virus::class, class_exists(\FxDual\L2Virus::class) ? \FxDual\L2Virus::class : null]) as $class) {
-        [$status, $body] = dualCall($r, $class);
-        assertTrue(($body['error_code'] ?? '') !== 'module_update_required' && $status !== 501, "{$class} passes the gate: " . json_encode($body));
-    }
+    [$status, $body] = dualCall($r, \FxDual\L1Virus::class);
+    assertEqual([501, 'module_update_required'], [$status, $body['error_code'] ?? null], 'a level-1 scanner');
+    [$status, $body] = dualCall($r, \FxDual\L2Virus::class);
+    assertTrue(($body['error_code'] ?? '') !== 'module_update_required' && $status !== 501, "L2Virus passes the gate: " . json_encode($body));
 });
 
 /** An upload of $name with $content under a token that asks for scanning. */
@@ -2876,7 +2862,7 @@ function dualUpload(string $class, string $name, array $tokenOver): array
 
 test('dual path: scanning stays fail-closed through the adapter (a scanner that cannot scan refuses the write)', function () use ($ffTmp) {
     $over = ['allow_virus_scan' => true];
-    foreach (array_filter([\FxDual\L1Virus::class, class_exists(\FxDual\L2Virus::class) ? \FxDual\L2Virus::class : null]) as $class) {
+    foreach ([\FxDual\L2Virus::class] as $class) {
         $name = 'ok-' . substr(md5($class), 0, 6) . '.txt';
         [$status, $body, $calls] = dualUpload($class, $name, $over);
         assertEqual(200, $status, "{$class} upload: " . json_encode($body));
@@ -2886,15 +2872,15 @@ test('dual path: scanning stays fail-closed through the adapter (a scanner that 
     [$status, $body] = dualUpload(\FxDual\BareVirus::class, 'unscanned.txt', $over);
     assertTrue($status >= 400, 'a scanner that cannot scan does not let the file through: ' . json_encode($body));
     assertTrue(!is_file($ffTmp . '/disk/scanned/unscanned.txt'), 'the file was not stored');
-    if (interface_exists(\FluxFiles\Module\WebhookEvents::class)) {
-        assertEqual([501, 'module_update_required'], [$status, $body['error_code'] ?? null], 'a clear 501, not a 500');
+    assertEqual([501, 'module_update_required'], [$status, $body['error_code'] ?? null], 'a clear 501, not a 500');
+    if (\FluxFiles\ModuleHost::API_MIN >= 2) { // core 2.0+: a core 1.x (the floor guard) still runs level-1 scanners by name
+        [$status, $body] = dualUpload(\FxDual\L1Virus::class, 'unscanned-l1.txt', $over);
+        assertEqual([501, 'module_update_required'], [$status, $body['error_code'] ?? null], 'a level-1 scanner is refused too');
+        assertTrue(!is_file($ffTmp . '/disk/scanned/unscanned-l1.txt'), 'the file was not stored');
     }
 });
 
-test('dual path: a webhook reaches a level-1 module by name and a level-2 module with its ModuleHost', function () {
-    if (!interface_exists(\FluxFiles\Module\WebhookEvents::class)) {
-        return; // an old core names the webhooks class itself
-    }
+test('dual path: a webhook reaches a level-2 module with its ModuleHost; a level-1 module is a quiet no-op', function () {
     $over = ['allow_webhooks' => true, 'webhook_url' => 'https://hooks.acme.com/flux', 'perms' => ['read', 'write']];
     $run = function (string $class) use ($over): array {
         \FluxFiles\ModuleRegistry::reset();
@@ -2910,21 +2896,18 @@ test('dual path: a webhook reaches a level-1 module by name and a level-2 module
             \FluxFiles\ModuleRegistry::setLicenseResolver(null);
         }
     };
-    [$status, $calls] = $run(\FxDual\L1Webhooks::class);
-    assertEqual(200, $status, 'mkdir');
-    assertEqual('dispatch', $calls[0][0] ?? null, 'level 1 by name');
-    assertEqual('mkdir', $calls[0][1][0] ?? null, 'the event');
-    if (!class_exists(\FxDual\L2Webhooks::class)) {
-        return;
-    }
     [$status, $calls2, $hostUser] = $run(\FxDual\L2Webhooks::class);
     assertEqual(200, $status, 'mkdir (level 2)');
-    assertEqual('dispatch', $calls2[0][0] ?? null, 'level 2 through dispatchWithHost');
-    assertEqual('mkdir', $calls2[0][1][0] ?? null, 'the same event');
-    assertEqual(array_keys($calls[0][1][1]), array_keys($calls2[0][1][1]), 'the same context shape');
+    assertEqual('dispatch', $calls2[0][0] ?? null, 'through dispatchWithHost');
+    assertEqual('mkdir', $calls2[0][1][0] ?? null, 'the event');
     assertEqual(1, count($calls2), 'delivered once (at-most-once)');
     assertEqual('u1', $hostUser, 'the module got a working ModuleHost for this request');
-    // A module with neither entry point is a quiet no-op, never a failed write.
+    // A level-1 module (or one with no entry point) is a quiet no-op, never a failed write.
+    [$status, $calls1] = $run(\FxDual\L1Webhooks::class);
+    assertEqual(200, $status, 'a level-1 webhooks module does not break the write');
+    if (\FluxFiles\ModuleHost::API_MIN >= 2) { // core 2.0+: a core 1.x still dispatches level-1 webhooks by name
+        assertEqual([], $calls1, 'a level-1 webhooks module is not called');
+    }
     \FxDual\Bare::$id = 'webhooks';
     [$status] = $run(\FxDual\Bare::class);
     assertEqual(200, $status, 'a too-old webhooks module does not break the write');
@@ -2933,10 +2916,7 @@ test('dual path: a webhook reaches a level-1 module by name and a level-2 module
 test('dual path: audit export gates (501) before the stream starts, then streams through the module', function () {
     $ctrl = freshController();
     $req = new Request('GET', ['format' => 'csv'], bearer(['perms' => ['read', 'audit'], 'rate_read' => 900]), null, 'https://app.example.com', [], 'api/fm/audit/export');
-    foreach ([[\FxDual\Bare::class, true], [\FxDual\L1AuditExport::class, false], [class_exists(\FxDual\L2AuditExport::class) ? \FxDual\L2AuditExport::class : null, false]] as [$class, $bare]) {
-        if ($class === null) {
-            continue;
-        }
+    foreach ([[\FxDual\Bare::class, true], [\FxDual\L1AuditExport::class, true], [\FxDual\L2AuditExport::class, false]] as [$class, $bare]) {
         \FxDual\Bare::$id = 'audit-export';
         \FluxFiles\ModuleRegistry::reset();
         \FluxFiles\ModuleRegistry::register('audit-export', $class);

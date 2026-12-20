@@ -74,34 +74,38 @@ final class LicenseNone implements LicenseCheckInterface {
     public function status(): string { return 'free'; }
     public function info(): array { return ['status' => 'free']; }
 }
-final class FakeVirus implements ModuleInterface {
+final class FakeVirus implements \FluxFiles\VersionedModuleInterface, \FluxFiles\Module\VirusScanner {
     public static function id(): string { return 'virus'; }
     public static function claim(): string { return 'allow_virus_scan'; }
+    public static function coreApi(): int { return 2; }
     public function scanPath(string $p): array { FakeRecorder::$calls[] = ['virus', basename($p)]; return ['clean' => true, 'threat' => null]; }
 }
-final class FakeDlp implements ModuleInterface {
+final class FakeDlp implements \FluxFiles\VersionedModuleInterface, \FluxFiles\Module\DlpScanner {
     public static function id(): string { return 'dlp'; }
     public static function claim(): string { return 'allow_dlp_scan'; }
-    public function scanPath(string $p, ?array $types = null, $min = null): array { FakeRecorder::$calls[] = ['dlp']; return ['clean' => true]; }
+    public static function coreApi(): int { return 2; }
+    public function scanPath(string $p, ?array $types, float $min): array { FakeRecorder::$calls[] = ['dlp']; return ['clean' => true]; }
 }
-final class FakeVersioning implements ModuleInterface {
+final class FakeVersioning implements \FluxFiles\VersionedModuleInterface, \FluxFiles\Module\VersionHooks {
     public static function id(): string { return 'versioning'; }
     public static function claim(): string { return 'allow_versioning'; }
-    public function keep($fs, string $key, ...$rest): void { FakeRecorder::$calls[] = ['keep', $key]; }
-    public function purge($fs, string $key, ...$rest): void { FakeRecorder::$calls[] = ['purge', $key]; }
-    public function move($fs, string $from, string $to, ...$rest): void { FakeRecorder::$calls[] = ['move', $from, $to]; }
+    public static function coreApi(): int { return 2; }
+    public function keepWithHost(ModuleHost $h, string $disk, string $key, \League\Flysystem\FilesystemOperator $fs): void { FakeRecorder::$calls[] = ['keep', $key]; }
+    public function purgeWithHost(ModuleHost $h, string $disk, string $key, \League\Flysystem\FilesystemOperator $fs): void { FakeRecorder::$calls[] = ['purge', $key]; }
+    public function moveWithHost(ModuleHost $h, string $disk, string $from, string $to, \League\Flysystem\FilesystemOperator $fs): void { FakeRecorder::$calls[] = ['move', $from, $to]; }
 }
-/** An older versioning build without move(): keep/purge still wired, no mover. */
+/** A level-1 build (by-name keep/purge, no interface): core wires no hooks for it. */
 final class FakeVersioningNoMove implements ModuleInterface {
     public static function id(): string { return 'versioning'; }
     public static function claim(): string { return 'allow_versioning'; }
     public function keep(...$a): void {}
     public function purge(...$a): void {}
 }
-final class FakeWebhooks implements ModuleInterface {
+final class FakeWebhooks implements \FluxFiles\VersionedModuleInterface, \FluxFiles\Module\WebhookEvents {
     public static function id(): string { return 'webhooks'; }
     public static function claim(): string { return 'allow_webhooks'; }
-    public function dispatch(Claims $c, string $secret, string $event, array $ctx): void { FakeRecorder::$calls[] = ['hook', $event]; }
+    public static function coreApi(): int { return 2; }
+    public function dispatchWithHost(ModuleHost $h, string $event, array $ctx): void { FakeRecorder::$calls[] = ['hook', $event]; }
 }
 final class FakeMailer implements MailTransportInterface {
     public function send(MailMessage $message): void {}
@@ -458,8 +462,9 @@ test('wire(): no versioning hooks when unlicensed or not installed; no mover for
     }
     ModuleRegistry::register('versioning', FakeVersioningNoMove::class);
     $fm = FileManagerFactory::wire(new FileManager($dm, $c, $meta), $c, $dm, $meta, $secret);
-    assertTrue(is_callable(prop($fm, 'versionKeeper')) && is_callable(prop($fm, 'versionPurger')));
-    assertEqual(null, prop($fm, 'versionMover'), 'old build: no mover');
+    foreach (['versionKeeper', 'versionPurger', 'versionMover'] as $p) {
+        assertEqual(null, prop($fm, $p), "level-1 build: no {$p}");
+    }
 });
 
 test('webhookDispatcher(): the registered class dispatches; gated on claim, url, install, licence', function () use ($secret) {
@@ -470,7 +475,11 @@ test('webhookDispatcher(): the registered class dispatches; gated on claim, url,
     $c->allowWebhooks = true;
     assertEqual(null, FileManagerFactory::webhookDispatcher($c, $secret), 'no url');
     $c->webhookUrl = 'https://example.com/hook';
-    $d = FileManagerFactory::webhookDispatcher($c, $secret);
+    assertEqual(null, FileManagerFactory::webhookDispatcher($c, $secret), 'no host inputs, no dispatcher');
+    $wdm = new DiskManager(['local' => ['driver' => 'local', 'root' => sys_get_temp_dir()]]);
+    $wmeta = new StorageMetadataHandler($wdm);
+    $wfm = FileManagerFactory::wire(new FileManager($wdm, $c, $wmeta), $c, $wdm, $wmeta, $secret);
+    $d = FileManagerFactory::webhookDispatcher($c, $secret, null, $wfm, $wdm, $wmeta);
     assertTrue(is_callable($d));
     $d('upload', ['path' => 'a']);
     assertEqual([['hook', 'upload']], FakeRecorder::$calls);

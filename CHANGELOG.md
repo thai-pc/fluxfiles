@@ -8,6 +8,18 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-20 — core 2.0.0, laravel 2.0.0, wordpress 2.0.0, node 2.0.0, python 2.0.0
+
+> Released: `core-v2.0.0`, `laravel-v2.0.0`, `wordpress-v2.0.0`, `node-v2.0.0`, `python-v2.0.0`.
+
+**FluxFiles 2.0.** Two breaking removals; every claim, route, environment variable and storage layout is unchanged. Upgrade guide: `docs/guides/UPGRADE-2.0.md`. From this entry on the headings are dated (`## <date> — <packages>`) instead of the old `[X.Y.Z]` counter, which once produced a wrong module floor; earlier entries stay as they were.
+
+- **Module API level 1 is removed (core, Laravel, WordPress).** A paid module must declare level 2 (`VersionedModuleInterface::coreApi() = 2`) and implement the capability interface of each route it serves; core calls only the `…WithHost` methods. A module without level 2 gets `501 module_update_required` and is never called: on a request, on a scan (`allow_virus_scan` / `allow_dlp_scan` stay fail-closed), and the versioning/webhook hooks are skipped with one log line an hour. `ModuleHost::API_MIN` is 2; `ModuleDispatch::call()` and the adapters' `ModuleBridge` lost the method-name, by-name closure and legacy-interface arguments; `ModuleBridge::sameSignature()` takes only the interface; `webhookDispatcher()` returns null without the request's FileManager and stores (core and both adapters pass them). `LicenseStatus::MODULE_CLAIMS` is removed (`ClaimRegistry::moduleGate()`). All 13 modules have been level-2 builds since 2026-12-17; their update-server releases now name core 2.0 as supported.
+- **The `agency` edition alias is removed (core, Laravel, Node, Python).** It never had a plan and equalled `pro`; `edition: 'agency'` now throws like any unknown edition. The shared vector file expects the error.
+- **Node and Python SDKs 2.0.0:** the `agency` removal above (the empty-`userId` refusal shipped in 1.4.1).
+- **WordPress 2.0.0:** bundles core 2.0.0; no setting changes.
+- **New:** `405 method_not_allowed` (all 16 languages) for a verb no public module route uses.
+
 ## [1.0.99] — 2026-12-20
 
 > Released: `core-v1.24.0`, `laravel-v1.6.2`, `wordpress-v1.3.20`, `node-v1.4.1`, `python-v1.4.1`.

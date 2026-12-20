@@ -31,7 +31,9 @@ function test(string $n, callable $f): void {
 function assertTrue($c, string $m = ''): void { if (!$c) throw new \RuntimeException($m ?: 'expected true'); }
 function assertEqual($e, $a, string $m = ''): void { if ($e !== $a) throw new \RuntimeException(($m ? $m . ': ' : '') . 'expected ' . json_encode($e) . ' got ' . json_encode($a)); }
 
-final class FfnpModule implements ModuleInterface {
+final class FfnpModule implements \FluxFiles\VersionedModuleInterface
+{
+    public static function coreApi(): int { return 2; }
     public static function id(): string { return 'ffnp'; }
     public static function claim(): string { return ''; }  // no claim layer: this test is about the licence layer
 }
