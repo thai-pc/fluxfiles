@@ -41,6 +41,9 @@ check('plain ASCII text is untouched', C::decodeLegacy('Report final 2024') === 
 check('an ASCII-only encoded word is somebody\'s text', C::decodeLegacy('see =?UTF-8?Q?abc?= here') === 'see =?UTF-8?Q?abc?= here');
 check('a plain non-ASCII token next to a word means typed text, not an encoding',
     C::decodeLegacy('Ảnh =?utf-8?Q?=C4=91=E1=BA=B9p?=') === 'Ảnh =?utf-8?Q?=C4=91=E1=BA=B9p?=');
+check('a Base64 or uppercase word next to plain text is typed text (only the lowercase Q shape a store emits is a mix)',
+    C::decodeLegacy('x =?UTF-8?B?' . base64_encode('Tiếng Việt') . '?=') === 'x =?UTF-8?B?' . base64_encode('Tiếng Việt') . '?='
+    && C::decodeLegacy('x =?UTF-8?Q?Ti=E1=BA=BFng?=') === 'x =?UTF-8?Q?Ti=E1=BA=BFng?=');
 check('text with no encoded word at all is untouched', C::decodeLegacy('Tiếng Việt') === 'Tiếng Việt');
 
 // decode(): a header that R2 returned, completed from the index when it is the cut of a longer text

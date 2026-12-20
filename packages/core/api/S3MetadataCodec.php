@@ -107,7 +107,7 @@ final class S3MetadataCodec
             }
             $raw = (string) $meta['fm-' . $name];
             $value = self::unmark($raw);
-            $legacy = $value === null && self::words(self::utf8($raw)) !== [];
+            $legacy = $value === null && (str_starts_with($raw, '=?') || self::words(self::utf8($raw)) !== []);
             if ($value === null) {
                 $value = self::decodeLegacy(self::utf8($raw));
             }
@@ -225,6 +225,13 @@ final class S3MetadataCodec
             } else {
                 $pieces[] = ['txt', $t];
             }
+        }
+        // A value that is more than encoded words is accepted only in the one shape a store emits: R2 writes
+        // lowercase `=?utf-8?Q?...?=`. An uppercase or Base64 word next to plain text is someone typing an
+        // example of an encoded word, and stays as typed.
+        $mixed = in_array('txt', array_column($pieces, 0), true);
+        if ($mixed && preg_match_all('/=\?UTF-8\?[BQ]\?[^?\s]*\?=/i', $value, $all) !== count(array_filter($all[0], static fn (string $w): bool => str_starts_with($w, '=?utf-8?Q?')))) {
+            return [];
         }
         $bytes = '';
         foreach ($pieces as $n => [$kind, $text]) {
