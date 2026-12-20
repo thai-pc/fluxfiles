@@ -75,6 +75,13 @@ function resolvePreset<T>(
   throw new RangeError(`FluxFiles: unknown ${kind} "${String(name)}" (valid: ${valid}).`);
 }
 
+/** An empty `sub` would mint a token core refuses on decode: fail at mint time with a clear message. */
+function requireUserId(userId: unknown): string {
+  const sub = userId === undefined || userId === null ? '' : String(userId);
+  if (sub.trim() === '') throw new RangeError('FluxFiles: userId must not be empty.');
+  return sub;
+}
+
 /**
  * Mint a standard FluxFiles JWT. The payload mirrors the PHP `fluxfiles_token()`
  * helper exactly, so the FluxFiles core decodes it natively.
@@ -87,7 +94,7 @@ export function createToken(opts: CreateTokenOptions): string {
   // that object below — a plain "set if absent" guard would never fire for it.
   const rolePreset = resolvePreset('role', opts.role, ROLE_PRESETS);
   const payload: Record<string, unknown> = {
-    sub: opts.userId,
+    sub: requireUserId(opts.userId),
     iat: now,
     exp: now + resolveTtl(opts.ttl, 3600),
     jti: newJti(),
@@ -127,7 +134,7 @@ export function createByobToken(opts: CreateByobTokenOptions): string {
   // plain tokens' ['read']), so a post-hoc "set if absent" guard could never fire.
   const rolePreset = resolvePreset('role', opts.role, ROLE_PRESETS);
   const payload: Record<string, unknown> = {
-    sub: opts.userId,
+    sub: requireUserId(opts.userId),
     iat: now,
     exp: now + resolveTtl(opts.ttl, 1800),
     jti: newJti(),

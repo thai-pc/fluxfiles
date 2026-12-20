@@ -3281,7 +3281,10 @@ class FluxFilesApi
             $chunker = new ChunkUploader($this->diskManager);
 
             $key = $this->fileManager($claims)->validateScopedPath($key);
-            return $this->ok($chunker->presignPart($disk, $key, $uploadId, (int) $partNumber, 3600, $size));
+            $part = $chunker->presignPart($disk, $key, $uploadId, (int) $partNumber, 3600, $size);
+            // Core (and the Laravel proxy) audit every chunk route as chunk_upload; the WordPress build skipped this one.
+            $this->logAudit($claims, 'chunk_upload', $disk, $key);
+            return $this->ok($part);
         } catch (\Throwable $e) {
             return $this->failure($e);
         }

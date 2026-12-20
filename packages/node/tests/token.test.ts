@@ -602,3 +602,16 @@ describe('unknown role / edition (A-N2)', () => {
     expect(s.allow_versioning).toBe(true);
   });
 });
+
+describe('userId', () => {
+  it('an empty or blank userId is refused at mint time (core rejects an empty sub on decode)', () => {
+    for (const userId of ['', '   ']) {
+      expect(() => createToken({ secret: SECRET, userId })).toThrow(/userId/);
+      expect(() => createByobToken({ secret: SECRET, userId, byobDisks: {} })).toThrow(/userId/);
+    }
+  });
+  it('a numeric id is still accepted and becomes a string sub', () => {
+    const p = decodeToken(createToken({ secret: SECRET, userId: 42 as unknown as string })) as Record<string, unknown>;
+    expect(p.sub).toBe('42');
+  });
+});

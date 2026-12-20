@@ -255,13 +255,39 @@ class FluxFilesManager
      */
     public function refreshTicket($user, array $overrides = []): string
     {
+        // The ticket is rendered into the page, so the end user can read it: the overrides (a
+        // webhook secret, a path prefix) are sealed with the app key, not just signed.
         $body = self::b64url((string) json_encode([
             'sub' => self::userId($user),
             'exp' => time() + max(60, (int) config('fluxfiles.refresh_ticket_ttl', 43200)),
-            'o'   => $overrides,
+            'e'   => $this->sealOverrides((string) json_encode($overrides, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)),
         ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 
         return $body . '.' . self::b64url(hash_hmac('sha256', $body, $this->ticketKey(), true));
+    }
+
+    /** AES-256-GCM under a key derived from the ticket key, so the page's reader cannot read the overrides. */
+    private function sealOverrides(string $plain): string
+    {
+        $key = hash_hkdf('sha256', $this->ticketKey(), 32, 'fluxfiles-refresh-ticket-seal');
+        $iv = random_bytes(12);
+        $tag = '';
+        $ct = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+        if ($ct === false) {
+            throw new \RuntimeException('Could not seal the refresh ticket.');
+        }
+        return self::b64url($iv . $tag . $ct);
+    }
+
+    private function openOverrides(string $sealed): ?string
+    {
+        $raw = base64_decode(strtr($sealed, '-_', '+/'), true);
+        if (!is_string($raw) || strlen($raw) < 29) {
+            return null;
+        }
+        $key = hash_hkdf('sha256', $this->ticketKey(), 32, 'fluxfiles-refresh-ticket-seal');
+        $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+        return $plain === false ? null : $plain;
     }
 
     /** refreshTicket() for the currently authenticated user. */
@@ -289,7 +315,7 @@ class FluxFilesManager
         }
         $json = base64_decode(strtr($parts[0], '-_', '+/'), true);
         $data = is_string($json) ? json_decode($json, true) : null;
-        if (!is_array($data) || !is_array($data['o'] ?? null)) {
+        if (!is_array($data) || (!is_string($data['e'] ?? null) && !is_array($data['o'] ?? null))) {
             throw new \RuntimeException('Malformed refresh ticket.');
         }
         if ((int) ($data['exp'] ?? 0) < time()) {
@@ -298,6 +324,15 @@ class FluxFilesManager
         if (!hash_equals(self::userId($user), (string) ($data['sub'] ?? ''))) {
             throw new \RuntimeException('Refresh ticket was issued to another user.');
         }
+        if (is_string($data['e'] ?? null)) {
+            $plain = $this->openOverrides($data['e']);
+            $o = $plain === null ? null : json_decode($plain, true);
+            if (!is_array($o)) {
+                throw new \RuntimeException('Malformed refresh ticket.');
+            }
+            return $o;
+        }
+        // A ticket minted before 1.6.2 (plain `o`, still signed): honoured until it expires (12 h by default).
         return $data['o'];
     }
 

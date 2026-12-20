@@ -250,6 +250,7 @@
     "invalid_parts": "Delen van de upload ontbreken of zijn gewijzigd. Start de upload opnieuw.",
     "forbidden": "U heeft geen toestemming voor deze actie",
     "not_found": "Niet gevonden",
+    "method_not_allowed": "Methode niet toegestaan",
     "quota_exceeded": "Opslagquotum overschreden ({used} / {max})",
     "metadata_object_too_large": "Dit object is groter dan 5 GiB, dus de metadata kan niet op S3 worden gewijzigd.",
     "upload_too_large": "Bestand is te groot (max. {max})",

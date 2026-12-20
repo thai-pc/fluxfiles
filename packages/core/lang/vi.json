@@ -250,6 +250,7 @@
     "invalid_parts": "Các phần tải lên bị thiếu hoặc đã thay đổi. Vui lòng tải lên lại.",
     "forbidden": "Bạn không có quyền thực hiện hành động này",
     "not_found": "Không tìm thấy",
+    "method_not_allowed": "Phương thức không được phép",
     "quota_exceeded": "Đã vượt quá dung lượng ({used} / {max})",
     "metadata_object_too_large": "Đối tượng này lớn hơn 5 GiB nên không thể thay đổi siêu dữ liệu trên S3.",
     "upload_too_large": "File quá lớn (tối đa {max})",
