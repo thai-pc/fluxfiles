@@ -8,6 +8,16 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-20 — core 2.0.1, wordpress 2.0.1
+
+> Released: `core-v2.0.1`, `wordpress-v2.0.1`.
+
+Core and the WordPress plugin. No claim, no storage migration.
+
+- **Zip downloads no longer end in a cut-off archive.** `streamZip` opened each entry after ZipStream had already sent its headers, so a storage read that failed then (seen as an intermittent F21 failure on SFTP in the phase-4 matrix, twice in two runs under load) left a 200 with a truncated zip. The first 16 entries are now opened before the response starts, so a read failure there is an ordinary error response, and a failed read is retried once (150 ms) before giving up.
+- **Test harness:** `test-ai-test-http.php` waits for its servers to answer HTTP and notices one that died on boot, instead of a run of 20-second `status 0` timeouts (one red CI run); a fault-injection pair in `test-zip.php` covers the retry and the no-partial-bytes rule.
+- **WordPress 2.0.1:** bundles core 2.0.1.
+
 ## 2026-12-20 — core 2.0.0, laravel 2.0.0, wordpress 2.0.0, node 2.0.0, python 2.0.0
 
 > Released: `core-v2.0.0`, `laravel-v2.0.0`, `wordpress-v2.0.0`, `node-v2.0.0`, `python-v2.0.0`.

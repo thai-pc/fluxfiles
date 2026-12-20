@@ -183,20 +183,58 @@ final class Zip
         }
         $fs = $this->ctx->disks->disk($disk);
 
+        // Open the first entries BEFORE ZipStream sends its headers: a read that fails here (an SFTP
+        // or S3 hiccup) is an ordinary error response, not a 200 followed by a cut-off archive. The rest
+        // open one by one as the archive streams (a bounded number of descriptors at once).
+        $entries = array_values($manifest['entries']);
+        $open = [];
+        try {
+            foreach (array_slice($entries, 0, self::ZIP_PREOPEN) as $i => $e) {
+                $open[$i] = $this->openZipEntry($fs, $e['key']);
+            }
+        } catch (\Throwable $ex) {
+            foreach ($open as $h) {
+                if (is_resource($h)) {
+                    fclose($h);
+                }
+            }
+            throw $ex;
+        }
+
         $zip = new \ZipStream\ZipStream(
             outputName: $this->zipFilename($name, $paths),
             contentType: 'application/zip',
             sendHttpHeaders: $sendHeaders,
             defaultEnableZeroHeader: true,
         );
-        foreach ($manifest['entries'] as $e) {
-            $stream = $fs->readStream($e['key']);
+        foreach ($entries as $i => $e) {
+            $stream = $open[$i] ?? $this->openZipEntry($fs, $e['key']);
+            unset($open[$i]);
             $zip->addFileFromStream($e['name'], $stream);
             if (is_resource($stream)) {
                 fclose($stream);
             }
         }
         $zip->finish();
+    }
+
+    /** How many archive entries are opened before the response starts. */
+    private const ZIP_PREOPEN = 16;
+
+    /**
+     * readStream() with one quick retry: a transient storage error (a dropped SFTP channel, a 5xx from
+     * S3) should not abort an archive that is already downloading.
+     *
+     * @return resource
+     */
+    private function openZipEntry($fs, string $key)
+    {
+        try {
+            return $fs->readStream($key);
+        } catch (\Throwable $first) {
+            usleep(150000);
+            return $fs->readStream($key);
+        }
     }
 
     /**

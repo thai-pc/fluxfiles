@@ -47,17 +47,33 @@ function boot(array $argv, array $env, string $cwd)
     }
     return $p;
 }
-function waitFor(string $address): void
+/**
+ * Wait until $address ANSWERS HTTP (not just accepts a TCP connection) and the process we started is
+ * still the one running: a port taken by another process, or a server that died on boot, used to show
+ * up as twenty-second `status 0` timeouts in every later check (one red CI run).
+ *
+ * @param resource $proc
+ */
+function waitFor(string $address, $proc = null): void
 {
-    for ($i = 0; $i < 50; $i++) {
-        $s = @stream_socket_client('tcp://' . $address, $e, $m, .2);
-        if ($s) {
-            fclose($s);
+    for ($i = 0; $i < 100; $i++) {
+        if ($proc !== null) {
+            $st = proc_get_status($proc);
+            if (!$st['running']) {
+                throw new RuntimeException("Test server for $address exited during boot (code {$st['exitcode']}): is the port taken?");
+            }
+        }
+        $ch = curl_init('http://' . $address . '/api/fm/lang');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 3, CURLOPT_CONNECTTIMEOUT => 1]);
+        curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code > 0) {
             return;
         }
         usleep(100000);
     }
-    throw new RuntimeException("Test server did not start on $address");
+    throw new RuntimeException("Test server did not answer HTTP on $address");
 }
 
 $fakeAddr = freeAddress();
@@ -144,8 +160,8 @@ function test(string $name, callable $fn): void
 }
 
 try {
-    foreach ([$fakeAddr, $onAddr, $offAddr] as $a) {
-        waitFor($a);
+    foreach ([$fakeAddr, $onAddr, $offAddr] as $i => $a) {
+        waitFor($a, $procs[$i]);
     }
 
     test('pass: write token gets 200 ok (ai_auto_tag unset AND false)', function () use ($onAddr) {

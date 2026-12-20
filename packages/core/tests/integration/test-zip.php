@@ -171,6 +171,70 @@ test('streamZip output opens as a zip with the right entries + bytes', function 
     $za->close();
 });
 
+// ── a read that fails while the archive streams must not leave a 200 with a cut-off zip ──
+final class FlakyZipAdapter extends \League\Flysystem\Local\LocalFilesystemAdapter
+{
+    /** @var array<string,int> key => how many readStream() calls still fail */
+    public static array $fail = [];
+    public function readStream(string $path)
+    {
+        if ((self::$fail[$path] ?? 0) > 0) {
+            self::$fail[$path]--;
+            throw new \RuntimeException('simulated transient read failure (e.g. an SFTP hiccup)');
+        }
+        return parent::readStream($path);
+    }
+}
+final class FlakyZipDisks extends DiskManager
+{
+    private \League\Flysystem\Filesystem $fs;
+    public function __construct(string $root)
+    {
+        parent::__construct(['local' => ['driver' => 'local', 'root' => $root, 'url' => '/s']]);
+        $this->fs = new \League\Flysystem\Filesystem(new FlakyZipAdapter($root));
+    }
+    public function disk(string $name): \League\Flysystem\Filesystem { return $this->fs; }
+}
+function flakyZipFM(): array {
+    $root = sys_get_temp_dir() . '/ff-zipflaky-' . uniqid();
+    @mkdir($root . '/docs', 0777, true);
+    file_put_contents($root . '/docs/a.txt', 'aaaa');
+    file_put_contents($root . '/docs/b.txt', 'bbbbbb');
+    $dm = new FlakyZipDisks($root);
+    $claims = new Claims('u1', ['read', 'write'], ['local'], '', 50, null, 0);
+    $claims->allowZip = true; $claims->allowDownload = true;
+    FlakyZipAdapter::$fail = [];
+    return [new FileManager($dm, $claims, new StorageMetadataHandler($dm)), $root];
+}
+function zipNames(string $bytes, string $root): array {
+    file_put_contents($root . '/o.zip', $bytes);
+    $za = new \ZipArchive();
+    if ($za->open($root . '/o.zip') !== true) { return ['<not a valid zip>']; }
+    $n = []; for ($i = 0; $i < $za->numFiles; $i++) { $n[] = $za->getNameIndex($i); }
+    $za->close(); sort($n);
+    return $n;
+}
+
+test('streamZip: a transient read failure is retried once and the archive is complete', function () {
+    [$fm, $root] = flakyZipFM();
+    FlakyZipAdapter::$fail['docs/a.txt'] = 1;
+    ob_start();
+    $fm->streamZip('local', ['docs'], 'b', false);
+    $bytes = ob_get_clean();
+    assertEqual(['docs/a.txt', 'docs/b.txt'], zipNames($bytes, $root));
+});
+
+test('streamZip: an entry that cannot be read fails BEFORE any archive byte is written (never a 200 with a cut-off zip)', function () {
+    [$fm, $root] = flakyZipFM();
+    FlakyZipAdapter::$fail['docs/b.txt'] = 99;   // the second entry, persistently
+    $thrown = false;
+    ob_start();
+    try { $fm->streamZip('local', ['docs'], 'b', false); } catch (\Throwable $e) { $thrown = true; }
+    $bytes = ob_get_clean();
+    assertTrue($thrown, 'the failure is raised, so the router answers with an error status');
+    assertEqual(0, strlen((string) $bytes), 'no partial archive was emitted: ' . strlen((string) $bytes) . ' bytes');
+});
+
 echo "\n{$cyan}══ Extract — FileManager::extractZip ══{$reset}\n\n";
 
 /** @param array $opts allowExtract zipMaxMb zipMaxFiles maxStorageMb quota(bool) allowedExt user */
