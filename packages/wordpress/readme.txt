@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 2.0.0
+Stable tag: 2.0.1
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -189,6 +189,9 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 2.0.1 =
+* Fix: downloading several files (or a folder) as a zip from SFTP or S3 storage could, after a brief storage hiccup, produce a cut-off archive with a success status. The first files are now opened before the download starts and a failed read is retried once. Bundles FluxFiles core 2.0.1.
 
 = 2.0.0 =
 * Major release: bundles FluxFiles core 2.0.0. Paid modules must be the level-2 builds the update server offers (run `fluxfiles update --all`); the removed module API level 1 and the `agency` edition name are the only breaking changes. See docs/guides/UPGRADE-2.0.md.
@@ -456,6 +459,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 2.0.1 =
+More reliable zip downloads from SFTP/S3 storage. Bundles core 2.0.1.
 
 = 2.0.0 =
 Major release (core 2.0.0). If you use paid modules, update them first (they must be the level-2 builds); otherwise nothing changes.
