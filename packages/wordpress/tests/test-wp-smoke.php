@@ -6095,9 +6095,11 @@ test('dual path: scanning stays fail-closed through the plugin (a scanner that c
     assertTrue($status >= 400, 'a scanner that cannot scan does not let the file through: ' . json_encode($body));
     assertTrue(!is_file($dir . 'unscanned.txt'), 'the file was not stored');
     assertEqual([501, 'module_update_required'], [$status, $body['error_code'] ?? null], 'a clear 501, not a 500');
-    [$status, $body] = dualUpload(\FxDual\L1Virus::class, 'unscanned-l1.txt');
-    assertEqual([501, 'module_update_required'], [$status, $body['error_code'] ?? null], 'a level-1 scanner is refused too');
-    assertTrue(!is_file($dir . 'unscanned-l1.txt'), 'the file was not stored');
+    if (\FluxFiles\ModuleHost::API_MIN >= 2) { // core 2.0+: a core 1.x (the floor guard) still runs level-1 scanners by name
+        [$status, $body] = dualUpload(\FxDual\L1Virus::class, 'unscanned-l1.txt');
+        assertEqual([501, 'module_update_required'], [$status, $body['error_code'] ?? null], 'a level-1 scanner is refused too');
+        assertTrue(!is_file($dir . 'unscanned-l1.txt'), 'the file was not stored');
+    }
 });
 
 test('dual path: a webhook reaches a level-2 module with its ModuleHost; a level-1 module is a quiet no-op', function () use ($ffAsUser) {
@@ -6123,7 +6125,10 @@ test('dual path: a webhook reaches a level-2 module with its ModuleHost; a level
     assertEqual(1, count($calls2), 'delivered once (at-most-once)');
     assertEqual('4246', $hostUser, 'the module got a working ModuleHost for this request');
     [$status, $calls1] = $run(\FxDual\L1Webhooks::class);
-    assertEqual([200, []], [$status, $calls1], 'a level-1 webhooks module is not called and does not break the write');
+    assertEqual(200, $status, 'a level-1 webhooks module does not break the write');
+    if (\FluxFiles\ModuleHost::API_MIN >= 2) { // core 2.0+: a core 1.x still dispatches level-1 webhooks by name
+        assertEqual([], $calls1, 'a level-1 webhooks module is not called');
+    }
     \FxDual\Bare::$id = 'webhooks';
     [$status] = $run(\FxDual\Bare::class);
     assertEqual(200, $status, 'a too-old webhooks module does not break the write');
