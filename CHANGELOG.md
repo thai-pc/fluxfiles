@@ -8,6 +8,16 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-20 — core 2.0.2, wordpress 2.0.2
+
+> Released: `core-v2.0.2`, `wordpress-v2.0.2`.
+
+Core and the WordPress plugin. No claim, no storage migration. Found by running the S3 suites against a real Cloudflare R2 bucket (LocalStack hides both items).
+
+- **Cloudflare R2: old non-ASCII titles/captions that mix plain and accented words read correctly.** R2 returns a header written as raw UTF-8 by an older FluxFiles as RFC 2047 words only for the words that need it and leaves the ASCII ones between them (`Report =?utf-8?Q?Ti=E1=BA=BFng?= =?utf-8?Q?_Vi=E1=BB=87t?= final`); AWS S3 returns the whole value as encoded words. `S3MetadataCodec` only understood the second form, so on R2 three of four sample titles showed as raw encoded text (and a long legacy title was not completed from the index). It now decodes both; whitespace between two encoded words is dropped (RFC 2047 §6.2), a plain non-ASCII token still means "typed text, leave it alone". New `tests/unit/test-s3-metadata-mixed-words.php`.
+- **Test fix:** the live S3 test's presigned PUT did not send the signed headers back, which R2 rejects with 403 `SignatureDoesNotMatch` (LocalStack lets a bare PUT through). The test now sends them, as the API documents.
+- **WordPress 2.0.2:** bundles core 2.0.2.
+
 ## 2026-12-20 — core 2.0.1, wordpress 2.0.1
 
 > Released: `core-v2.0.1`, `wordpress-v2.0.1`.
