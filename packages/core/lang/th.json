@@ -537,6 +537,7 @@
       "intake_upload": "ได้รับผ่านพอร์ทัลอัปโหลด",
       "share_download": "ดาวน์โหลดผ่านลิงก์แชร์",
       "disk_doctor": "ตรวจวินิจฉัยที่เก็บข้อมูล",
+      "metadata_export": "ส่งออกเมตาดาต้าแล้ว",
       "fixity_mismatch": "การเปลี่ยนแปลงไฟล์ที่อธิบายไม่ได้",
       "fixity_rebaseline": "รีเซ็ตเส้นฐานความสมบูรณ์",
       "retention_run": "เรียกใช้การเก็บรักษา",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "อนุญาตในโทเค็น: {claim}",
         "token_edition": "หรือสำหรับทุกโทเค็น: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "วางคีย์ของคุณในช่องด้านบน",
         "update": "fluxfiles update {module}",
         "core": "อัปเดตแกนหลัก FluxFiles"
       },

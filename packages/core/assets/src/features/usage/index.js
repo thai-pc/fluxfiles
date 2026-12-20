@@ -130,7 +130,10 @@ window.FluxFilesUI.__define('usage', {
             return claim + ' · ' + this.t('license.panel.hint.token_edition', { edition: ed });
         },
         licenseHint(m) {
-            if (m.next === 'key') return 'fluxfiles activate';
+            if (m.next === 'key') {
+                // With the key field shown above, point at it; otherwise the CLI step is the only way.
+                return this.licenseStatus && this.licenseStatus.ui_activate ? this.t('license.panel.hint.key') : 'fluxfiles activate';
+            }
             if (m.next === 'install') return this.t('license.panel.hint.install', { module: m.id });
             if (m.next === 'token') return this.tokenHint(m);
             if (m.next === 'update') return this.t('license.panel.hint.update', { module: m.id });

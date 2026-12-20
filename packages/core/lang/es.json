@@ -537,6 +537,7 @@
       "intake_upload": "Recibido por portal de subida",
       "share_download": "Descargado por enlace compartido",
       "disk_doctor": "Diagnóstico de almacenamiento",
+      "metadata_export": "Metadatos exportados",
       "fixity_mismatch": "Cambio de archivo inexplicable",
       "fixity_rebaseline": "Línea base de integridad restablecida",
       "retention_run": "Ejecución de retención",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "Permitir en el token: {claim}",
         "token_edition": "O para todos los tokens: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "Pega tu clave en el campo de arriba",
         "update": "fluxfiles update {module}",
         "core": "Actualiza el núcleo de FluxFiles"
       },

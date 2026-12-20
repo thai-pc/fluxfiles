@@ -78,6 +78,11 @@ file_put_contents("$tmp/router.php", <<<'PHP'
 <?php
 $path = (string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 if (str_starts_with($path, '/dl/')) { $f = __DIR__ . '/dl/' . basename($path); if (is_file($f)) { readfile($f); return; } http_response_code(404); return; }
+if ($path === '/update/share' && is_file(__DIR__ . '/busy')) {
+    // The rate limiter answering a burst: two 503s (one with Retry-After), then the real answer.
+    $n = (int) @file_get_contents(__DIR__ . '/busy.n'); file_put_contents(__DIR__ . '/busy.n', (string) ($n + 1));
+    if ($n < 2) { http_response_code(503); header('Retry-After: 1'); echo 'slow down'; return; }
+}
 if ($path === '/update/share') { echo file_get_contents(__DIR__ . '/share.manifest.served'); return; }
 http_response_code(404); echo 'unknown module';
 PHP);
@@ -209,6 +214,45 @@ test('usage errors: install without --manifest, --download with --check, --downl
     assertTrue(str_contains($err3, 'not a writable directory'), $err3);
     [, , $help] = $cli(['nope'], []);
     assertTrue(str_contains($help, 'fluxfiles install'), 'help lists install');
+});
+
+test('an older release is not installed over a newer one unless --force', function () use ($cli, $licence, $tmp, $mkZip, $manifest, $modules, $rmModules) {
+    $rmModules();
+    [$c0, $o0, $e0] = $cli(['install', "$tmp/saved/share-1.4.0.zip", "--manifest=$tmp/saved/share-1.4.0.manifest"], ['FLUXFILES_LICENSE_KEY' => $licence()]);
+    assertEqual(0, $c0, $o0 . $e0);
+    $z = $mkZip("$tmp/saved/share-1.3.0.zip", '1.3.0');
+    file_put_contents("$tmp/saved/old.manifest", $manifest(['version' => '1.3.0', 'sha256' => hash('sha256', $z)]));
+    [$c, , $err] = $cli(['install', "$tmp/saved/share-1.3.0.zip", "--manifest=$tmp/saved/old.manifest"], ['FLUXFILES_LICENSE_KEY' => $licence()]);
+    assertEqual(1, $c);
+    assertTrue(str_contains($err, 'downgrade'), $err);
+    assertEqual("1.4.0\n", (string) @file_get_contents("$modules/share/.fluxfiles-version"), 'still 1.4.0');
+    [$c2, $o2, $e2] = $cli(['install', "$tmp/saved/share-1.3.0.zip", "--manifest=$tmp/saved/old.manifest", '--force'], ['FLUXFILES_LICENSE_KEY' => $licence()]);
+    assertEqual(0, $c2, $o2 . $e2);
+});
+
+test('a plain-http update URL on a public host is refused (the key is a Bearer), loopback and the opt-in are not', function () use ($cli, $licence) {
+    [$c, , $err] = $cli(['update', 'share', '--check'], ['FLUXFILES_LICENSE_KEY' => $licence(), 'FLUXFILES_UPDATE_URL' => 'http://updates.example.com']);
+    assertEqual(1, $c);
+    assertTrue(str_contains($err, 'https'), $err);
+    [$c2, , $err2] = $cli(['update', 'share', '--check'], ['FLUXFILES_LICENSE_KEY' => $licence(), 'FLUXFILES_UPDATE_URL' => 'ftp://127.0.0.1']);
+    assertEqual(1, $c2);
+    assertTrue(str_contains($err2, 'https'), $err2);
+    // The opt-in gets past the URL check (and then fails on the unreachable host, which is a different message).
+    [, , $err3] = $cli(['update', 'share', '--check'], ['FLUXFILES_LICENSE_KEY' => $licence(), 'FLUXFILES_UPDATE_URL' => 'http://127.0.0.1:9', 'FLUXFILES_UPDATE_ALLOW_HTTP' => 'true']);
+    assertTrue(!str_contains($err3, 'must be an https'), $err3);
+});
+
+test('a 503 from the update server (burst limit) is retried, not reported as a failure', function () use ($cli, $licence, $tmp, $manifest) {
+    file_put_contents("$tmp/share.manifest.served", $manifest(['expires' => time() + 600]));
+    file_put_contents("$tmp/busy", '1');
+    @unlink("$tmp/busy.n");
+    $t = microtime(true);
+    [$c, $out, $err] = $cli(['update', 'share', '--check'], ['FLUXFILES_LICENSE_KEY' => $licence()]);
+    unlink("$tmp/busy");
+    assertEqual(0, $c, $out . $err);
+    assertTrue(str_contains($out, 'Latest share'), $out);
+    assertEqual(3, (int) file_get_contents("$tmp/busy.n"), 'two 503s then the answer');
+    assertTrue(microtime(true) - $t >= 1.5, 'it waited for Retry-After between tries');
 });
 
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";

@@ -537,6 +537,7 @@
       "intake_upload": "Received via upload portal",
       "share_download": "Downloaded via share link",
       "disk_doctor": "Storage diagnostics run",
+      "metadata_export": "Metadata exported",
       "fixity_mismatch": "Unexplained file change",
       "fixity_rebaseline": "Integrity baseline reset",
       "retention_run": "Retention run",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "Allow in the token: {claim}",
         "token_edition": "Or for every token: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "Paste your key in the field above",
         "update": "fluxfiles update {module}",
         "core": "Update FluxFiles core"
       },

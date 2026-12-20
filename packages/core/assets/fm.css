@@ -1423,6 +1423,22 @@ body {
     overflow-y: auto;
 }
 
+/* Tablet widths (769-1100px): sidebar + list + a 350px panel left the list about 200px wide, so the
+   open detail panel floats over the list's edge instead of taking a column; a phone (<= 768px) has its
+   own sheet. The grid's third column is `auto`, so a fixed panel simply stops taking space. */
+@media (min-width: 769px) and (max-width: 1100px) {
+    .ff-detail.open {
+        position: fixed;
+        top: var(--ff-topbar-h);
+        bottom: 0;
+        inset-inline-end: 0;
+        width: min(var(--ff-detail-w), 70vw);
+        z-index: 30;
+        box-shadow: 0 0 24px rgba(0, 0, 0, 0.18);
+    }
+    .ff-detail-resize-handle { display: none; }
+}
+
 .ff-detail-resize-handle {
     position: absolute;
     left: 0;

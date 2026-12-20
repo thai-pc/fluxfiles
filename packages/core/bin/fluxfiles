@@ -164,7 +164,7 @@ if ($command === 'activate') {
     $code = 0;
     if (!$noInstall) {
         fwrite(STDOUT, "\nInstalling the modules this licence includes…\n");
-        $updateBase = rtrim((string) ($_ENV['FLUXFILES_UPDATE_URL'] ?? 'https://fluxfiles-updates.thai-pc.com'), '/');
+        $updateBase = fluxfiles_update_base($_ENV);
         $code = fluxfiles_update_all(trim(\FluxFiles\LicenseKeyFile::effectiveKey($_ENV)), $updateBase, false, false, null) === 0 ? 0 : 2;
     }
     $ed = (string) $res['edition'];
@@ -339,6 +339,66 @@ if ($command === 'license') {
 // A release whose `requires_core` the running core doesn't satisfy is refused;
 // --force only overrides an UNKNOWN core version (git checkout), never a known mismatch.
 
+/**
+ * The update server's base URL. The licence key travels as a Bearer token, so a plain-http
+ * URL (a typo, a downgrade by a poisoned env) would leak it: https only, except a loopback
+ * host (a local test server) or an explicit FLUXFILES_UPDATE_ALLOW_HTTP=true. Exits 1 otherwise.
+ */
+function fluxfiles_update_base(array $env): string
+{
+    $base = rtrim((string) ($env['FLUXFILES_UPDATE_URL'] ?? 'https://fluxfiles-updates.thai-pc.com'), '/');
+    $parts = parse_url($base);
+    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+    $host = strtolower(trim((string) ($parts['host'] ?? ''), '[]'));
+    $loopback = $host === 'localhost' || $host === '::1' || str_starts_with($host, '127.');
+    $optIn = in_array(strtolower(trim((string) ($env['FLUXFILES_UPDATE_ALLOW_HTTP'] ?? ''))), ['1', 'true', 'yes', 'on'], true);
+    if ($host === '' || !($scheme === 'https' || ($scheme === 'http' && ($loopback || $optIn)))) {
+        fwrite(STDERR, "FLUXFILES_UPDATE_URL must be an https:// URL (the licence key is sent to it). "
+            . "Set FLUXFILES_UPDATE_ALLOW_HTTP=true to allow plain http on a trusted network.\n");
+        exit(1);
+    }
+    return $base;
+}
+
+/**
+ * One GET with a short retry on 429/503/network failure: the update server rate-limits bursts,
+ * and `update --all` fetches many modules back to back. Honours a small Retry-After.
+ *
+ * @param array<int,string> $headers
+ * @return array{0:string|false,1:int} body and HTTP status
+ */
+function fluxfiles_http_get(string $url, array $headers, int $timeout, bool $follow): array
+{
+    $body = false;
+    $status = 0;
+    for ($attempt = 0; $attempt < 4; $attempt++) {
+        $retryAfter = null;
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_FOLLOWLOCATION => $follow,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_HEADERFUNCTION => static function ($c, string $line) use (&$retryAfter): int {
+                if (stripos($line, 'retry-after:') === 0 && ctype_digit(trim(substr($line, 12)))) {
+                    $retryAfter = (int) trim(substr($line, 12));
+                }
+                return strlen($line);
+            },
+        ]);
+        $body = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($body !== false && $status !== 429 && $status !== 503) {
+            break;
+        }
+        if ($attempt < 3) {
+            sleep(min(10, max(1, $retryAfter ?? (1 << $attempt))));
+        }
+    }
+    return [$body, $status];
+}
+
 /** One line, control characters stripped, capped: a server's reason, safe to print. */
 function fluxfiles_oneline(string $body, int $max = 300): string
 {
@@ -389,16 +449,7 @@ function fluxfiles_update_module(string $module, string $license, string $update
     $url = $updateBase . '/update/' . rawurlencode($module)
         . '?current=' . rawurlencode($current)
         . ($coreVersion !== null ? '&core_version=' . rawurlencode($coreVersion) : '');
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 20,
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $license],
-    ]);
-    $body = curl_exec($ch);
-    $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    [$body, $status] = fluxfiles_http_get($url, ['Authorization: Bearer ' . $license], 20, false);
     if ($status === 409 && is_string($body)) {
         // The server found no release this core can host: say so, not "licence invalid".
         $msg = fluxfiles_oneline($body);
@@ -460,11 +511,7 @@ function fluxfiles_update_module(string $module, string $license, string $update
     }
 
     fwrite(STDOUT, "Downloading {$module} {$version}…\n");
-    $ch = curl_init((string) $manifest['url']);
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120, CURLOPT_FOLLOWLOCATION => true]);
-    $zip = curl_exec($ch);
-    $zstatus = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    [$zip, $zstatus] = fluxfiles_http_get((string) $manifest['url'], [], 120, true);
     if ($zip === false || $zstatus !== 200 || !\FluxFiles\UpdateClient::verifyZip((string) $zip, (string) $manifest['sha256'])) {
         fwrite(STDERR, "Download failed or checksum mismatch - refusing to install.\n");
         return 1;
@@ -636,7 +683,7 @@ if ($command === 'update') {
     // Load .env (cwd, host project root, package root; see EnvBootstrap::cliDirs) so
     // the license + update URL are available (mirrors the index command below).
     \FluxFiles\EnvBootstrap::load(\FluxFiles\EnvBootstrap::cliDirs(__DIR__));
-    $updateBase = rtrim((string) ($_ENV['FLUXFILES_UPDATE_URL'] ?? 'https://fluxfiles-updates.thai-pc.com'), '/');
+    $updateBase = fluxfiles_update_base($_ENV);
     if (trim(\FluxFiles\LicenseKeyFile::effectiveKey($_ENV)) === '') {
         fwrite(STDERR, "No licence key: run `fluxfiles activate` and paste the key from your licence e-mail (or set FLUXFILES_LICENSE_KEY). Updates require a licence.\n");
         exit(1);
@@ -761,6 +808,13 @@ if ($command === 'install') {
         fwrite(STDERR, "WARNING: {$warning}\n");
     }
     $dest = \FluxFiles\ModulePaths::installDir($module, dirname(__DIR__), $_ENV);
+    // A saved older release must not silently roll an installed module back (a stale zip
+    // is a way to bring back a fixed bug). --force overrides it.
+    $installedVer = is_file($dest . '/.fluxfiles-version') ? trim((string) @file_get_contents($dest . '/.fluxfiles-version')) : '';
+    if (!$force && $installedVer !== '' && \FluxFiles\UpdateClient::isNewer($installedVer, $version)) {
+        fwrite(STDERR, "{$module} {$installedVer} is already installed, which is newer than {$version} - refusing to downgrade (use --force to override).\n");
+        exit(1);
+    }
     if (!fluxfiles_dir_creatable(dirname($dest))) {
         fwrite(STDERR, "Cannot write to " . dirname($dest) . ". Run as a user that can, or set FLUXFILES_MODULES_PATH to a writable directory.\n");
         exit(1);

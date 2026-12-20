@@ -537,6 +537,7 @@
       "intake_upload": "Nhận qua cổng tải lên",
       "share_download": "Tải qua liên kết chia sẻ",
       "disk_doctor": "Chạy chẩn đoán lưu trữ",
+      "metadata_export": "Đã xuất metadata",
       "fixity_mismatch": "Thay đổi tệp bất thường",
       "fixity_rebaseline": "Đặt lại đường cơ sở toàn vẹn",
       "retention_run": "Chạy lưu giữ dữ liệu",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "Bật trong token: {claim}",
         "token_edition": "Hoặc cho mọi token: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "Dán key vào ô phía trên",
         "update": "fluxfiles update {module}",
         "core": "Cập nhật FluxFiles core"
       },

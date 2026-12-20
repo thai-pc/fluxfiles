@@ -68,7 +68,7 @@ echo "\n{$cyan}══ 2026-10 security fixes ══{$reset}\n\n";
 // ── MED-1: dangerous extensions / filenames ─────────────────────────────────
 test('MED-1: handler-mapped PHP spellings + server-config filenames are refused', function () {
     [$fm] = sfEnv();
-    foreach (['shell.php8', 'x.pht', 'x.phtm', 'x.phpt', 'x.pgif', 'page.shtml', 'a.stm', '.user.ini', 'web.config', 'WEB.CONFIG', 'x.php ', 'x.php.'] as $name) {
+    foreach (['shell.php8', 'a.php2', 'a.php6', 'a.php9', 'x.pht', 'x.phtm', 'x.phpt', 'x.pgif', 'page.shtml', 'a.stm', '.user.ini', 'web.config', 'WEB.CONFIG', 'x.php ', 'x.php.'] as $name) {
         expectCode('ext_dangerous', fn () => sfUpload($fm, '', $name, 'x'));
     }
 });

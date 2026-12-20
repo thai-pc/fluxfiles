@@ -537,6 +537,7 @@
       "intake_upload": "Yükleme portalı ile alındı",
       "share_download": "Paylaşım bağlantısıyla indirildi",
       "disk_doctor": "Depolama tanılaması çalıştırıldı",
+      "metadata_export": "Meta veriler dışa aktarıldı",
       "fixity_mismatch": "Açıklanamayan dosya değişikliği",
       "fixity_rebaseline": "Bütünlük temeli sıfırlandı",
       "retention_run": "Saklama çalıştırması",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "Jetonda izin verin: {claim}",
         "token_edition": "Veya tüm jetonlar için: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "Anahtarınızı yukarıdaki alana yapıştırın",
         "update": "fluxfiles update {module}",
         "core": "FluxFiles çekirdeğini güncelleyin"
       },

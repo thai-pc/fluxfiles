@@ -537,6 +537,7 @@
       "intake_upload": "Получено через портал загрузки",
       "share_download": "Скачано по ссылке общего доступа",
       "disk_doctor": "Диагностика хранилища",
+      "metadata_export": "Метаданные экспортированы",
       "fixity_mismatch": "Необъяснимое изменение файла",
       "fixity_rebaseline": "Базовая линия целостности сброшена",
       "retention_run": "Запуск хранения",
@@ -753,6 +754,7 @@
         "install": "fluxfiles update {module}",
         "token": "Разрешите в токене: {claim}",
         "token_edition": "Или для всех токенов: FLUXFILES_DEFAULT_EDITION={edition}",
+        "key": "Вставьте ключ в поле выше",
         "update": "fluxfiles update {module}",
         "core": "Обновите ядро FluxFiles"
       },

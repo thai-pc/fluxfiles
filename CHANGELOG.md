@@ -8,6 +8,21 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## [1.0.98] — 2026-12-20
+
+> Released: `core-v1.23.0`.
+
+Core only. Hardening from the 2026-12-19 audit (the LOW findings) and two UI polish items. No new claim, no storage migration; PHP floor unchanged (8.1). New env: `FLUXFILES_UPDATE_ALLOW_HTTP` (off).
+
+- **`fluxfiles update` / `activate` require an https update URL.** The licence key goes to that URL as a Bearer token, so a plain-http `FLUXFILES_UPDATE_URL` is refused unless the host is loopback or `FLUXFILES_UPDATE_ALLOW_HTTP=true`.
+- **`fluxfiles update --all` retries a rate-limited server.** A 429/503 (or a dropped connection) is retried up to three more times, waiting for `Retry-After` (capped at 10 s), instead of failing the last modules of a 13-module install.
+- **Offline `fluxfiles install` refuses a downgrade.** A saved older zip no longer rolls an installed module back; `--force` overrides it.
+- **`owner_only` folder checks fail closed.** `assertOwnsTree` (folder delete/rename/move/zip/trash) used to wave the operation through when the tree could not be listed; it now answers `403 owner_only`.
+- **More handler-mapped PHP spellings are refused:** `.php2`, `.php6`, `.php9`.
+- **Zip extraction with many same-name entries is linear** (it was quadratic: 10 000 colliding entries took minutes).
+- **`GET /metadata/export` is audited** (`metadata_export`, with the disk and prefix), like the other bulk reads.
+- **UI:** on a tablet (769-1100 px) the open detail panel floats over the list instead of squeezing it to ~200 px; the licence panel points at the key field ("Paste your key in the field above") instead of printing `fluxfiles activate` when that field is there.
+
 ## [1.0.97] — 2026-12-19
 
 > Released: `core-v1.22.1`.

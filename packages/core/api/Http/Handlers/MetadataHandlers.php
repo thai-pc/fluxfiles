@@ -87,6 +87,12 @@ final class MetadataHandlers
         $ownerFilter = $claims->ownerOnly ? $claims->userId : null;
         $format = ((string) ($_GET['format'] ?? 'ndjson')) === 'csv' ? 'csv' : 'ndjson';
 
+        // A bulk read of every path/owner/hash under the prefix: record who pulled it (best-effort,
+        // like disk_doctor; the handler streams and exits, so the proxy audit never sees it).
+        try {
+            $c->auditLog->log($claims->userId, 'metadata_export', $disk, $effectivePrefix, null, null, null);
+        } catch (\Throwable $ignored) {
+        }
         $exporter = new \FluxFiles\Db\MetadataExporter($dbConn);
         $filename = 'metadata-export-' . preg_replace('/[^a-zA-Z0-9_-]/', '_', $disk) . '.' . $format;
         header('Content-Type: ' . ($format === 'csv' ? 'text/csv' : 'application/x-ndjson') . '; charset=utf-8');
