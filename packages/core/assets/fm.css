@@ -3640,7 +3640,7 @@ body {
         position: sticky;
         top: 0;
         background: var(--color-background-primary);
-        padding: 8px 0 12px;
+        padding: 18px 0 12px;
         z-index: 1;
     }
 
@@ -3651,7 +3651,10 @@ body {
         height: 4px;
         background: var(--color-border-secondary);
         border-radius: 2px;
-        margin: 0 auto 12px;
+        /* The header is a flex row: take the handle out of it so it sits centred above the title. */
+        position: absolute;
+        top: 6px;
+        left: calc(50% - 18px);
     }
 
     .ff-detail-header h3 { font-size: 15px; }
@@ -3707,6 +3710,8 @@ body {
         display: flex;
         gap: 4px;
         margin-inline-start: auto;
+        min-width: 0;
+        overflow-x: auto; /* long labels (German) shrink first, then scroll: never clipped off screen */
     }
 
     .ff-bottom-bar-actions button {
@@ -3722,6 +3727,14 @@ body {
         cursor: pointer;
         border-radius: 8px;
         min-width: 52px;
+        flex: 0 1 auto;
+    }
+
+    .ff-bottom-bar-actions button span {
+        max-width: 72px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .ff-bottom-bar-actions button:active {
