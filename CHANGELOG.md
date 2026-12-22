@@ -8,6 +8,17 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-22 — core 2.0.4, wordpress 2.0.4
+
+> Released: `core-v2.0.4`, `wordpress-v2.0.4`.
+
+Core UI and the WordPress plugin. No claim, no storage migration. Found by screenshotting the UI in Arabic, Vietnamese and German, light and dark, at desktop and phone widths.
+
+- **Right-to-left:** file sizes no longer read "KB 2.3", and a long Latin file name in the details panel keeps its beginning.
+- **The status bar's "1 selected" is translated** (it was hard-coded English).
+- **Phones:** the selection action bar no longer runs off the screen with long labels (German), and the details sheet's drag handle sits above the title.
+- **WordPress 2.0.4:** bundles core 2.0.4.
+
 ## 2026-12-22 — core 2.0.3, wordpress 2.0.3
 
 > Released: `core-v2.0.3`, `wordpress-v2.0.3`.
