@@ -121,7 +121,9 @@ test('S3 multipart: Cancel stops the parts and aborts the multipart upload', asy
   await vm(page, 'await window.__up;');
   expect(calls).toContain('abort');
   expect(calls).not.toContain('complete');
-  await expect(page.locator('.ff-toast')).toContainText('Upload cancelled: a.bin');
+  // The test server has no `s3` disk, so the refresh after the abort answers 500 and raises its own
+  // error toast; look for OUR toast among them instead of whichever is on top (CI trace).
+  await expect(page.locator('.ff-toast', { hasText: 'Upload cancelled: a.bin' }).first()).toBeVisible();
   release();
 });
 
