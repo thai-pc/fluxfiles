@@ -908,7 +908,7 @@
         <!-- Status bar -->
         <div class="ff-status-bar">
             <span x-text="statusText"></span>
-            <span style="margin-inline-start:auto;" class="sel-count" x-show="selected.length > 0" x-text="selected.length + ' selected'"></span>
+            <span style="margin-inline-start:auto;" class="sel-count" x-show="selected.length > 0" x-text="t('file.items_selected', {count: selected.length})"></span>
             <span class="badge" :class="'badge-' + currentDisk" x-text="currentDisk.toUpperCase()"></span>
         </div>
     </div>
@@ -920,7 +920,7 @@
         <div class="ff-detail-resize-handle" @mousedown="startResizeDetail($event)" x-show="detailFile" title="Drag to resize"></div>
 
         <div class="ff-detail-header">
-            <h3 x-text="detailFile?.name"></h3>
+            <h3 dir="auto" x-text="detailFile?.name"></h3>
             <button class="ff-detail-close" @click="detailFile = null">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
@@ -1129,7 +1129,7 @@
         <div class="ff-pdf-viewer" x-ref="pdfViewer" role="dialog" aria-modal="true" :aria-label="detailFile.name"
              @keydown.escape.window="closePdfViewer()" x-transition.opacity>
             <div class="ff-pdf-viewer-bar">
-                <span class="ff-pdf-viewer-name" x-text="detailFile.name"></span>
+                <span class="ff-pdf-viewer-name" dir="auto" x-text="detailFile.name"></span>
                 <button type="button" class="ff-pdf-viewer-btn" @click="togglePdfFullscreen()"
                         :title="t('pdfview.fullscreen')" :aria-label="t('pdfview.fullscreen')">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3M21 8V5a2 2 0 00-2-2h-3M3 16v3a2 2 0 002 2h3M16 21h3a2 2 0 002-2v-3"/></svg>
@@ -1402,7 +1402,7 @@
              x-transition:enter="ff-sheet-enter" x-transition:enter-start="ff-sheet-enter-start" x-transition:enter-end="ff-sheet-enter-end"
              x-transition:leave="ff-sheet-leave" x-transition:leave-start="ff-sheet-leave-start" x-transition:leave-end="ff-sheet-leave-end">
             <div class="ff-sheet-handle"></div>
-            <div class="ff-sheet-title" x-text="mobileActionSheet?.name"></div>
+            <div class="ff-sheet-title" dir="auto" x-text="mobileActionSheet?.name"></div>
             <div class="ff-sheet-actions">
                 <template x-for="a in actionsFor('sheet', mobileActionSheet, 'main')" :key="a.id">
                     <button @click="closeActionSheet(); a.run()">
