@@ -900,6 +900,15 @@ jobs:
         working-directory: packages/core/tests/browser
         run: npx playwright test
 
+      - name: Keep the Playwright traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces
+          path: packages/core/tests/browser/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
   editor-e2e:
     name: Editor plugins e2e (real TinyMCE / CKEditor 4 / CKEditor 5 / Summernote)
     runs-on: ubuntu-latest
