@@ -100,7 +100,7 @@ server {
         fastcgi_pass unix:/run/php/php8.2-fpm.sock;
         fastcgi_param SCRIPT_FILENAME $document_root/api/index.php;
         include fastcgi_params;
-        fastcgi_read_timeout 120;
+        fastcgi_read_timeout 300;
     }
 
     # Any other script-shaped path: 404, never a handler and never raw source.

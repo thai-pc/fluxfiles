@@ -103,6 +103,11 @@ $s3->s3Client('s3')->getHandlerList()->setHandler(
             case 'DeleteObject':
                 unset($bucket[$k]);
                 return Create::promiseFor(new Result([]));
+            case 'DeleteObjects':   // the batch call a folder move ends with
+                foreach (($cmd['Delete']['Objects'] ?? []) as $o) {
+                    unset($bucket[(string) $o['Key']]);
+                }
+                return Create::promiseFor(new Result([]));
             case 'ListObjects':
             case 'ListObjectsV2':
                 if ($listDenied) {
