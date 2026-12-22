@@ -3642,16 +3642,14 @@
     const { _sortMemo, _filterMemo } = env;
     return {
       formatSize(bytes) {
-        if (!bytes) return document.documentElement.dir === "rtl" ? "\u20660 B\u2069" : "0 B";
-        const units = ["B", "KB", "MB", "GB"];
         let i = 0;
-        let size = bytes;
-        while (size >= 1024 && i < units.length - 1) {
+        let size = bytes || 0;
+        while (size >= 1024 && i < 3) {
           size /= 1024;
           i++;
         }
-        const out = size.toFixed(i === 0 ? 0 : 1) + " " + units[i];
-        return document.documentElement.dir === "rtl" ? "\u2066" + out + "\u2069" : out;
+        const out = size.toFixed(i && 1) + " " + ["B", "KB", "MB", "GB"][i];
+        return this.direction === "rtl" ? "\u2066" + out + "\u2069" : out;
       },
       formatDate(ts) {
         if (!ts) return "";
