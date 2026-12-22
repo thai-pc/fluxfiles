@@ -1598,7 +1598,7 @@ of it may be web-served. What each file is, and what deleting it costs:
 | **Image variants** | `packages/core/api/ImageOptimizer.php` (or the per-token `variants` claim) | Change sizes (thumb/medium/large) and quality |
 | **Rate limits** | `.env` | `FLUXFILES_RATE_LIMIT_READ`, `FLUXFILES_RATE_LIMIT_WRITE` |
 | **Translations** | `packages/core/lang/*.json` | Edit existing or add new locale |
-| **Dangerous extensions** | `packages/core/api/FileManager.php` | `DANGEROUS_EXTENSIONS` constant |
+| **Dangerous extensions** | `packages/core/api/Files/NamePolicy.php` | `DANGEROUS_EXTENSIONS` constant (`FileManager::DANGEROUS_EXTENSIONS` and `ModuleHost::DANGEROUS_EXTENSIONS` point at it) |
 | **Packages** | `packages/*/` | Core, adapters, SDK |
 
 ---
@@ -1609,7 +1609,7 @@ of it may be web-served. What each file is, and what deleting it costs:
 |---|---|
 | `403` on an otherwise-valid request | A JWT claim is scoping you out — check `perms`, `disk`, `prefix`, `owner_only`, `show_hidden` (dotfiles), or an `allow_*` feature claim. See [`docs/reference/CONFIG.md`](../reference/CONFIG.md). |
 | `403 legal_hold_active` | The file (or a folder above/below it) is under legal hold — release the hold first. Enforcement works even without the paid module installed. |
-| `501` calling a feature endpoint (share, intake, versioning, webhooks, AI vision, OCR, virus scan, backup, SSO, audit export, DLP, legal hold, C2PA) | That's a **paid module** and isn't installed — see [`docs/guides/ACTIVATE.md`](ACTIVATE.md). Everything in the [Features](#features) table above not marked Paid is free/core; these are separate add-ons. |
+| `501` calling a feature endpoint (share, intake, versioning, webhooks, AI vision, OCR, virus scan, backup, SSO, audit export, DLP, legal hold, C2PA) | That's a **paid module** and isn't installed (`module_not_installed`), or it is an old build core 2.0 no longer runs (`module_update_required`: run `fluxfiles update --all`) — see [`docs/guides/ACTIVATE.md`](ACTIVATE.md). Everything in the [Features](#features) table above not marked Paid is free/core; these are separate add-ons. |
 | `402` on a paid-module endpoint | Module is installed but the license didn't validate — check [`docs/guides/ACTIVATE.md`](ACTIVATE.md) and your license server config. |
 | Every upload fails after enabling `allow_virus_scan` / `allow_dlp_scan` | Both are **fail-closed**: a missing module, licence or unreachable scanner refuses the write. Configure the engine or drop the claim. No edition preset (not even `enterprise`) sets these claims, so they are on only if you set them. |
 | Uploaded/renamed files "disappear" or don't show up where expected | Check `prefix`/`disks` claims scoping the token, and whether you're looking at the composer-install vs monorepo storage root — see [`packages/core/README.md`](../../packages/core/README.md#where-the-files-land--git-clone-vs-composer-require). |
