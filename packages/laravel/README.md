@@ -896,6 +896,19 @@ After seeding, both file and folder search work for the existing tree.
 - Files uploaded **before** seeding won't have an `uploaded_by` metadata field. If you later enable `owner_only`, legacy files fall through gracefully (all users can act on them) until the next time someone edits them through the UI.
 - For S3/R2 disks with an existing bucket, the same seed command works — pass `--disk=s3` (or `--disk=r2`). Listing is slower because it pages the bucket remotely.
 
+## Upgrading to 2.0
+
+`fluxfiles/laravel` 2.x requires core `^2.0` (`composer update fluxfiles/laravel fluxfiles/fluxfiles`).
+Two things change, both described in [UPGRADE-2.0](../../docs/guides/UPGRADE-2.0.md):
+
+- **Paid modules must be the module API level 2 builds** the update server offers. Run
+  `php vendor/bin/fluxfiles update --all` **before** you move to core 2.0, then
+  `php vendor/bin/fluxfiles license status`; a module that is too old answers
+  `501 module_update_required` and is never called.
+- **`edition: 'agency'`** is no longer accepted (it was an alias of `pro`); use `pro`.
+
+Your published `config/fluxfiles.php`, claims resolver and `.env` need no change.
+
 ## Upgrading from < 0.2.51
 
 **Security change.** Before `laravel-v0.2.51`, the `FluxFilesAuth` middleware and

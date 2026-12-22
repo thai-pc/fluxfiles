@@ -7,7 +7,7 @@ integration, explains how to bring existing files across, and lists what you gai
 what changes, including what FluxFiles does not do.
 
 Status facts about other products were checked on **2026-11-06**. Each one links its
-source. Check those sources for anything newer. FluxFiles facts refer to `core-v1.6.3`.
+source. Check those sources for anything newer. FluxFiles facts were checked against `core-v1.6.3` and re-read for 2.0 (the claims, flags and routes named here are unchanged).
 
 ## Quick pick
 
