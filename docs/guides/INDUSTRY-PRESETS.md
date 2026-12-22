@@ -216,7 +216,7 @@ is wanted) — see `CONFIG.md` §2.13.
   `allow_virus_scan` or `allow_dlp_scan` on (no edition preset sets them; add them via
   `claims`), a missing module, licence or engine makes
   every write that needs a scan **fail** instead of storing the file unscanned. The
-  preset exists for `pro` / `agency` / `studio` / `enterprise`; Studio-tier tokens
+  preset exists for `pro` / `studio` / `enterprise`; Studio-tier tokens
   (preset #4) still set their claims explicitly anyway since it also narrows
   `webhook_events` and caps `versioning_max`, which the preset doesn't do for you.
 - Every claim above is documented in full (defaults, clamping, sanitization) in

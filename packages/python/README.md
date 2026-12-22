@@ -49,7 +49,7 @@ token = create_token(
 Mint-time-only DX sugar — they expand into ordinary claims and are never
 themselves a JWT claim. Explicit kwargs always win over a preset default.
 Roles: `viewer`/`editor`/`admin`/`superadmin`; editions: `free`/`pro`/`studio`/
-`enterprise` (`agency` is a deprecated alias of `pro`). An unknown name raises `FluxFilesTokenError`.
+`enterprise` (the `agency` alias of `pro` was removed in 2.0). An unknown name raises `FluxFilesTokenError`; so does an empty or blank `user_id`.
 
 ```python
 from fluxfiles_token import create_token
