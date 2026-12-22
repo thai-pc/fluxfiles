@@ -8,6 +8,17 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-22 — core 2.0.3, wordpress 2.0.3
+
+> Released: `core-v2.0.3`, `wordpress-v2.0.3`.
+
+Core, the Docker image and the WordPress plugin. No claim, no storage migration. Found by running the deep scenarios against a real Cloudflare R2 bucket (LocalStack answers instantly and hid it).
+
+- **Folder rename/move on S3 and R2 is two-phase and concurrent.** `Transfer::moveDirectoryTree` moved the files of an object store one by one (copy, then delete, a round trip each). On R2 that is about one file a second from a distant client: a 1100-file folder ran past the web server's 120 s FastCGI limit, answered 504 and left the folder split between the old and the new name (about 130 files new, 970 old). It now copies EVERY file first (16 `CopyObject` calls at a time through the AWS SDK's `CommandPool`; a copy that fails is retried alone through Flysystem, which raises the real error) and only then drops the sources (`DeleteObjects`, 1000 keys a call). An interruption leaves the source whole plus part of the destination, and the same call again finishes the job. Measured on R2: 1100 files in 41 s, owner metadata kept, source empty. Local and SFTP disks still use one atomic rename. Used by rename, move, trash and restore of folders.
+- **Docker image and the DEPLOYMENT guide: `fastcgi_read_timeout` 120 s → 300 s** for `/api/index.php`, as a safety net for the same class of long folder operations.
+- **Tests:** `tests/integration/test-dir-move-two-phase.php` (a failing copy deletes nothing and the call can be repeated; a source that cannot be deleted does not fail the move).
+- **WordPress 2.0.3:** bundles core 2.0.3.
+
 ## 2026-12-20 — core 2.0.2, wordpress 2.0.2
 
 > Released: `core-v2.0.2`, `wordpress-v2.0.2`.

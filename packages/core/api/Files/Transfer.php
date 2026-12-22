@@ -517,9 +517,11 @@ final class Transfer
                 // implicitly by the moves below.
             }
         }
-        foreach ($files as $rel) {
-            $fs->move($prefix . $rel, $to . '/' . $rel);
-        }
+        // Two phases, so an interruption never splits the folder: copy EVERYTHING first, drop the sources
+        // only after every copy succeeded. A request that dies in between (a proxy timeout on a big tree)
+        // leaves the source whole plus part of the destination, and the same call again finishes the job.
+        $this->copyTreeFiles($disk, $fs, $prefix, $to . '/', $files);
+        $this->deleteTreeFiles($disk, $fs, $prefix, $files);
 
         if (!$fs->directoryExists($to)) {
             throw new ApiException('Folder could not be relocated', 500, 'move_failed');
@@ -528,6 +530,99 @@ final class Transfer
             $fs->deleteDirectory($from);
         } catch (\Throwable $e) {
             // Destination is in place; a leftover source marker is harmless.
+        }
+    }
+
+    /** CopyObject / DeleteObjects calls in flight at once on an object store (one round trip each on R2). */
+    private const S3_TREE_CONCURRENCY = 16;
+
+    /**
+     * The S3 client of $disk when $fs is that disk's own filesystem (so the same keys apply), else null:
+     * a test double, or any other driver, takes the one-at-a-time Flysystem path.
+     */
+    private function treeClient(string $disk, $fs): ?\Aws\S3\S3Client
+    {
+        try {
+            if ($fs !== $this->ctx->disks->disk($disk)) {
+                return null;
+            }
+            return $this->ctx->disks->s3Client($disk);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Phase 1: copy every file of a relocated tree. On S3/R2 the copies run concurrently; one that fails
+     * is retried alone through Flysystem (which raises the real error), so a failure aborts with the source
+     * untouched. Overwrites an existing destination key, which is what makes a retry safe.
+     *
+     * @param string[] $files paths relative to $srcPrefix
+     */
+    private function copyTreeFiles(string $disk, $fs, string $srcPrefix, string $dstPrefix, array $files): void
+    {
+        $client = $files === [] ? null : $this->treeClient($disk, $fs);
+        if ($client === null) {
+            foreach ($files as $rel) {
+                $fs->copy($srcPrefix . $rel, $dstPrefix . $rel);
+            }
+            return;
+        }
+        $bucket = (string) ($this->ctx->disks->config($disk)['bucket'] ?? '');
+        $commands = [];
+        foreach ($files as $rel) {
+            $commands[] = $client->getCommand('CopyObject', [
+                'Bucket'     => $bucket,
+                'Key'        => $dstPrefix . $rel,
+                'CopySource' => $bucket . '/' . str_replace('%2F', '/', rawurlencode($srcPrefix . $rel)),
+            ]);
+        }
+        $failed = [];
+        (new \Aws\CommandPool($client, $commands, [
+            'concurrency' => self::S3_TREE_CONCURRENCY,
+            'rejected'    => static function ($reason, $i) use (&$failed): void {
+                $failed[] = $i;
+            },
+        ]))->promise()->wait();
+        foreach ($failed as $i) {
+            $fs->copy($srcPrefix . $files[$i], $dstPrefix . $files[$i]);   // throws when it really fails
+        }
+    }
+
+    /**
+     * Phase 2: drop the sources of a relocated tree (S3/R2: DeleteObjects, 1000 keys a call).
+     * A failure here leaves a complete destination, so it is not fatal: the leftovers are reported
+     * nowhere but a repeat of the call removes them.
+     *
+     * @param string[] $files paths relative to $srcPrefix
+     */
+    private function deleteTreeFiles(string $disk, $fs, string $srcPrefix, array $files): void
+    {
+        $client = $files === [] ? null : $this->treeClient($disk, $fs);
+        if ($client !== null) {
+            $bucket = (string) ($this->ctx->disks->config($disk)['bucket'] ?? '');
+            $left = [];
+            foreach (array_chunk($files, 1000) as $chunk) {
+                try {
+                    $res = $client->deleteObjects([
+                        'Bucket' => $bucket,
+                        'Delete' => ['Objects' => array_map(static fn (string $rel): array => ['Key' => $srcPrefix . $rel], $chunk), 'Quiet' => true],
+                    ]);
+                    foreach (($res['Errors'] ?? []) as $err) {
+                        $left[] = substr((string) $err['Key'], strlen($srcPrefix));
+                    }
+                } catch (\Throwable $e) {
+                    array_push($left, ...$chunk);
+                }
+            }
+            $files = $left;
+        }
+        foreach ($files as $rel) {
+            try {
+                $fs->delete($srcPrefix . $rel);
+            } catch (\Throwable $e) {
+                // The destination is complete; a stray source file is harmless and goes on the next call.
+            }
         }
     }
 
