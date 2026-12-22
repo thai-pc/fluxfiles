@@ -180,19 +180,16 @@ Pro add-ons, sold separately: share links, upload portals and document requests,
 
 The full list, token handling and a production checklist are in the [security section](docs/guides/GUIDE.md#security). To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 
-## What's new in 1.9
+## What's new in 2.0
 
-- **The `enterprise` preset no longer turns on virus or DLP scanning.** Both scanners are fail-closed. With the preset, every upload was refused when ClamAV or Presidio was missing, or after a licence lapsed. If you rely on scanning, set `allow_virus_scan` / `allow_dlp_scan` yourself, through their own option or the `claims` map. *Behaviour change.*
-- **A lapsed annual licence keeps its modules.** The update server gives an annual (perpetual) key the newest build released inside its update window. Rebuilding `vendor/` after the window ends therefore keeps the modules you paid for. `fluxfiles update` labels such a build "Newest build inside your update window".
-- **Automatic key refresh is opt-in.** With `FLUXFILES_LICENSE_AUTO_REFRESH=1`, a monthly key close to expiry renews itself after a response has been sent, at most once every 6 hours. It is off by default and is not in the WordPress plugin. Without it, the server never contacts the licence server; only the CLI commands you run yourself (`fluxfiles license refresh`, `fluxfiles update`) do.
-- **Offline module install for air-gapped servers.** On a connected host, `fluxfiles update <module> --download=<dir>` saves the module zip and its signed manifest. On the offline host, `fluxfiles install <zip> --manifest=<file>` installs it without network access. It checks the signature, the sha256 and your licence first. See [ACTIVATE.md](docs/guides/ACTIVATE.md#offline-air-gapped-hosts).
-- **Clearer module errors and UI.**
-  - `fluxfiles update --all` and `fluxfiles license status` are new.
-  - `FLUXFILES_MODULES_PATH` keeps modules on a persistent volume.
-  - A plan that lacks a module answers `402 module_not_in_plan`.
-  - The file manager hides buttons for paid modules the server cannot serve.
+2.0 removes two things 1.x kept for compatibility. Everything else (claims, routes, environment variables, storage layout) is unchanged. The upgrade steps are in [UPGRADE-2.0](docs/guides/UPGRADE-2.0.md).
 
-The WordPress plugin 1.3.11 bundles core 1.9.1. Full details are in the [CHANGELOG](CHANGELOG.md).
+- **Paid modules must be the module API level 2 builds** the update server offers; run `fluxfiles update --all` before you move to core 2.0. A module without level 2 answers `501 module_update_required` and is never called (virus and DLP scanning stay fail-closed).
+- **The `agency` edition alias is gone.** Use `pro`; an unknown edition now throws, as any typo does. Applies to core, Laravel, the Node SDK and the Python SDK.
+- **Large folders on S3 and R2.** Renaming or moving a folder copies every file first (16 at a time) and removes the old files after, so an interruption never leaves a folder split in two; 1100 files take about 40 seconds on R2.
+- **Cloudflare R2 fixes.** Titles and captions written by older versions that mix plain and accented words read correctly again.
+
+The WordPress plugin 2.0.3 bundles core 2.0.3. Full details are in the [CHANGELOG](CHANGELOG.md).
 
 ## Documentation
 

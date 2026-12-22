@@ -6,6 +6,7 @@ Laravel adapter for [FluxFiles](https://github.com/thai-pc/fluxfiles) — a stan
 
 - PHP >= 8.1 (matches `fluxfiles/fluxfiles`; Laravel 11/12 themselves need 8.2, Laravel 13 needs 8.3)
 - Laravel 10, 11, 12, or 13
+- FluxFiles core 2.0 or newer (`fluxfiles/laravel` 2.x requires `fluxfiles/fluxfiles:^2.0`; paid modules must be the level-2 builds, see [UPGRADE-2.0](../../docs/guides/UPGRADE-2.0.md))
 
 ## Installation
 
@@ -201,7 +202,8 @@ empty prefix). That is your responsibility: always pass `prefix` and `perms` exp
 use the resolver. `tokenWithByob()` behaves the same.
 
 **Token refresh.** `<x-fluxfiles>`'s default `onTokenRefresh` sends a signed
-*refresh ticket* (an `X-FluxFiles-Refresh-Ticket` header, never the URL) that binds
+and sealed *refresh ticket* (an `X-FluxFiles-Refresh-Ticket` header, never the URL;
+the overrides inside are encrypted, so a secret in `:overrides` is not readable from the page) that binds
 the tag's `:overrides` to the logged-in user, so an expired token is re-minted with
 the **same** scope it was rendered with. The ticket only refines the
 resolver's policy: without a configured resolver the route answers

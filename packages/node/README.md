@@ -160,7 +160,7 @@ app.get('/fluxfiles/token', (req, res) => {
 Per-tenant overrides (omit to inherit the server default): `aiAutoTag?` (bool),
 `rateRead?` / `rateWrite?` (req/min), `variants?` (`{ thumb?, medium?, large? }` px).
 Presets: `role?` (`viewer`/`editor`/`admin`/`superadmin`) and `edition?`
-(`free`/`pro`/`studio`/`enterprise`; `agency` is a deprecated alias of `pro`); an unknown name throws a `RangeError`.
+(`free`/`pro`/`studio`/`enterprise`; the `agency` alias of `pro` was removed in 2.0); an unknown name throws a `RangeError`. An empty or blank `userId` throws too.
 No edition turns on the fail-closed scanners `allow_virus_scan` / `allow_dlp_scan` (not even
 `enterprise`); set `allowVirusScan` / `allowDlpScan` explicitly where the engine is configured.
 `ttl` must be a positive integer (seconds) — anything else throws.

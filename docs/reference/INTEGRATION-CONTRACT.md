@@ -35,8 +35,7 @@ error code, optional field, hook, command or tool.
 These may change in any release. Do not build on them.
 
 - PHP classes and their methods (`FileManager`, `DiskManager`, the metadata
-  handlers, …), except the entry points named above. A paid module uses an internal
-  API that ships with matching core floors; a versioned module API is planned for 2.0.
+  handlers, …), except the entry points named above. A paid module uses the versioned module API (`ModuleHost` and the capability interfaces, level 2 since core 2.0; see [MODULE-CONTRACT-DESIGN.md](../design/MODULE-CONTRACT-DESIGN.md)), which is for module authors and is not part of the contract above.
 - The UI's markup, CSS class names, the Alpine.js component and its state, and the
   layout of `fm.js`. Theme through the documented claims (`accent_color`,
   `brand_name`, `brand_logo_url`, `about`) and `FM_THEME`.

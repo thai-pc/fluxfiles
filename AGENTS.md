@@ -174,9 +174,12 @@ Laravel DB adapter test.
 
 - **Per-package annotated tags**: `core-vX.Y.Z`, `react-vX.Y.Z`,
   `node-vX.Y.Z`, `wordpress-vX.Y.Z`, `mcp-vX.Y.Z`, etc. Each package versions independently.
-- `CHANGELOG.md` uses an umbrella `## [X.Y.Z] — date` header per release wave,
-  with a `> Released:` line listing the package tags in that wave. Its own counter is
-  **not** the core version — read `git tag | grep '^core-v' | sort -V | tail -1`.
+- `CHANGELOG.md`: from 2.0 on each entry is `## <date> — <packages>` with a `> Released:` line listing
+  the package tags of that release (older entries keep the `[X.Y.Z]` counter, which was **not** the core
+  version). Read `git tag | grep '^core-v' | sort -V | tail -1` for the real next core version.
+- Paid modules run on **module API level 2 only** (core 2.0): `ModuleHost::API_MIN` is 2, a module without
+  `VersionedModuleInterface` gets `501 module_update_required` and is never called. A module's own
+  `requires_core` is `^1.14.0 || ^2.0.0` (or `^2.0.0`); module releases are separate repos (`vX.Y.Z`).
 - Release flow: bump the package version (package.json / pyproject.toml / WP plugin
   header + readme; core and Laravel are versioned by the tag alone) → add/extend the CHANGELOG entry → `chore(release): <pkg> X.Y.Z`
   commit → annotated tag → push commit + tag.

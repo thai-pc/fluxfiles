@@ -18,6 +18,7 @@ every new document to the matching section below.
 ## Operators and sellers
 
 - [Activation](guides/ACTIVATE.md) — install and enable paid modules, licence keys, SSO setup, error meanings.
+- [Upgrading to 2.0](guides/UPGRADE-2.0.md) — what 2.0 removes (module API level 1, the `agency` alias) and what to do first.
 
 ## Reference
 
