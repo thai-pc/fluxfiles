@@ -520,7 +520,15 @@ final class Transfer
         // Two phases, so an interruption never splits the folder: copy EVERYTHING first, drop the sources
         // only after every copy succeeded. A request that dies in between (a proxy timeout on a big tree)
         // leaves the source whole plus part of the destination, and the same call again finishes the job.
-        $this->copyTreeFiles($disk, $fs, $prefix, $to . '/', $files);
+        try {
+            $this->copyTreeFiles($disk, $fs, $prefix, $to . '/', $files);
+        } catch (\Throwable $e) {
+            // Hand the destination back as it was: a half-populated target would read as "already exists"
+            // on the retry (and a failed restore must leave the item in the trash, not half restored).
+            // The source is untouched, so nothing is lost either way.
+            $this->deleteTreeFiles($disk, $fs, $to . '/', $files);
+            throw $e;
+        }
         $this->deleteTreeFiles($disk, $fs, $prefix, $files);
 
         if (!$fs->directoryExists($to)) {

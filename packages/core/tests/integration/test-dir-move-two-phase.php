@@ -101,10 +101,12 @@ test('a copy that fails aborts BEFORE any source is deleted: the folder is not s
     $fs->failCopy['tree/f4.txt'] = 99;
     $e = move($t, $fs, 'tree', 'tree2');
     ok($e !== null, 'the failure is raised');
-    ok($fs->deletes === [], 'nothing was deleted: ' . json_encode($fs->deletes));
     for ($i = 1; $i <= 6; $i++) {
-        ok($fs->fileExists('tree/' . ($i % 2 ? 'sub/' : '') . "f{$i}.txt"), "source f{$i} intact");
+        $rel = ($i % 2 ? 'sub/' : '') . "f{$i}.txt";
+        ok($fs->fileExists('tree/' . $rel), "source f{$i} intact");
+        ok(!$fs->fileExists('tree2/' . $rel), "no half-copied f{$i} left at the destination");
     }
+    ok(!in_array(true, array_map(fn ($d) => str_starts_with($d, 'tree/'), $fs->deletes), true), 'no source was deleted: ' . json_encode($fs->deletes));
 });
 
 test('the same call again finishes the job after the failure is gone', function () {
