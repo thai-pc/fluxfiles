@@ -14,7 +14,9 @@ export default defineConfig({
   maxFailures: process.env.CI ? 5 : 0,
   globalSetup: './global-setup.ts',
   globalTeardown: './global-teardown.ts',
-  use: { baseURL: `http://127.0.0.1:${PORT}` },
+  // A failure in CI leaves a trace (DOM snapshots, network, console) to read afterwards: two flakes
+  // (lazy-chunks trash, ai-test status 0) could not be reproduced locally. Off locally.
+  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: process.env.CI ? 'retain-on-failure' : 'off' },
   webServer: {
     command: `php -S 127.0.0.1:${PORT} router.php`,
     cwd: '../..',

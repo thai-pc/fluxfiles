@@ -9,8 +9,11 @@ test('no /api/fm/lang request before the first list, and the page is translated'
   const seen: string[] = [];
   page.on('request', (r) => { const m = /\/api\/fm\/(lang|list)\b/.exec(r.url()); if (m) seen.push(m[1]); });
 
+  // Listen BEFORE navigating: the list can answer before goto() resolves (CI trace: 6 ms), and a
+  // waitForResponse registered afterwards then waits for a response that already came.
+  const listed = page.waitForResponse((r) => r.url().includes('/api/fm/list'));
   await page.goto(`/public/index.html?token=${mintToken()}&disk=local`);
-  await page.waitForResponse((r) => r.url().includes('/api/fm/list'));
+  await listed;
   await page.waitForLoadState('networkidle');
   expect(seen[0]).toBe('list');
   expect(seen).not.toContain('lang');

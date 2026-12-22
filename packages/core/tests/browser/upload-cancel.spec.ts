@@ -111,6 +111,10 @@ test('S3 multipart: Cancel stops the parts and aborts the multipart upload', asy
     if (op === 'presign') return r.fulfill(ok({ url: '/__s3/part' }));
     return r.fulfill(ok({}));
   });
+  // The test server has no `s3` disk: its list/quota would answer 500 and the error toast ("Failed to load
+  // files", one toast at a time) can replace the "Upload cancelled" one (CI trace). Answer them here.
+  await page.route(/\/api\/fm\/list\?disk=s3/, (r) => r.fulfill(ok({ items: [], next_cursor: null, total: 0 })));
+  await page.route(/\/api\/fm\/quota\?disk=s3/, (r) => r.fulfill(ok({ used: 0, limit: 0, files: 0, max_files: 0 })));
   let release!: () => void;
   const gate = new Promise<void>((r) => { release = r; });
   let puts = 0;
