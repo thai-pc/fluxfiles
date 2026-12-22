@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 2.0.3
+Stable tag: 2.0.4
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -189,6 +189,9 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 2.0.4 =
+* Fix: in right-to-left languages file sizes read backwards and long file names lost their beginning; the selection count was not translated; on phones the selection bar could run off the screen. Bundles FluxFiles core 2.0.4.
 
 = 2.0.3 =
 * Fix: renaming or moving a large folder on S3 or Cloudflare R2 storage could stop halfway and leave the folder split between the old and the new name. Folders are now copied completely before the old files are removed, several files at a time (1100 files took 41 seconds on R2 instead of timing out). Bundles FluxFiles core 2.0.3.
@@ -465,6 +468,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 2.0.4 =
+Fixes for right-to-left languages and for phones. Bundles core 2.0.4.
 
 = 2.0.3 =
 Large folder rename/move on S3 and R2 no longer risks a half-moved folder. Bundles core 2.0.3.
