@@ -1024,6 +1024,7 @@ test('chunkComplete() wires preflight validation without deleting an existing ob
     assertTrue(strpos($body, 'fn(int $size) => $fm->validateChunkUpload($disk, $key, $size)') !== false, 'validates the measured parts before completion');
     assertTrue(strpos($body, 'deleteObject(') === false, 'must not delete a live key after a rejected upload');
     assertTrue(strpos($body, "\$claims->uploadCollision === 'overwrite'") !== false, 'passes the collision policy to conditional completion');
+    assertTrue(strpos($body, '$this->metaRepo->trackParents($disk, $key);') !== false, 'records the folders in the search index, as core index.php does');
 });
 
 // ── licenseInfo() (LICENSE-EXPIRY-NOTIFICATIONS-DESIGN.md §5/§C) ────────────

@@ -3295,6 +3295,8 @@ class FluxFilesApi
                 'modified' => time(),
             ]);
             $this->metaRepo->saveHash($disk, $key, '');
+            // Folder search index, like every other write path (core's index.php does the same).
+            $this->metaRepo->trackParents($disk, $key);
             // Core's central hook (index.php) audits/webhooks EVERY successful POST
             // /api/fm/chunk/* substep (init/complete/abort all match `$isWriteAction &&
             // $data !== null`), not only completion — mirror that here rather than

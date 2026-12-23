@@ -2094,6 +2094,7 @@ test('handleChunkComplete() wires preflight validation without deleting an exist
     assertTrue(strpos($body, 'fn(int $size) => $fm->validateChunkUpload($disk, $key, $size)') !== false, 'validates the measured parts before completion');
     assertTrue(strpos($body, 'deleteObject(') === false, 'must not delete a live key after a rejected upload');
     assertTrue(strpos($body, "\$claims->uploadCollision === 'overwrite'") !== false, 'passes the collision policy to conditional completion');
+    assertTrue(strpos($body, '$this->metaRepo->trackParents($disk, $key);') !== false, 'records the folders in the search index, as core index.php does');
 });
 
 test('every mutating route logs audit + dispatches webhook (regression: legal-hold/audit-purge/version-restore/metadata-delete/ocr/chunk-lifecycle silently skipped both, twice for version-restore)', function () {
