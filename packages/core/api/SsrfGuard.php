@@ -325,11 +325,12 @@ final class SsrfGuard
         if ($host === '') {
             throw new ApiException('Invalid URL', 422, 'url_invalid');
         }
-        // curl converts a Unicode host to punycode before it resolves it, so a CURLOPT_RESOLVE pin keyed by
-        // the Unicode spelling never matches and curl does its own lookup at connect time (DNS rebinding).
-        // Refuse it here; the ASCII (xn--) spelling of the same host is fine.
-        if (preg_match('/[\x80-\xff]/', $host) === 1) {
-            throw new ApiException('Use the ASCII (punycode) form of the host name', 422, 'url_invalid');
+        if (!self::isPlainHost($host)) {
+            throw new ApiException(
+                preg_match('/[\x80-\xff]/', $host) === 1 ? 'Use the ASCII (punycode) form of the host name' : 'Invalid URL',
+                422,
+                'url_invalid'
+            );
         }
 
         // Obvious internal names (some resolvers map these to loopback).
@@ -373,14 +374,28 @@ final class SsrfGuard
         return $ips;
     }
 
+    /**
+     * True when curl uses this host exactly as written: an IPv6 literal, or ASCII letters, digits,
+     * dot, hyphen and underscore. curl percent-decodes a host and turns a Unicode one into punycode
+     * before looking it up, so a check or a CURLOPT_RESOLVE pin made on the written form would be for
+     * a different name, and curl would do its own lookup at connect time.
+     */
+    public static function isPlainHost(string $host): bool
+    {
+        if (str_contains($host, ':')) {
+            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        }
+        return preg_match('/^[a-z0-9._-]+$/i', $host) === 1;
+    }
+
     /** Pin curl to the addresses already checked, preserving the URL host for TLS. */
     public static function curlOptionsForIps(string $url, array $ips): array
     {
         $parts = parse_url($url);
         $host = strtolower((string) ($parts['host'] ?? ''));
         $port = $parts['port'] ?? (strtolower($parts['scheme'] ?? '') === 'https' ? 443 : 80);
-        if (preg_match('/[\x80-\xff]/', $host) === 1) {
-            // The pin is keyed by this spelling but curl looks the punycode form up: it would be skipped.
+        if (!self::isPlainHost(trim($host, '[]'))) {
+            // The pin is keyed by this spelling but curl would look up a rewritten one: it would be skipped.
             throw new ApiException('Could not pin the URL host', 422, 'fetch_failed');
         }
         $addresses = [];
