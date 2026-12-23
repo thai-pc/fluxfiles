@@ -643,6 +643,21 @@ test('BYOB SFTP: decrypt matches the pinned sftp_basic fixture vector', function
     assertEqual($vector['expected_config'], $decrypted);
 });
 
+test('public_url with a non-http scheme is refused', function () {
+    $base = ['driver' => 's3', 'bucket' => 'b', 'key' => 'k', 'secret' => 's', 'region' => 'us-east-1'];
+    foreach (['javascript:alert(1)//', " JavaScript:x", "java\tscript:x", 'data:text/html,x', 'vbscript:x', 'http:no-slashes', ['x']] as $bad) {
+        try {
+            \FluxFiles\CredentialEncryptor::validate('d', $base + ['public_url' => $bad]);
+        } catch (\FluxFiles\ApiException $e) {
+            continue;
+        }
+        throw new \RuntimeException('accepted ' . json_encode($bad));
+    }
+    foreach (['', null, 'https://cdn.example.com', 'HTTP://cdn.example.com/x', '//cdn.example.com', '/files', 'cdn.example.com'] as $ok) {
+        \FluxFiles\CredentialEncryptor::validate('d', $base + ['public_url' => $ok]);
+    }
+});
+
 echo "\n{$cyan}══════════════════════════════════════════════════{$reset}\n";
 echo "{$cyan}  Results: {$green}{$passed} passed{$reset}";
 if ($failed > 0) {
