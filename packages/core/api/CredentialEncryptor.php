@@ -256,6 +256,11 @@ class CredentialEncryptor
             return $ips[0];
         }
 
+        // A host curl would rewrite cannot be checked or pinned (see SsrfGuard::isPlainHost()).
+        if (!SsrfGuard::isPlainHost($host)) {
+            throw new ApiException("BYOB disk '{$diskName}' endpoint host is not allowed", 403, 'endpoint_blocked');
+        }
+
         // Obvious internal names.
         if ($host === 'localhost' || substr($host, -10) === '.localhost' || substr($host, -6) === '.local') {
             throw new ApiException("BYOB disk '{$diskName}' endpoint host is not allowed", 403, 'endpoint_blocked');

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace FluxFiles;
 
 // phpcs:disable WordPress.WP.AlternativeFunctions.curl_curl_errno, WordPress.WP.AlternativeFunctions.curl_curl_exec, WordPress.WP.AlternativeFunctions.curl_curl_getinfo, WordPress.WP.AlternativeFunctions.curl_curl_init, WordPress.WP.AlternativeFunctions.curl_curl_setopt_array -- standalone/Laravel build only (the WordPress build omits this file and fetches through wp_remote_get): SSRF-guarded fetch, cURL pins the validated IP (CURLOPT_RESOLVE)
-// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fclose, WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- core is a WordPress-independent library: streamed file handle
+// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fclose, WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- core is a WordPress-independent library: streamed file handle
 
 /** The default {@see UrlFetcherInterface}: one DNS-pinned cURL handle per hop. */
 final class CurlUrlFetcher implements UrlFetcherInterface
@@ -17,6 +17,8 @@ final class CurlUrlFetcher implements UrlFetcherInterface
             throw new ApiException('Could not open temp file', 500, 'server_error');
         }
         $disposition = '';
+        $written = 0;
+        $tooLarge = false;
         $ch = curl_init($url);
         if (!curl_setopt_array($ch, SsrfGuard::curlOptionsForIps($url, $pinIps))) {
             fclose($fh);
@@ -24,7 +26,16 @@ final class CurlUrlFetcher implements UrlFetcherInterface
         }
         $set = curl_setopt_array($ch, [
             CURLOPT_FOLLOWLOCATION  => false,             // the caller follows manually to re-validate
-            CURLOPT_FILE            => $fh,
+            // Count what reaches the disk: with a compressed response the size options below only see
+            // the bytes on the wire (libcurl 7.x), and a small gzip body can expand a thousandfold.
+            CURLOPT_WRITEFUNCTION   => static function ($c, string $chunk) use ($fh, $maxBytes, &$written, &$tooLarge): int {
+                $written += strlen($chunk);
+                if ($written > $maxBytes) {
+                    $tooLarge = true;
+                    return 0;                                 // a short count aborts the transfer
+                }
+                return (int) fwrite($fh, $chunk);
+            },
             CURLOPT_CONNECTTIMEOUT  => 10,
             CURLOPT_TIMEOUT         => $timeout,
             CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
@@ -60,7 +71,7 @@ final class CurlUrlFetcher implements UrlFetcherInterface
         }
 
         if ($ok === false) {
-            if ($errno === CURLE_FILESIZE_EXCEEDED || $errno === CURLE_ABORTED_BY_CALLBACK) {
+            if ($tooLarge || $errno === CURLE_FILESIZE_EXCEEDED || $errno === CURLE_ABORTED_BY_CALLBACK) {
                 throw new ApiException('File exceeds the import size limit', 422, 'size_exceeded');
             }
             throw new ApiException('Could not download from this URL', 422, 'fetch_failed');
