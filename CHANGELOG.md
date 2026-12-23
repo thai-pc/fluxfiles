@@ -8,6 +8,8 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+- **Laravel and WordPress: folders filled by a multipart (chunked) upload now show up in folder search.** Both proxies completed the upload without recording the parent folders in the index, which core does.
+
 ## 2026-12-23 — core 2.0.5, wordpress 2.0.5
 
 > Released: `core-v2.0.5`, `wordpress-v2.0.5`.
