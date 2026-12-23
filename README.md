@@ -189,7 +189,7 @@ The full list, token handling and a production checklist are in the [security se
 - **Large folders on S3 and R2.** Renaming or moving a folder copies every file first (16 at a time) and removes the old files after, so an interruption never leaves a folder split in two; 1100 files take about 40 seconds on R2.
 - **Cloudflare R2 fixes.** Titles and captions written by older versions that mix plain and accented words read correctly again.
 
-The WordPress plugin 2.0.5 bundles core 2.0.5. Full details are in the [CHANGELOG](CHANGELOG.md).
+The WordPress plugin 2.0.6 bundles core 2.0.6. Full details are in the [CHANGELOG](CHANGELOG.md).
 
 ## Documentation
 
