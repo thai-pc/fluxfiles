@@ -8,7 +8,14 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-23 — core 2.0.6, wordpress 2.0.6, laravel 2.0.1
+
+> Released: `core-v2.0.6`, `wordpress-v2.0.6`, `laravel-v2.0.1`.
+
+No claim, no storage migration.
+
 - **Laravel and WordPress: folders filled by a multipart (chunked) upload now show up in folder search.** Both proxies completed the upload without recording the parent folders in the index, which core does.
+- **Bundled library:** `firebase/php-jwt` 7.3.1 (a routine update, not a security fix). Core itself has no code change.
 
 ## 2026-12-23 — core 2.0.5, wordpress 2.0.5
 
