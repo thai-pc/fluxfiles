@@ -90,7 +90,7 @@ final class Transfer
         // Check target doesn't already exist. A case-only rename (Photo.txt ->
         // photo.txt) on a case-insensitive filesystem "finds" the source itself.
         $caseOnly = $this->isCaseOnlyRename($disk, $fs, $scoped, $newPath);
-        if (!$caseOnly) {
+        if (!$caseOnly && !$this->canResume($disk, $fs, $scoped, $newPath)) {
             $this->names->assertTargetAvailable($fs, $newPath);
         }
 
@@ -213,7 +213,9 @@ final class Transfer
         $scopedTo   = $this->access->scopedPath($to);
         $this->guard->relocationTarget($disk, $scopedTo, NamePolicy::leafOf($scopedFrom) !== NamePolicy::leafOf($scopedTo));
         $fs = $this->ctx->disks->disk($disk);
-        $this->names->assertTargetAvailable($fs, $scopedTo);
+        if (!$this->canResume($disk, $fs, $scopedFrom, $scopedTo)) {
+            $this->names->assertTargetAvailable($fs, $scopedTo);
+        }
         $isDir = false;
         try {
             $isDir = $fs->directoryExists($scopedFrom);
@@ -507,6 +509,9 @@ final class Transfer
             }
         }
 
+        // Recorded so the same call can finish a move that was cut off (see canResume()).
+        $this->writeMoveMarker($fs, $from, $to);
+
         // The destination must exist even when nothing is moved into it.
         $fs->createDirectory($to);
         foreach ($dirs as $rel) {
@@ -530,15 +535,113 @@ final class Transfer
             throw $e;
         }
         $this->deleteTreeFiles($disk, $fs, $prefix, $files);
+        $sourceEmpty = $this->moveLateFiles($disk, $fs, $prefix, $to . '/');
 
         if (!$fs->directoryExists($to)) {
             throw new ApiException('Folder could not be relocated', 500, 'move_failed');
         }
-        try {
-            $fs->deleteDirectory($from);
-        } catch (\Throwable $e) {
-            // Destination is in place; a leftover source marker is harmless.
+        // deleteDirectory() on an object store deletes every key under the prefix, so only once no
+        // file is left there; otherwise the old folder stays, holding what could not be moved.
+        if ($sourceEmpty) {
+            try {
+                $fs->deleteDirectory($from);
+            } catch (\Throwable $e) {
+                // Destination is in place; a leftover source marker is harmless.
+            }
         }
+        try {
+            $fs->delete($this->moveMarkerKey($from, $to));
+        } catch (\Throwable $e) {
+            // An unused marker expires on its own.
+        }
+    }
+
+    /**
+     * Move what appeared in the source after it was listed (an upload that landed during the copy,
+     * or a source whose delete failed). True when no file is left under $srcPrefix.
+     */
+    private function moveLateFiles(string $disk, $fs, string $srcPrefix, string $dstPrefix): bool
+    {
+        try {
+            for ($pass = 0; $pass < 3; $pass++) {
+                $late = array_keys($this->treeFiles($fs, $srcPrefix));
+                if ($late === []) {
+                    return true;
+                }
+                $this->copyTreeFiles($disk, $fs, $srcPrefix, $dstPrefix, $late);
+                $this->deleteTreeFiles($disk, $fs, $srcPrefix, $late);
+            }
+            return $this->treeFiles($fs, $srcPrefix) === [];
+        } catch (\Throwable $e) {
+            \FluxFiles\Log::warn('FluxFiles: some files stayed in the old folder after a move — ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** @return array<string,int|null> size by path relative to $prefix */
+    private function treeFiles($fs, string $prefix): array
+    {
+        $files = [];
+        foreach ($fs->listContents(rtrim($prefix, '/'), true) as $item) {
+            if ($item instanceof \League\Flysystem\FileAttributes) {
+                $files[substr($item->path(), strlen($prefix))] = $item->fileSize();
+            }
+        }
+        return $files;
+    }
+
+    /** How long a cut-off folder move can be finished by repeating it. */
+    private const MOVE_RESUME_TTL = 86400;
+
+    private function moveMarkerKey(string $from, string $to): string
+    {
+        return '_fluxfiles/moves/' . hash('sha256', rtrim($from, '/') . "\0" . rtrim($to, '/')) . '.json';
+    }
+
+    private function writeMoveMarker($fs, string $from, string $to): void
+    {
+        try {
+            $fs->write($this->moveMarkerKey($from, $to), (string) json_encode(['from' => $from, 'to' => $to, 'at' => time()]));
+        } catch (\Throwable $e) {
+            // Without it a cut-off move cannot be resumed; the move itself is unaffected.
+        }
+    }
+
+    /**
+     * True when $to is what an earlier, unfinished move of $from left behind, so the caller may
+     * skip the "name already exists" check and move again. Needs that move's marker, and one side
+     * holding nothing the other does not (same names and sizes): nothing different is overwritten.
+     */
+    public function canResume(string $disk, $fs, string $from, string $to): bool
+    {
+        if ($this->hasRealDirectories($disk)) {
+            return false;
+        }
+        $from = rtrim($from, '/');
+        $to   = rtrim($to, '/');
+        try {
+            $key = $this->moveMarkerKey($from, $to);
+            if (!$fs->fileExists($key) || $fs->fileExists($to) || !$fs->directoryExists($from)) {
+                return false;
+            }
+            $marker = json_decode($fs->read($key), true);
+            if (!is_array($marker) || (int) ($marker['at'] ?? 0) < time() - self::MOVE_RESUME_TTL) {
+                return false;
+            }
+            $src = $this->treeFiles($fs, $from . '/');
+            $dst = $this->treeFiles($fs, $to . '/');
+        } catch (\Throwable $e) {
+            return false;
+        }
+        $within = static function (array $a, array $b): bool {
+            foreach ($a as $rel => $size) {
+                if (!array_key_exists($rel, $b) || $b[$rel] !== $size) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        return $within($dst, $src) || $within($src, $dst);
     }
 
     /** CopyObject / DeleteObjects calls in flight at once on an object store (one round trip each on R2). */

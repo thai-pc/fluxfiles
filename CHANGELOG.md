@@ -8,6 +8,18 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-23 — core 2.0.5, wordpress 2.0.5
+
+> Released: `core-v2.0.5`, `wordpress-v2.0.5`.
+
+Core and the WordPress plugin. No claim, no storage migration. Found by a review of the repository.
+
+- **Security: bundled libraries updated.** `phpseclib` 3.0.60 (SFTP; a BYOB disk may point at any server), `guzzlehttp/guzzle` 8.8.1, `mtdowling/jmespath.php` 2.11.0. All had published advisories. If you installed core with Composer, run `composer update`.
+- **S3 and R2: a file uploaded into a folder while it was being renamed or moved is no longer deleted.** The old folder was dropped as a whole after the copy, taking anything that had arrived since it was listed. Late files are now moved too, and the folder is only removed once it holds no file. (A file *overwritten* during the move can still keep its earlier content.)
+- **S3 and R2: a cut-off folder move can really be repeated.** The 2.0.3 notes said so, but the public rename/move/restore refused the second call with "already exists". The move now records itself in `_fluxfiles/moves/` and, for 24 hours, the same call continues it when the two sides hold nothing different (same names and sizes).
+- **CI:** `composer audit` on the shipped lock files (also weekly), and Dependabot now watches Composer.
+- **WordPress 2.0.5:** bundles core 2.0.5.
+
 ## 2026-12-22 — core 2.0.4, wordpress 2.0.4
 
 > Released: `core-v2.0.4`, `wordpress-v2.0.4`.

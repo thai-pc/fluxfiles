@@ -406,9 +406,10 @@ final class Trash
         }
 
         $fs = $this->ctx->disks->disk($disk);
-        $this->names->assertTargetAvailable($fs, $target);
-
         $trashDir = '_fluxfiles/trash/' . $id;
+        if (empty($entry['is_dir']) || !$this->transfer->canResume($disk, $fs, $trashDir . '/payload', $target)) {
+            $this->names->assertTargetAvailable($fs, $target);
+        }
         $this->assertRestoreFits($disk, $entry, $trashDir, $fs);
 
         if (!empty($entry['is_dir'])) {
