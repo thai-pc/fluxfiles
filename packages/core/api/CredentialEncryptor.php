@@ -164,6 +164,15 @@ class CredentialEncryptor
             );
         }
 
+        // `public_url` comes back to the browser as a file's link, so it may not carry a scheme
+        // of its own (javascript:, data:, …). http(s), //host and a bare path are all fine.
+        // Spaces and control characters are removed first, as a browser does.
+        $publicUrl = $config['public_url'] ?? '';
+        $compact = is_string($publicUrl) ? (string) preg_replace('/[\x00-\x20]+/', '', $publicUrl) : null;
+        if ($compact === null || (preg_match('/^[a-z][a-z0-9+.\-]*:/i', $compact) === 1 && preg_match('#^https?://#i', $compact) !== 1)) {
+            throw new ApiException("BYOB disk '{$diskName}': 'public_url' must be an http(s) URL", 400);
+        }
+
         // BYOB SFTP: a user's own SFTP server (VPS). Host is SSRF-checked so the
         // config can't aim the server at internal infrastructure.
         if ($driver === 'sftp') {
