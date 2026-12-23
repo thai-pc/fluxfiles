@@ -6,6 +6,23 @@
 # hand-checked PR); minor + patch land together.
 version: 2
 updates:
+  - package-ecosystem: composer
+    directories:
+      - /packages/core
+      - /packages/wordpress
+      - /packages/laravel
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      composer:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore(deps)
+
   - package-ecosystem: npm
     directories:
       - /packages/sdk

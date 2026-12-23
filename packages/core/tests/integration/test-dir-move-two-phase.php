@@ -92,7 +92,8 @@ test('every file is copied before any source is deleted', function () {
     $e = move($t, $fs, 'tree', 'tree2');
     ok($e === null, 'moved: ' . ($e?->getMessage() ?? ''));
     ok(count($fs->copies) === 6, 'six copies: ' . count($fs->copies));
-    ok(count($fs->deletes) === 6, 'six deletes: ' . count($fs->deletes));
+    $gone = array_filter($fs->deletes, fn ($d) => !str_starts_with($d, '_fluxfiles/'));
+    ok(count($gone) === 6, 'six source deletes: ' . count($gone));
     ok($fs->directoryExists('tree2') && !$fs->fileExists('tree/f2.txt') && $fs->read('tree2/sub/f1.txt') === 'body1', 'tree relocated');
 });
 
@@ -128,6 +129,75 @@ test('a source that cannot be deleted does not fail the move: the destination is
     ok($e === null, 'no error: ' . ($e?->getMessage() ?? ''));
     ok($fs->read('tree2/f2.txt') === 'body2' && $fs->read('tree2/sub/f1.txt') === 'body1', 'destination complete');
     ok(!$fs->fileExists('tree/f2.txt'), 'the stray source went with the final deleteDirectory');
+});
+
+// The public rename/move on an object store: the local disk, told it is s3.
+function fmWorld(int $n): array
+{
+    [, , $root] = world($n);
+    $dm = new DiskManager(['objstore' => ['driver' => 's3']]);
+    $fs = new class(new LocalFilesystemAdapter($root)) extends Filesystem {
+        /** @var ?callable run once, after the first copy */
+        public $afterCopy = null;
+        public function copy(string $a, string $b, array $c = []): void
+        {
+            parent::copy($a, $b, $c);
+            if ($this->afterCopy !== null) { $f = $this->afterCopy; $this->afterCopy = null; $f(); }
+        }
+    };
+    (new \ReflectionProperty(DiskManager::class, 'disks'))->setValue($dm, ['objstore' => $fs]);
+    $claims = new Claims('u', ['read', 'write', 'delete'], ['objstore'], '', 50, null, 0, false);
+    return [new FileManager($dm, $claims, new StorageMetadataHandler($dm)), $fs, $root];
+}
+function marker(string $root, string $from, string $to): void
+{
+    @mkdir($root . '/_fluxfiles/moves', 0777, true);
+    file_put_contents($root . '/_fluxfiles/moves/' . hash('sha256', "{$from}\0{$to}") . '.json', json_encode(['from' => $from, 'to' => $to, 'at' => time()]));
+}
+function err(callable $f): string { try { $f(); return ''; } catch (\Throwable $e) { return $e->getMessage(); } }
+
+test('a file uploaded into the folder while it is being moved is moved too, not deleted', function () {
+    [$t, , $root] = world(6);
+    $fs = new class(new LocalFilesystemAdapter($root)) extends Filesystem {
+        public string $root = ''; private bool $done = false;
+        public function copy(string $a, string $b, array $c = []): void
+        {
+            parent::copy($a, $b, $c);
+            if (!$this->done) { $this->done = true; file_put_contents($this->root . '/tree/late.txt', 'new'); }
+        }
+    };
+    $fs->root = $root;
+    ok(move($t, $fs, 'tree', 'tree2') === null, 'moved');
+    ok(is_file($root . '/tree2/late.txt') && file_get_contents($root . '/tree2/late.txt') === 'new', 'late upload at the destination');
+    ok(!is_dir($root . '/tree'), 'old folder gone');
+});
+
+foreach (['move', 'rename'] as $op) {
+    test("{$op}: a request killed mid-copy can be repeated", function () use ($op) {
+        [$fm, , $root] = fmWorld(6);
+        marker($root, 'tree', 'moved');           // what the dead request left behind
+        mkdir($root . '/moved/sub', 0777, true);
+        copy($root . '/tree/sub/f1.txt', $root . '/moved/sub/f1.txt');
+        $e = err(fn () => $fm->{$op}('objstore', 'tree', 'moved'));
+        ok($e === '', $e);
+        ok(is_file($root . '/moved/f6.txt') && !is_dir($root . '/tree'), 'finished');
+        ok(glob($root . '/_fluxfiles/moves/*.json') === [], 'marker removed');
+    });
+}
+
+test('an existing folder without the marker is still refused', function () {
+    [$fm, , $root] = fmWorld(4);
+    mkdir($root . '/moved');
+    ok(str_contains(err(fn () => $fm->move('objstore', 'tree', 'moved')), 'already exists'), '409');
+});
+
+test('a marker never lets a move overwrite a different file', function () {
+    [$fm, , $root] = fmWorld(4);
+    marker($root, 'tree', 'moved');
+    mkdir($root . '/moved');
+    file_put_contents($root . '/moved/f2.txt', 'something else entirely');
+    ok(str_contains(err(fn () => $fm->move('objstore', 'tree', 'moved')), 'already exists'), '409');
+    ok(file_get_contents($root . '/moved/f2.txt') === 'something else entirely', 'untouched');
 });
 
 echo "\n  Total: " . ($passed + $failed) . "  {$green}Passed: {$passed}{$reset}  {$red}Failed: {$failed}{$reset}\n";
