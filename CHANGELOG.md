@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-23 — core 2.0.7, wordpress 2.0.7
+
+> Released: `core-v2.0.7`, `wordpress-v2.0.7`.
+
+Security release. No claim, no storage migration. Laravel gets it with `composer update fluxfiles/fluxfiles`.
+
 - **Security: a host name written with `%xx` could slip past the SSRF check (core, WordPress).** curl decodes such a host before looking it up, so the check and the address pin applied to a different name. A user allowed to import from a URL could make the server send a request to an internal address (the response was not returned). Such hosts, and any host with characters other than letters, digits, `.`, `-` and `_` (IPv6 literals aside), are now refused for URL import, webhooks and BYOB S3 endpoints.
 - **Security: a compressed response could exceed the URL-import size limit on disk (core, Laravel).** With libcurl 7.x (Debian bookworm and older) the limit counted the bytes received, not the bytes written, so a small gzip response could fill the disk until the import timed out. The official Docker image and the WordPress plugin were not affected.
 

@@ -4,7 +4,7 @@ Tags: media library, media folders, amazon s3, cloudflare r2, offload media
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1.0
-Stable tag: 2.0.6
+Stable tag: 2.0.7
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -189,6 +189,9 @@ Not automatically: the plugin writes `.htaccess` rules, which nginx ignores. The
 4. Insert images from FluxFiles straight into the block editor with the "FluxFiles Image" block.
 
 == Changelog ==
+
+= 2.0.7 =
+* Security: URL import and webhooks refuse a host name written in a form the server would rewrite before connecting (for example with %xx), which could reach an internal address. Bundles FluxFiles core 2.0.7.
 
 = 2.0.6 =
 * Fix: folders that only held large (multipart) uploads could be missing from folder search. Bundles FluxFiles core 2.0.6.
@@ -475,6 +478,9 @@ First public release. WordPress adapter for the FluxFiles file manager:
 * Requires PHP 8.1+ (8.1–8.5 tested; keeping PHP patched is the host's job). Prefer installing from a ZIP that bundles `vendor/`.
 
 == Upgrade Notice ==
+
+= 2.0.7 =
+Security fix for URL import and webhooks. Update recommended.
 
 = 2.0.6 =
 Folder search now finds folders filled by large uploads. Includes the 2.0.5 security update.
