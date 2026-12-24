@@ -25,7 +25,7 @@
         </div>
     </div>
 
-    <div class="ff-crop-info" x-show="cropData.w > 0"><span x-text="cropInfo"></span></div>
+    <div class="ff-crop-info" x-show="cropData.w > 0"><span x-text="cropInfo" dir="ltr"></span></div>
 
     <div class="ff-crop-inputs">
         <div class="ff-crop-input-group"><label>X</label><input type="number" x-model.number="cropData.x" min="0" :max="_cropNatW"></div>

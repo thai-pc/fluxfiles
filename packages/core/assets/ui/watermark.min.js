@@ -11,14 +11,14 @@
         <!-- logo overlay (left/top clamped by width so it mirrors the server's
              in-canvas clamp and never overflows the clipped stage) -->
         <div class="ff-wm-mark" x-show="wm.type === 'logo' && wm.logo"
-             :style="'left:'+(Math.min(wm.x, 1-wm.scale)*100)+'%;top:'+(Math.min(wm.y, 1-wm.scale)*100)+'%;width:'+(wm.scale*100)+'%;opacity:'+wm.opacity"
+             :style="{ left: (Math.min(wm.x, 1-wm.scale)*100)+'%', top: (Math.min(wm.y, 1-wm.scale)*100)+'%', width: (wm.scale*100)+'%', opacity: wm.opacity }"
              @pointerdown.prevent="wmDragStart($event, false)">
             <img :src="wm.logo" draggable="false" style="width:100%;display:block;pointer-events:none;">
             <div class="ff-wm-handle" @pointerdown.prevent.stop="wmDragStart($event, true)"></div>
         </div>
         <!-- text overlay -->
         <div class="ff-wm-mark ff-wm-text" x-show="wm.type === 'text' && wm.text"
-             :style="'left:'+(wm.x*100)+'%;top:'+(wm.y*100)+'%;opacity:'+wm.opacity+';color:'+wm.color+';font-size:'+wmTextPx+'px'"
+             :style="{ left: (wm.x*100)+'%', top: (wm.y*100)+'%', opacity: wm.opacity, color: wm.color, fontSize: wmTextPx+'px' }"
              @pointerdown.prevent="wmDragStart($event, false)" x-text="wm.text"></div>
     </div>
 
