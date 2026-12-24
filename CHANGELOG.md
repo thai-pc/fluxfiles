@@ -8,6 +8,8 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+- **Watermark tab: the empty logo box no longer shows before a logo is chosen.** **Crop, right-to-left languages: the size reads `512 x 336px`, not backwards.** (core, and so every adapter)
+
 ## 2026-12-24 — core 2.0.8, wordpress 2.0.8
 
 > Released: `core-v2.0.8`, `wordpress-v2.0.8`.

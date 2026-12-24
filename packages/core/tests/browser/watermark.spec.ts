@@ -60,6 +60,19 @@ test('logo watermark: upload logo, drag, Apply replaces in place (real)', async 
   await expect(cardByName(page, name)).toBeVisible({ timeout: 20_000 });
 });
 
+test('no empty logo box before a logo is chosen', async ({ page }) => {
+  await openManager(page, mintToken());
+  const name = `wmempty-${Date.now()}.png`;
+  await uploadFile(page, imageFile(name, 500, 360));
+  await expect(cardByName(page, name)).toBeVisible({ timeout: 15_000 });
+  await cardByName(page, name).click();
+  await page.getByRole('button', { name: /Watermark/i }).first().click();
+  // The box only reappeared once the preview had loaded, so wait for that first.
+  await expect.poll(() => page.locator('.ff-wm-stage > img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeTruthy();
+  await page.waitForTimeout(500);
+  expect(await page.locator('.ff-wm-mark').first().evaluate((e) => getComputedStyle(e).display)).toBe('none');
+});
+
 test('resize handle increases the logo scale', async ({ page }) => {
   await openManager(page, mintToken());
   const name = `wmsz-${Date.now()}.png`;
