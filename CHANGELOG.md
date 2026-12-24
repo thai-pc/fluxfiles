@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-24 — core 2.0.8, wordpress 2.0.8
+
+> Released: `core-v2.0.8`, `wordpress-v2.0.8`.
+
+No claim, no storage migration. Laravel gets it with `composer update fluxfiles/fluxfiles`.
+
 - **BYOB disks: a `public_url` with a scheme other than `http`/`https` is refused** (core, and so Laravel and WordPress). It becomes the link the browser gets for each file. Hardening only: the FluxFiles UI did not run such a link.
 
 ## 2026-12-23 — core 2.0.7, wordpress 2.0.7
