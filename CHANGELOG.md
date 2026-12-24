@@ -8,6 +8,8 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+- **Summernote: hovering the FluxFiles button no longer throws.** The button did not pass the editor container to its tooltip, so the tooltip never showed and the console got an error.
+
 ## 2026-12-24 — core 2.0.8, wordpress 2.0.8
 
 > Released: `core-v2.0.8`, `wordpress-v2.0.8`.
