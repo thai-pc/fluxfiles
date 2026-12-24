@@ -60,6 +60,18 @@ describe('Summernote FluxFiles plugin', () => {
     expect(String(buttonEl.__button.contents)).toContain('M10 16.5v-7h4.5M10 13h3.5'); // F-folder icon
   });
 
+  it('hands the editor container to the button, which its tooltip needs', () => {
+    loadPlugin();
+    const container = {};
+    let button;
+    globalThis.window.jQuery.summernote.plugins.fluxfiles.call({}, {
+      options: { container, fluxfiles: {} },
+      memo: (name, fn) => { button = fn(); },
+      invoke: vi.fn(),
+    });
+    expect(button.__button.container).toBe(container);
+  });
+
   it('button click opens FluxFiles with the configured endpoint/token', () => {
     const { buttonEl, open } = loadPlugin();
     buttonEl.__button.click();
