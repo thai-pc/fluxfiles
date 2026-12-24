@@ -208,6 +208,8 @@
                 var button = ui.button({
                     contents: ICON_SVG,
                     tooltip: 'FluxFiles',
+                    // Without the editor's container the tooltip throws on hover.
+                    container: context.options.container,
                     click: function () {
                         openPicker(context);
                     }
