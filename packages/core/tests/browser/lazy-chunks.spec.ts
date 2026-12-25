@@ -929,10 +929,18 @@ test('trash: a disk switch while the chunk loads keeps the list, Restore, Delete
   await expect(modal.locator('.ff-activity-table tbody tr')).toHaveCount(2);
   expect(calls.find((c) => c.url.endsWith('/list'))!.disk).toBe('orig');
   const rows = modal.locator('.ff-activity-table tbody tr');
+  // Each action ends with a re-read that hides the table and disables "Empty trash". A click landing
+  // as that happens is dropped, so wait for the re-read itself, not just for the POST being sent.
+  const reread = async (n: number) => {
+    await expect.poll(() => calls.filter((c) => c.url.endsWith('/list')).length).toBe(n);
+    await expect(modal.getByRole('button', { name: 'Empty trash' })).toBeEnabled();
+  };
   await rows.nth(0).getByRole('button', { name: 'Restore' }).click();
   await expect.poll(() => calls.some((c) => c.url.endsWith('/restore'))).toBe(true);
+  await reread(2);
   await rows.nth(1).getByRole('button', { name: 'Delete forever' }).click();
   await expect.poll(() => calls.some((c) => c.url.endsWith('/purge'))).toBe(true);
+  await reread(3);
   await modal.getByRole('button', { name: 'Empty trash' }).click();
   await expect.poll(() => calls.some((c) => c.url.endsWith('/empty'))).toBe(true);
   expect(calls.find((c) => c.url.endsWith('/restore'))!.body).toEqual({ disk: 'orig', trash_id: 't1' });
