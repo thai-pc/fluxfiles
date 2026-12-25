@@ -8,6 +8,14 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-25 — wordpress 2.0.12
+
+> Released: `wordpress-v2.0.12` (bundles core 2.0.12).
+
+No claim, no storage migration.
+
+- **The plugin now includes the core 2.0.10 fix for same-named uploads made at the same moment**, which could replace one another. (wordpress)
+
 ## 2026-12-25 — core 2.0.12
 
 > Released: `core-v2.0.12`.
