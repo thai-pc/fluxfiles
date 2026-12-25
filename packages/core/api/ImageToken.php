@@ -42,6 +42,9 @@ final class ImageToken
      *        original — see the `dl` note below.
      * @param string|null $byob A BYOB disk's encrypted config (CredentialEncryptor), for
      *        the same reason as StreamToken. Never the plaintext.
+     * @param bool $sealed For a token handed to someone who must not learn where the file
+     *        lives (a public share preview): disk and path are encrypted, and the answer
+     *        is always $maxWidth wide at the default quality, whatever the URL asks.
      */
     public static function mint(
         string $disk,
@@ -54,7 +57,8 @@ final class ImageToken
         ?array $watermark = null,
         bool $allowDownload = true,
         ?string $byob = null,
-        ?string $version = null
+        ?string $version = null,
+        bool $sealed = false
     ): string {
         $ttl = max(1, min($ttl, self::MAX_TTL));
         $now = time();
@@ -94,11 +98,15 @@ final class ImageToken
         if ($version !== null && $version !== '') {
             $payload['v'] = $version;
         }
+        if ($sealed) {
+            $payload['s'] = CredentialEncryptor::encryptSecret((string) json_encode([$disk, $path]), $secret);
+            unset($payload['disk'], $payload['path']);
+        }
         return JwtCompat::encode($payload, $secret);
     }
 
     /**
-     * @return array{disk:string,path:string,maxWidth:int,defaultQuality:int,sub:string,watermark:array|null,allowDownload:bool,byob:?string}
+     * @return array{disk:string,path:string,maxWidth:int,defaultQuality:int,sub:string,watermark:array|null,allowDownload:bool,byob:?string,fixed:bool}
      */
     public static function verify(#[\SensitiveParameter] string $token, #[\SensitiveParameter] string $secret): array
     {
@@ -115,6 +123,16 @@ final class ImageToken
         }
         $disk = (string) ($p->disk ?? '');
         $path = (string) ($p->path ?? '');
+        $sealed = isset($p->s);
+        if ($sealed) {
+            try {
+                $where = json_decode(CredentialEncryptor::decryptSecret((string) $p->s, $secret), true);
+            } catch (\Throwable $e) {
+                throw new ApiException('Image token invalid or expired', 403, 'img_token_invalid');
+            }
+            $disk = (string) ($where[0] ?? '');
+            $path = (string) ($where[1] ?? '');
+        }
         if ($disk === '' || $path === '') {
             throw new ApiException('Image token missing scope', 403, 'img_token_invalid');
         }
@@ -127,6 +145,7 @@ final class ImageToken
             'watermark'      => isset($p->wm) ? (array) json_decode(json_encode($p->wm), true) : null,
             'allowDownload'  => !isset($p->dl) || (bool) $p->dl,
             'byob'           => isset($p->bd) ? (string) $p->bd : null,
+            'fixed'          => $sealed,
         ];
     }
 }

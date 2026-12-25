@@ -8,6 +8,14 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-25 — core 2.0.11
+
+> Released: `core-v2.0.11`.
+
+No claim, no storage migration.
+
+- **A public share's image preview link no longer contains the file's path or tenant prefix**, and always serves one size. Needs share 1.6.4. (core + share)
+
 ## 2026-12-25 — core 2.0.10
 
 > Released: `core-v2.0.10`.

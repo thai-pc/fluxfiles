@@ -384,7 +384,8 @@ private-local-media requirement.
 | `FLUXFILES_NOTIFY_ADDRESS_DAILY` | `100` | Notices per recipient address per day, across all records (the limiter key is a hash, no address is stored). |
 | `FLUXFILES_NOTIFY_RECEIPT_LIMIT` | `10` | Submitter receipts per portal per hour. |
 | `FLUXFILES_NOTIFY_RECEIPT_ADDRESS_DAILY` | `3` | Submitter receipts per address per day; also caps document-request mails (request, reminders, complete) per client address per day. |
-| `FLUXFILES_SHARE_RATE_LIMIT` | `60` | Public share requests/min per share id (`share/info` + `share/file`). |
+| `FLUXFILES_SHARE_RATE_LIMIT` | `60` | Public share requests/min per share and client IP |
+| `FLUXFILES_SHARE_RATE_TOTAL` | `300` | Public share requests/min per share, all clients together |
 | `FLUXFILES_SHARE_UNLOCK_LIMIT` | `5` | Share password attempts/min per share id **+ client IP**. Stops one guesser; an attacker can rotate `REMOTE_ADDR`, so it is never the only limit. |
 | `FLUXFILES_SHARE_UNLOCK_TOTAL` | `30` | Share password attempts/min per share id, **no IP component** — the ceiling IP rotation can't escape. Keep it comfortably above a shared-office NAT (all recipients behind one IP share the per-IP bucket); lower it for high-value links. |
 | `FLUXFILES_INTAKE_RATE_LIMIT` | `60` | Public intake requests/min per portal id (`intake/info`). |
