@@ -583,9 +583,7 @@ The heartbeat reports Telegram's token fingerprint, never its token.
 
 Phase 2 and Phase 3 are implemented: CSV/export, replay, mail-log screen, customers,
 subscription webhooks, public counters, inbox ingest, weekly reports, notices,
-anomalies, viewer permissions and optional Access/Polar actions. See
-[ADMIN-PR.md](ADMIN-PR.md) for the exact ordered server-change checklist, deviations
-and validation.
+anomalies, viewer permissions and optional Access/Polar actions.
 
 Chromium sends `Origin: null` for native POST navigations under the required
 `Referrer-Policy: no-referrer`. `admin.js` submits forms through same-origin fetch
