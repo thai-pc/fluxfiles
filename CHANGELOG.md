@@ -8,6 +8,12 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-25 — core 2.0.10
+
+> Released: `core-v2.0.10`.
+
+No claim, no storage migration. Laravel gets it with `composer update fluxfiles/fluxfiles`.
+
 - **Fixity check reads rotated audit entries too**, so an edit made before a log rotation is no longer reported as unexplained. **A backup is audited on its destination disk.** (core; used by the audit-export module)
 
 - **Two files with the same name uploaded at the same moment are both kept.** One silently replaced the other while both uploads reported success; with `upload_collision=reject`, every one of them was let through. (core, and so every adapter) Covers uploads handled by one application server, on any disk; direct-to-S3 multipart and presigned uploads still choose their name before the bytes arrive.
