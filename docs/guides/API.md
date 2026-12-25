@@ -99,11 +99,11 @@ Gated by a 3-layer check (module installed + licensed + a per-token `allow_*` cl
 
 | Method | Path | Body / Params | Module | Description |
 |--------|------|---------------|--------|-------------|
-| `POST` | `/share` | `{disk, path, ttl?, label?, password?, max_downloads?}` | `share` | Create a public share link. Token is returned once, never stored. 50 wrong passwords in an hour lock the link, 30 from one network lock out that network |
+| `POST` | `/share` | `{disk, path, ttl?, label?, password?, max_downloads?}` | `share` | Create a public share link. Token is returned once, never stored. 50 wrong passwords in an hour lock the link, 30 from one network lock out that network A download that could not be served does not count against `max_downloads`. An expired link and its analytics are removed a week after expiry (a revoked one at expiry), on the next write to the store. |
 | `GET` | `/share/list?disk=` | — | `share` | List the caller's own share records |
 | `POST` | `/share/revoke` | `{disk, jti}` | `share` | Revoke a share |
 | `GET` | `/share/analytics?disk=&jti=&limit=&offset=&event=` | — | `share` | Per-event share log (view/download/unlock_fail; IPs truncated to /24 or /48), opt-in via `share_analytics` |
-| `POST` | `/intake` | `{disk, path, ttl?, label?, password?, max_files?, max_mb?, allowed_ext?, request?}` | `intake` | Create a write-only upload portal for a folder (needs `write`). `request` turns it into a document checklist. 50 wrong passwords in an hour lock the portal |
+| `POST` | `/intake` | `{disk, path, ttl?, label?, password?, max_files?, max_mb?, allowed_ext?, request?}` | `intake` | Create a write-only upload portal for a folder (needs `write`). `request` turns it into a document checklist. 50 wrong passwords in an hour lock the portal An expired portal is removed a week after expiry (a revoked one at expiry), on the next write to the store. |
 | `GET` | `/intake/list?disk=` | — | `intake` | List the caller's own intake portals (`has_webhook`, never the signing secret) |
 | `POST` | `/intake/revoke` | `{disk, jti}` | `intake` | Revoke an upload portal (needs `write`) |
 | `GET` | `/intake/analytics?disk=&jti=&limit=&offset=&event=` | — | `intake` | Per-event portal log (received/rejected), opt-in via `intake_analytics` |
