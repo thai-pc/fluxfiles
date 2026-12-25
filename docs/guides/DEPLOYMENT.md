@@ -389,6 +389,25 @@ disk, use the database backend (`FLUXFILES_STORAGE_BACKEND=db`), which keeps tha
 bookkeeping in your database with real transactions. This matters most when you
 rely on legal holds or the audit log for compliance.
 
+The Share, Intake and Versioning modules keep their own records in `_fluxfiles/` on the
+disk with either backend. On S3, R2 and SFTP they are locked the same way, on one app
+server only (share 1.6.4, intake 1.9.5, versioning 1.4.4 or newer), so the database
+backend does not order writes to them from several servers.
+
+## Repairing the trash manifest
+
+If `_fluxfiles/trash.json` is lost or corrupt, the trashed files are still under
+`_fluxfiles/trash/<id>/`. Rebuild the manifest from them (JSON backend only):
+
+```bash
+php vendor/bin/fluxfiles trash:reconcile --disk=local --dry-run   # report only
+php vendor/bin/fluxfiles trash:reconcile --disk=local             # apply
+```
+
+A recovered entry has lost its original location, owner and metadata: a file restores to
+the disk root and a folder to `recovered-<id>`. `--prune` also drops manifest entries whose
+files are gone. The trash of every tenant sits at the disk root, so one run covers them all.
+
 ## CLI health checks
 
 Two commands check the integrations from the shell (standalone installs; they read the
