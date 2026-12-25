@@ -89,6 +89,7 @@ On error: `{ "data": null, "error": "Error message" }` with appropriate HTTP sta
 | `GET` | `/license` | — | Server's commercial edition/status: `{edition, status, enforcement, modules, expires, days_left, updates_allowed}`. Free MIT core → `{edition:'free'}` |
 | `GET` | `/license/status` | — | **Operator licence panel**: the licence plus, per paid module, `{id, in_plan, licensed, installed, claim, token_allows, next}` where `next` is the missing step (`key`, `plan`, `install`, `token`) or `null` when ready. Needs the `audit` permission and an unscoped token (`403 forbidden` otherwise). Never returns the key. Not on WordPress (use the Pro add-on's licence screen). |
 | `POST` | `/license/activate` | `{license_key}` | **Paste a licence key** (operator only: `audit` permission and an unscoped token; `FLUXFILES_LICENSE_UI_ACTIVATE=false` answers `403 license_ui_disabled`). Verified offline, stored like `fluxfiles activate`, answers `{edition, warnings}` and never the key (read `/license/status` again for the new panel). `422 license_invalid` / `license_config` when refused. Does not install modules (`fluxfiles update --all`). |
+| `GET` | `/modules/unavailable` | — | Paid modules this token enables but the server cannot serve (not installed or not licensed) → `{unavailable: [...]}`. The UI uses it to hide their buttons; it reveals nothing about the licence itself |
 | `GET` | `/compliance/scorecard` | — | **Compliance Readiness Scorecard** (**free/core**) — read-only checklist across virus scan / C2PA / audit export / SSO / DLP / legal hold; every paid row reports `available: false` on an unlicensed server instead of erroring. Requires the `audit` permission |
 | `GET` | `/hold/status?disk=&path=` | — | **Legal hold status** (**free/core**) — whether a path is currently on hold. Requires `read`; `reason`/`placed_by`/`placed_at` are only included with the `audit` permission |
 
@@ -98,13 +99,13 @@ Gated by a 3-layer check (module installed + licensed + a per-token `allow_*` cl
 
 | Method | Path | Body / Params | Module | Description |
 |--------|------|---------------|--------|-------------|
-| `POST` | `/share` | `{disk, path, ttl?, label?, password?, max_downloads?}` | `share` | Create a public share link. Token is returned once, never stored |
+| `POST` | `/share` | `{disk, path, ttl?, label?, password?, max_downloads?}` | `share` | Create a public share link. Token is returned once, never stored. 50 wrong passwords in an hour lock the link, 30 from one network lock out that network. A download that could not be served does not count against `max_downloads`. An expired link and its analytics are removed a week after expiry (a revoked one at expiry), on the next write to the store. |
 | `GET` | `/share/list?disk=` | — | `share` | List the caller's own share records |
 | `POST` | `/share/revoke` | `{disk, jti}` | `share` | Revoke a share |
 | `GET` | `/share/analytics?disk=&jti=&limit=&offset=&event=` | — | `share` | Per-event share log (view/download/unlock_fail; IPs truncated to /24 or /48), opt-in via `share_analytics` |
-| `POST` | `/intake` | `{disk, path, ttl?, label?, password?, max_files?, max_mb?, allowed_ext?}` | `intake` | Create a write-only upload portal for a folder |
+| `POST` | `/intake` | `{disk, path, ttl?, label?, password?, max_files?, max_mb?, allowed_ext?, request?}` | `intake` | Create a write-only upload portal for a folder (needs `write`). `request` turns it into a document checklist. 50 wrong passwords in an hour lock the portal. An expired portal is removed a week after expiry (a revoked one at expiry), on the next write to the store. |
 | `GET` | `/intake/list?disk=` | — | `intake` | List the caller's own intake portals (`has_webhook`, never the signing secret) |
-| `POST` | `/intake/revoke` | `{disk, jti}` | `intake` | Revoke an upload portal |
+| `POST` | `/intake/revoke` | `{disk, jti}` | `intake` | Revoke an upload portal (needs `write`) |
 | `GET` | `/intake/analytics?disk=&jti=&limit=&offset=&event=` | — | `intake` | Per-event portal log (received/rejected), opt-in via `intake_analytics` |
 | `GET` | `/versions?disk=&path=` | — | `versioning` | List prior versions of a file |
 | `POST` | `/versions/restore` | `{disk, path, version_id}` | `versioning` | Restore a prior version (snapshots current bytes first) |
@@ -137,7 +138,7 @@ Not gated by a per-token claim (there's no token yet) — a server kill-switch (
 |--------|------|----------------|-------------|
 | `GET` | `/sso/login?redirect=` | — | Signs a short-lived state token, 302s to the IdP's `authorization_endpoint`. `redirect` must be a same-origin relative path. |
 | `GET` | `/sso/callback?code=&state=` | — | Verifies `state`, exchanges `code` at the IdP's token endpoint, verifies the `id_token` via JWKS, resolves the identity's groups to a claims set (`FLUXFILES_SSO_CLAIMS_MAP`, first match in the map's own order), takes the user id from `FLUXFILES_SSO_USER_CLAIM` (default `sub`), mints the real access JWT, and 302s to `/public/index.html#boot=<boot token, valid 60 s>` — a URL **fragment**, never a query string, carrying the JWT sealed with AES-256-GCM. |
-| `POST` | `/sso/exchange` | `{token}` | Trades the short-lived boot token (from the `#boot=` fragment; 60 s, replayable within it) for the real access JWT: `{data: {token, expires_at}, error: null}`. This is the only way the real JWT is ever transmitted. |
+| `POST` | `/sso/exchange` | `{token}` | Trades the short-lived boot token (from the `#boot=` fragment; 60 s, replayable within it) for the real access JWT: `{data: {token, expires_at}, error: null}`. This is the only way the real JWT is ever transmitted. Needs the cookie `callback` set, so it works only in the browser that signed in. |
 
 ## Resumable upload (tus 1.0 — local / SFTP / any disk)
 

@@ -5,7 +5,7 @@
 1. **JWT claims** — *per-token / per-tenant* config the operator mints into each token
    (the token **is** the config; the server is stateless). Listed in §2.
 2. **Server env vars** — *server-wide* settings (secret, kill-switches, defaults).
-   Listed in §3.
+   Listed in §4; the disk credentials in §3.
 
 > Every claim is **sanitized/clamped on decode** by `Claims::fromJwtPayload`, so a bad
 > value can never break the server — it falls back to the default.
@@ -226,7 +226,7 @@ The duplicate finder (`GET /api/fm/duplicates`, free) has no claim of its own �
 | `intake_brand_color` | string (hex) | — | Intake branding: accent color, e.g. `#7c3aed`. Must match `^#([0-9a-f]{3}\|[0-9a-f]{6})$`; anything else dropped. |
 | `intake_brand_link_url` | string (http/s) | — | Intake branding: link behind the brand name/logo on the landing page. Non-http(s) dropped. |
 | `allow_versioning` | bool | `false` | File version history (keep prior versions on overwrite; list/restore). |
-| `versioning_max` | int | `10` | Prior versions kept per file (hard cap 100). `0` = default. Version bytes live in the disk's `_fluxfiles/versions/` store, **outside** the tenant's `prefix` and **not counted** against `max_storage_mb` — the extra storage per file is bounded by `versioning_max` × `versioning_max_mb`, so keep both modest for quota-limited tenants. |
+| `versioning_max` | int | `10` | Prior versions kept per file (hard cap 100). `0` = default. Version bytes live in the disk's `_fluxfiles/versions/` store, **outside** the tenant's `prefix` and **not counted** against `max_storage` — the extra storage per file is bounded by `versioning_max` × `versioning_max_mb`, so keep both modest for quota-limited tenants. |
 | `versioning_max_mb` | int (MB) | `25` | Skip versioning files bigger than this. `0` = default. |
 | `allow_webhooks` | bool | `false` | Signed HTTP events on file changes (upload/delete/move…). |
 | `webhook_url` | string (http/s) | — | Endpoint the signed event POST is sent to. Non-http dropped. |
@@ -246,7 +246,7 @@ The duplicate finder (`GET /api/fm/duplicates`, free) has no claim of its own �
 | `intake_notify_receipt` | bool | `false` | Show an optional "e-mail me a receipt" field on the portal page and send `intake_receipt` to the submitter: count, size and time only, never filenames or links. |
 | `intake_request_any_recipient` | bool | `false` | Document requests (Intake): the operator may enter **any** client e-mail at create, and that client receives the request link, reminders before the due date and a "received everything" note. Off: the client address must pass `notify_to` / `notify_recipient_domains`. Capped per address and per portal; never stranger-triggered. |
 | `allow_ai_vision` | bool | `false` | AI Vision (BYO-key): bg-remove/upscale/smart-crop, with an operator UI (detail panel + context menu + action sheet). Gates `POST /api/fm/ai-vision`. Proxied by the Laravel/WordPress adapters too. |
-| `allow_ocr` | bool | `false` | OCR. Gates `POST /api/fm/ocr`, with an operator UI panel (language picker, copy, "save as caption"). Images only (no PDF); bounded by `max_upload` and by `FLUXFILES_OCR_MAX_MEGAPIXELS` before tesseract runs. Proxied by the Laravel/WordPress adapters too. |
+| `allow_ocr` | bool | `false` | OCR. Gates `POST /api/fm/ocr` (needs `read` and `allow_download`), with an operator UI panel (language picker, copy, "save as caption"). Images only (no PDF); bounded by `max_upload` and by `FLUXFILES_OCR_MAX_MEGAPIXELS` before tesseract runs. Proxied by the Laravel/WordPress adapters too. |
 | `allow_virus_scan` | bool | `false` | Virus scan (Enterprise). Scans **upload** (incl. `/import-url` and resumable `/tus`), **code-editor save**, **each zip-extract entry** and **copy / cross-disk copy / cross-disk move** (the stored source is scanned, then written from the scanned bytes) before the bytes are written; infected → `422 virus_detected` (audited as `virus_blocked`), nothing stored. **Fail-closed:** with the claim on, a missing/unlicensed module or an unreachable engine refuses the write (`501`/`402`/`403`) rather than storing unscanned — so only set it where a scanner is actually configured. Also gates the on-demand `POST /api/fm/virus/scan` (scan an already-stored file; read-only, never deletes) and its operator UI. Engine: local ClamAV, else `FLUXFILES_VIRUSTOTAL_KEY` (SHA-256 lookup, bytes never leave). **Not covered:** S3 multipart chunk upload and presigned PUT/POST — those bytes go browser→S3 and never reach the app, so those routes return `409 virus_unscannable` while the claim is on. |
 | `allow_backup` | bool | `false` | Backup Bridge. Gates `POST /api/fm/backup`, with an operator UI (folder → another of the token's disks). Proxied by the Laravel/WordPress adapters too. |
 | `allow_c2pa` | bool | `false` | C2PA provenance (Enterprise). Gates `POST /api/fm/c2pa` (verify) and `POST /api/fm/c2pa/sign`. c2patool runs with network access disabled (no remote-manifest or OCSP fetch — an uploaded asset could otherwise make the server request an internal URL); signing keeps only the manifest's `ta_url` timestamp host reachable. Needs a c2patool with `--settings` (else `501`), and the operator's `~/.config/c2pa/c2pa.toml` is not read. Proxied by the Laravel/WordPress adapters too. |
@@ -365,6 +365,7 @@ private-local-media requirement.
 | `FLUXFILES_VIRUSTOTAL_KEY` | — | VirusTotal API key — cloud fallback for the Virus module (paid) when local ClamAV isn't installed. SHA-256 lookup only; bytes never leave the server. |
 | `FLUXFILES_VIRUSTOTAL_TIMEOUT` | `20` | VirusTotal request timeout (seconds). |
 | `FLUXFILES_CLAMSCAN_TIMEOUT` | `60` | Local ClamAV (`clamdscan`) subprocess timeout (seconds). An unresponsive engine is killed and the write refused (fail-closed) rather than hanging the request forever. `clamdscan` is called with `--fdpass`; set `AlertExceedsMax yes` and `AlertEncrypted yes` in clamd.conf so oversized/encrypted archives are not reported clean. |
+| `FLUXFILES_CLAMAV_MAX_MB` | `0` (off) | Virus (paid): refuse files over this size with `413 virus_unscannable`. ClamAV reports a file over its own `MaxFileSize` as clean unless `AlertExceedsMax` is on; set this to clamd's `MaxFileSize` when you cannot turn that on. |
 | `FLUXFILES_OCR_MAX_MEGAPIXELS` | `40` | OCR (paid) refuses images larger than this many megapixels (`413 ocr_too_large`) before tesseract runs. |
 | `FLUXFILES_IMPORT_ALLOW_SVG` | `false` | Allow SVG via URL import. |
 | `FLUXFILES_IMPORT_MAX_MB` / `_RATE_LIMIT` / `_TIMEOUT` / `_CONCURRENCY` | `50` / `10` / `30` / `3` | URL-import server defaults: MB per import, imports/min, seconds per fetch, imports one user may run at the same time. |
@@ -387,10 +388,10 @@ private-local-media requirement.
 | `FLUXFILES_SHARE_RATE_LIMIT` | `60` | Public share requests/min per share and client IP |
 | `FLUXFILES_SHARE_RATE_TOTAL` | `300` | Public share requests/min per share, all clients together |
 | `FLUXFILES_SHARE_UNLOCK_LIMIT` | `5` | Share password attempts/min per share id **+ client IP**. Stops one guesser; an attacker can rotate `REMOTE_ADDR`, so it is never the only limit. |
-| `FLUXFILES_SHARE_UNLOCK_TOTAL` | `30` | Share password attempts/min per share id, **no IP component** — the ceiling IP rotation can't escape. Keep it comfortably above a shared-office NAT (all recipients behind one IP share the per-IP bucket); lower it for high-value links. |
+| `FLUXFILES_SHARE_UNLOCK_TOTAL` | `30` | Share password attempts/min per share id, **no IP component** — the ceiling IP rotation can't escape. Keep it comfortably above a shared-office NAT (all recipients behind one IP share the per-IP bucket); lower it for high-value links. The Share module also locks a link for an hour after 50 wrong passwords (30 from one network lock out that network only); those two numbers are fixed. |
 | `FLUXFILES_INTAKE_RATE_LIMIT` | `60` | Public intake requests/min per portal id (`intake/info`). |
 | `FLUXFILES_INTAKE_UPLOAD_LIMIT` | `10` | Intake upload attempts/min per portal id **+ client IP** — the portal's password brute-force surface (when one is set) and per-uploader flood limit. |
-| `FLUXFILES_INTAKE_UPLOAD_TOTAL` | `60` | Intake upload attempts/min per portal id, **no IP component** — the ceiling IP rotation can't escape. Keep it above the number of legitimate concurrent contributors a portal expects. |
+| `FLUXFILES_INTAKE_UPLOAD_TOTAL` | `60` | Intake upload attempts/min per portal id, **no IP component** — the ceiling IP rotation can't escape. Keep it above the number of legitimate concurrent contributors a portal expects. A portal is also locked for an hour after 50 wrong passwords (fixed). |
 | `FLUXFILES_CORE_VERSION` | — | The running core's version (`1.0.6`), for installs where Composer cannot tell (git checkout, release zip, Docker: the root package is `dev-*`). The published Docker image sets it to its own release since core 1.22.1. `fluxfiles update <module>` sends it as `core_version` and refuses a module whose `requires_core` it fails; unset on such an install, the update is refused unless `--force`. Ignored when not a valid version. |
 | `FLUXFILES_LICENSE_KEY` | — | Signed license for paid modules (offline-verified). WordPress: entered in FluxFiles Pro (Settings > FluxFiles > Licence; Network Admin > Settings > FluxFiles Pro on multisite) and stored in the `fluxfiles_license_key` option, or set as a `wp-config.php` constant (wins). The free plugin never reads it. When unset, the key stored by `fluxfiles activate` (if any) is used; a set env key always wins over it. |
 | `FLUXFILES_UPDATE_URL` | `https://fluxfiles-updates.thai-pc.com` | Vendor update server for `fluxfiles update <module>` (paid). WordPress: used only by FluxFiles Pro (`/update/fluxfiles-pro`, must be https); the free plugin has no updater of its own (install a newer release ZIP). The CLI requires https (the licence key is sent as a Bearer token); plain http is accepted only for a loopback host or with `FLUXFILES_UPDATE_ALLOW_HTTP=true`. |
@@ -422,7 +423,7 @@ private-local-media requirement.
 | `FLUXFILES_SSO_LOGIN_LIMIT` | `20` | `/api/fm/sso/login` requests/min per client IP. There's no token/id to bucket by yet at this pre-auth stage, so IP is the only key. |
 | `FLUXFILES_SSO_CALLBACK_LIMIT` | `10` | `/api/fm/sso/callback` requests/min per client IP — the tightest of the three, since each hit triggers a real outbound cURL to the IdP's token endpoint. |
 | `FLUXFILES_SSO_EXCHANGE_LIMIT` | `30` | `/api/fm/sso/exchange` requests/min per client IP. |
-| `FLUXFILES_LEGAL_HOLD_MAX_ACTIVE` | `1000` | Hard cap on simultaneously active (non-released) legal holds per disk (paid). Not a JWT claim — a system-integrity cap, not a per-tenant business knob, same reasoning as `versioning_max`'s hard cap. `0` disables the cap. |
+| `FLUXFILES_LEGAL_HOLD_MAX_ACTIVE` | `1000` | Hard cap on simultaneously active (non-released) legal holds per token path scope (paid; an unscoped admin's scope is the whole disk), with a disk-wide ceiling of 10× this value. Not a JWT claim — a system-integrity cap. `0` disables the cap. |
 
 ---
 

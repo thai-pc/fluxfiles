@@ -69,8 +69,8 @@ are not part of this tree on a public checkout.
 
 ```
 core/
-├── api/                ~108 PHP files (~83 top-level, 14 under `Db/` for the opt-in
-│                       DB storage backend, 11 under `Mail/`) — the whole engine
+├── api/                the whole engine (`Db/` is the opt-in DB storage backend,
+│                       `Mail/` the e-mail notices, `Http/` the route table)
 │   ├── index.php         HTTP entrypoint: CORS, locale routes, auth, DI wiring, route dispatch
 │   ├── FileManager.php   central file-operation service + most security checks
 │   ├── DiskManager.php   Flysystem factory (local / S3 / R2 / SFTP) + BYOB disks
@@ -88,7 +88,7 @@ core/
 ├── lang/               16 locale JSON files
 ├── config/disks.php    disk definitions (env-driven)
 ├── db/migrations/      SQL migrations for the opt-in DB backend
-├── bin/fluxfiles       small CLI (serve, about, index, update, license refresh, doctor, ai:test, notify:run)
+├── bin/fluxfiles       small CLI (serve, about, activate, license status/refresh, update, install, index, trash:reconcile, notify:run, doctor, ai:test)
 └── tests/{unit,integration,e2e,browser,apps}
 ```
 
@@ -215,11 +215,11 @@ Notes:
 
 ---
 
-## 6. CI map (`.github/workflows/test.yml`, 18 jobs)
+## 6. CI map (`.github/workflows/test.yml`, 19 jobs)
 
 `core-php` (unit+integration, PHP 8.1–8.5) · `lockfiles-and-laravel-db` (every
 `composer.lock` agrees with its `composer.json`; Laravel DB adapter test) ·
-**`adapter-core-floor`** (PHP floors are honest) · `ui-min-fresh` (committed UI min assets match the source) · `iframe-allow` · `api-e2e` ·
+**`adapter-core-floor`** (PHP floors are honest) · `ui-min-fresh` (committed UI min assets match the source) · `ui-budget` (UI first-load size) · `iframe-allow` · `api-e2e` ·
 `selfboot-e2e` (every `tests/e2e/*-http.php` + `test-sftp-live.php`, boots its own
 `php -S` + an `atmoz/sftp` container) · `s3-localstack` (live S3 via LocalStack) ·
 `db-mysql` / `db-postgres` (the `FLUXFILES_STORAGE_BACKEND=db` suite run against real
