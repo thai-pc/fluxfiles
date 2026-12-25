@@ -497,13 +497,15 @@ final class Transfer
         $prefix = $from . '/';
         $dirs   = [];
         $files  = [];
+        $copied = [];   // rel => stamp of the bytes that were copied
         foreach ($fs->listContents($from, true) as $item) {
             $rel = substr($item->path(), strlen($prefix));
             if ($rel === '' || $rel === false) {
                 continue;
             }
-            if ($item->isFile()) {
+            if ($item instanceof \League\Flysystem\FileAttributes) {
                 $files[] = $rel;
+                $copied[$rel] = $this->fileStamp($item);
             } else {
                 $dirs[] = $rel;
             }
@@ -534,48 +536,85 @@ final class Transfer
             $this->deleteTreeFiles($disk, $fs, $to . '/', $files);
             throw $e;
         }
-        $this->deleteTreeFiles($disk, $fs, $prefix, $files);
-        $sourceEmpty = $this->moveLateFiles($disk, $fs, $prefix, $to . '/');
+        $sourceEmpty = $this->dropCopiedSources($disk, $fs, $prefix, $to . '/', $copied);
 
         if (!$fs->directoryExists($to)) {
             throw new ApiException('Folder could not be relocated', 500, 'move_failed');
         }
         // deleteDirectory() on an object store deletes every key under the prefix, so only once no
         // file is left there; otherwise the old folder stays, holding what could not be moved.
-        if ($sourceEmpty) {
+        if ($sourceEmpty === true) {
             try {
                 $fs->deleteDirectory($from);
             } catch (\Throwable $e) {
                 // Destination is in place; a leftover source marker is harmless.
             }
         }
-        try {
-            $fs->delete($this->moveMarkerKey($from, $to));
-        } catch (\Throwable $e) {
-            // An unused marker expires on its own.
+        // Cut short by a storage error: keep the marker, so the same call can finish the move.
+        if ($sourceEmpty !== null) {
+            try {
+                $fs->delete($this->moveMarkerKey($from, $to));
+            } catch (\Throwable $e) {
+                // An unused marker expires on its own.
+            }
         }
     }
 
     /**
-     * Move what appeared in the source after it was listed (an upload that landed during the copy,
-     * or a source whose delete failed). True when no file is left under $srcPrefix.
+     * Phase 2: drop each source file whose copy is still current. A file that was uploaded or
+     * overwritten after it was listed is copied (again) first and checked on the next pass, so the
+     * newer bytes are not deleted with the old folder. A write that lands between the last listing
+     * and the delete can still be lost: object stores offer no portable conditional delete.
+     *
+     * @param array<string,string> $copied stamp of what was copied, by path relative to $srcPrefix
+     * @return bool|null true when no file is left under $srcPrefix, false when some stayed (still
+     *                   changing), null when a storage error cut this short
      */
-    private function moveLateFiles(string $disk, $fs, string $srcPrefix, string $dstPrefix): bool
+    private function dropCopiedSources(string $disk, $fs, string $srcPrefix, string $dstPrefix, array $copied): ?bool
     {
         try {
-            for ($pass = 0; $pass < 3; $pass++) {
-                $late = array_keys($this->treeFiles($fs, $srcPrefix));
-                if ($late === []) {
+            for ($pass = 0; $pass < 4; $pass++) {
+                $now = $this->treeStamps($fs, $srcPrefix);
+                if ($now === []) {
                     return true;
                 }
-                $this->copyTreeFiles($disk, $fs, $srcPrefix, $dstPrefix, $late);
-                $this->deleteTreeFiles($disk, $fs, $srcPrefix, $late);
+                $current = [];
+                $stale = [];
+                foreach ($now as $rel => $stamp) {
+                    $rel = (string) $rel;   // a file named "2024" is an int array key
+                    if (($copied[$rel] ?? null) === $stamp) {
+                        $current[] = $rel;
+                    } else {
+                        $stale[] = $rel;
+                        $copied[$rel] = $stamp;
+                    }
+                }
+                $this->deleteTreeFiles($disk, $fs, $srcPrefix, $current);
+                $this->copyTreeFiles($disk, $fs, $srcPrefix, $dstPrefix, $stale);
             }
-            return $this->treeFiles($fs, $srcPrefix) === [];
+            return $this->treeStamps($fs, $srcPrefix) === [];
         } catch (\Throwable $e) {
             \FluxFiles\Log::warn('FluxFiles: some files stayed in the old folder after a move — ' . $e->getMessage());
-            return false;
+            return null;
         }
+    }
+
+    /** Changes when the object is rewritten: ETag on S3/R2, plus size and modification time. */
+    private function fileStamp(\League\Flysystem\FileAttributes $file): string
+    {
+        return $file->fileSize() . '|' . ($file->extraMetadata()['ETag'] ?? '') . '|' . $file->lastModified();
+    }
+
+    /** @return array<string,string> stamp by path relative to $prefix */
+    private function treeStamps($fs, string $prefix): array
+    {
+        $files = [];
+        foreach ($fs->listContents(rtrim($prefix, '/'), true) as $item) {
+            if ($item instanceof \League\Flysystem\FileAttributes) {
+                $files[substr($item->path(), strlen($prefix))] = $this->fileStamp($item);
+            }
+        }
+        return $files;
     }
 
     /** @return array<string,int|null> size by path relative to $prefix */
