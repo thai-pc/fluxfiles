@@ -406,7 +406,13 @@ php vendor/bin/fluxfiles trash:reconcile --disk=local             # apply
 
 A recovered entry has lost its original location, owner and metadata: a file restores to
 the disk root and a folder to `recovered-<id>`. `--prune` also drops manifest entries whose
-files are gone. The trash of every tenant sits at the disk root, so one run covers them all.
+files are gone.
+
+The trash of every tenant sits at the disk root, so one run covers them all, but **tenants do
+not get their entries back**. A recovered entry is outside every `prefix`, and it has no
+owner, so tokens with a `prefix` or `owner_only` do not see it. Restore it with a token that
+has neither, then move the file to where it belongs. A legal hold placed on the old path no
+longer covers a recovered entry, so check your holds before emptying the trash.
 
 ## CLI health checks
 
