@@ -180,6 +180,10 @@ final class Uploads
             }
         }
 
+        // From here until the file and its owner are recorded, no other upload of this
+        // name in this folder may choose one (see NameLock).
+        $nameLock = NameLock::acquire($this->ctx->disks->config($disk), $scoped);
+
         // Name-collision policy. By this point the content is NOT a hash-duplicate
         // (that returned above), so a name clash means a DIFFERENT file sharing the
         // name. Default 'rename' keeps both (like Drive/Dropbox/WordPress); 'reject'
@@ -269,6 +273,7 @@ final class Uploads
             }
             throw $e;
         }
+        $nameLock->release();
 
         // Record the on-upload optimization savings into the tenant's counter, and
         // surface them on the upload result so the UI can toast "saved N".

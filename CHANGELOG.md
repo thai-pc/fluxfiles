@@ -8,6 +8,8 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+- **Two files with the same name uploaded at the same moment are both kept.** One silently replaced the other while both uploads reported success; with `upload_collision=reject`, every one of them was let through. (core, and so every adapter) Covers uploads handled by one application server, on any disk; direct-to-S3 multipart and presigned uploads still choose their name before the bytes arrive.
+
 ## 2026-12-24 — core 2.0.9, wordpress 2.0.9
 
 > Released: `core-v2.0.9`, `wordpress-v2.0.9`.
