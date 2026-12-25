@@ -160,6 +160,11 @@ final class AuditPolicy
             $key = $claims->scopePath((string) $key);
         }
         $disk = $body['disk'] ?? $body['src_disk'] ?? $post['disk'] ?? 'local';
+        if ($action === 'backup') {
+            // A backup writes the destination disk; the source is only read.
+            $disk = $body['to_disk'] ?? $disk;
+            $key = $claims->scopePath((string) ($body['path'] ?? ''));
+        }
 
         return [
             'action' => $action,
