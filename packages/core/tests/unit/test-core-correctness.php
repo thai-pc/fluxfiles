@@ -98,6 +98,16 @@ ok(count($res['recovered']) === 3, 'reconcile recovers every payload (' . count(
 ok(count($fm->listTrash('local')) === 3, 'recovered entries are listed');
 $fm->trash('local', 'd.txt');
 ok(count($fm->listTrash('local')) === 4, 'trash works again after reconcile');
+// corrupt manifest and nothing left to recover: reconcile must still replace it
+$fm->emptyTrash('local');
+file_put_contents($trashJson, '{"broken":');
+@unlink($trashJson . '.bak');
+$meta->reconcileTrash('local', false);
+ok(file_get_contents($trashJson) === '{"broken":', 'a dry run leaves the corrupt manifest alone');
+$meta->reconcileTrash('local');
+ok(is_array(json_decode((string) file_get_contents($trashJson), true)), 'reconcile rewrites a corrupt manifest with nothing to recover');
+up($fm, 'e.txt');
+ok(code(fn() => $fm->trash('local', 'e.txt')) === null, 'trash works after that');
 rrm($root); rrm($root . '-b');
 
 echo "\n[2] all-digit folder names\n";

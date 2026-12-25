@@ -8,6 +8,14 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+## 2026-12-25 — core 2.0.12
+
+> Released: `core-v2.0.12`.
+
+No claim, no storage migration.
+
+- **`fluxfiles trash:reconcile` now replaces a corrupt trash manifest when there is nothing left to recover.** It used to report success and leave the file broken, so moving anything to the trash kept answering `409 metadata_corrupt`. It also no longer prints "refusing to overwrite it" while rebuilding the file. (core)
+
 ## 2026-12-25 — core 2.0.11
 
 > Released: `core-v2.0.11`.

@@ -606,6 +606,8 @@ class StorageMetadataHandler implements
     private array $corruptManifest = [];
     /** @var array<string,bool> "disk|key" => the last read recovered from the .bak copy */
     private array $healedFromBak = [];
+    /** True while reconcileTrash() reads the manifest it is about to rebuild. */
+    private bool $repairingTrash = false;
 
     /**
      * Decoded JSON-object manifest (index, trash, dirs). A manifest that exists and
@@ -647,7 +649,8 @@ class StorageMetadataHandler implements
             return $bakData;
         }
         if (trim($json) !== '') {
-            \FluxFiles\Log::warn("FluxFiles: {$key} on disk '{$disk}' is corrupt and has no usable backup — refusing to overwrite it");
+            $note = $this->repairingTrash && $key === self::TRASH_KEY ? '' : ' — refusing to overwrite it';
+            \FluxFiles\Log::warn("FluxFiles: {$key} on disk '{$disk}' is corrupt and has no usable backup{$note}");
             $this->corruptManifest[$flag] = true;
         }
         return [];
@@ -2118,10 +2121,16 @@ class StorageMetadataHandler implements
         $fs = $this->diskManager->disk($disk);
         $this->acquireIndexLock($disk);
         try {
-            $all = $this->allTrash($disk);
+            $this->repairingTrash = true;
+            try {
+                $all = $this->allTrash($disk);
+            } finally {
+                $this->repairingTrash = false;
+            }
             // We are the repair: a corrupt manifest with no backup is rebuilt, not refused.
             $flag = $disk . '|' . self::TRASH_KEY;
-            if (!empty($this->corruptManifest[$flag])) {
+            $corrupt = !empty($this->corruptManifest[$flag]);
+            if ($corrupt) {
                 $this->corruptManifest[$flag] = false;
                 $this->healedFromBak[$flag] = true;
             }
@@ -2157,7 +2166,9 @@ class StorageMetadataHandler implements
                     unset($all[$id]);
                 }
             }
-            if ($apply && ($recovered !== [] || ($prune && $dangling !== []))) {
+            // A corrupt manifest is replaced even when there is nothing to recover,
+            // or every later trash write would keep answering 409.
+            if ($apply && ($corrupt || $recovered !== [] || ($prune && $dangling !== []))) {
                 $this->saveTrash($disk, $all);
             }
             return ['recovered' => $recovered, 'dangling' => $dangling, 'applied' => $apply];
