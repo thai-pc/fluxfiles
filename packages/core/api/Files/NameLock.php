@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace FluxFiles\Files;
 
+// A lock needs a real file handle held across the request; WP_Filesystem has no flock().
+// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
 use FluxFiles\TempDir;
 
 /**
