@@ -8,6 +8,8 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
+- **S3 and R2: a file overwritten while its folder was being renamed or moved keeps the new content.** The old folder was deleted after the copy, taking the newer bytes with it. The file is now copied again; one that is still changing stays in the old folder. A write that lands in the moment between the last check and the delete can still be lost. (core)
+
 ## 2026-12-25 — wordpress 2.0.12
 
 > Released: `wordpress-v2.0.12` (bundles core 2.0.12).

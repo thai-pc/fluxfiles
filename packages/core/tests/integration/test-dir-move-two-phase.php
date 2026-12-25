@@ -131,6 +131,40 @@ test('a source that cannot be deleted does not fail the move: the destination is
     ok(!$fs->fileExists('tree/f2.txt'), 'the stray source went with the final deleteDirectory');
 });
 
+// Rewrites tree/f2.txt after it has been copied: once, or after every copy of it.
+function overwritingFs(string $root, bool $forever): Filesystem
+{
+    $fs = new class(new LocalFilesystemAdapter($root)) extends Filesystem {
+        public string $root = ''; public bool $forever = false; public int $writes = 0;
+        public function copy(string $a, string $b, array $c = []): void
+        {
+            parent::copy($a, $b, $c);
+            if ($a === 'tree/f2.txt' && ($this->forever || $this->writes === 0)) {
+                file_put_contents($this->root . '/' . $a, 'rewritten ' . str_repeat('x', ++$this->writes));
+                clearstatcache();
+            }
+        }
+    };
+    $fs->root = $root;
+    $fs->forever = $forever;
+    return $fs;
+}
+
+test('a file overwritten after it was copied arrives with its new content', function () {
+    [$t, , $root] = world(6);
+    ok(move($t, overwritingFs($root, false), 'tree', 'tree2') === null, 'moved');
+    ok(file_get_contents($root . '/tree2/f2.txt') === 'rewritten x', 'newest bytes: ' . file_get_contents($root . '/tree2/f2.txt'));
+    ok(!is_dir($root . '/tree'), 'old folder gone');
+});
+
+test('a file that keeps changing stays in the old folder instead of being deleted', function () {
+    [$t, , $root] = world(6);
+    $fs = overwritingFs($root, true);
+    ok(move($t, $fs, 'tree', 'tree2') === null, 'moved');
+    ok(file_get_contents($root . '/tree/f2.txt') === 'rewritten ' . str_repeat('x', $fs->writes), 'newest bytes kept');
+    ok(!is_file($root . '/tree/f4.txt') && is_file($root . '/tree2/f4.txt'), 'the other files moved');
+});
+
 // The public rename/move on an object store: the local disk, told it is s3.
 function fmWorld(int $n): array
 {
