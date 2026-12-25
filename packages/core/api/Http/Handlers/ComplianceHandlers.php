@@ -145,10 +145,16 @@ final class ComplianceHandlers
         if (!$claims->hasDisk($disk)) {
             throw new ApiException('Disk not allowed', 403, 'disk_not_allowed');
         }
-        $auditRows = static fn (?int $since): array =>
-            $since !== null
-                ? $metaRepo->readAuditWindow($disk, $since)
-                : $metaRepo->readAudit($disk);
+        // Rotated entries count too: without them a legitimate edit reads as tampering and
+        // a baseline anchor older than the last rotation cannot be seen.
+        $auditRows = static function (?int $since) use ($metaRepo, $disk): array {
+            $archived = $metaRepo->readAuditArchive($disk);
+            if ($since === null) {
+                return array_merge($archived, $metaRepo->readAudit($disk));
+            }
+            $archived = array_values(array_filter($archived, static fn (array $r): bool => (int) ($r['created_at'] ?? 0) >= $since));
+            return array_merge($archived, $metaRepo->readAuditWindow($disk, $since));
+        };
         // `rebaseline` is a 5th, optional argument (FixityProviderInterface keeps its 4-arg shape so an
         // older module keeps loading; FixityProvider, level 2, carries it); a level-1 module that
         // predates it must say so, not ignore it.
