@@ -472,6 +472,14 @@ class MediaEndpoint
         $fit = (($query['fit'] ?? 'contain') === 'cover') ? 'cover' : 'contain';
         $defaultQuality = $scope['defaultQuality'] > 0 ? $scope['defaultQuality'] : 80;
         $quality = self::snapQuality($query['quality'] ?? $defaultQuality);
+        // A sealed (public preview) token fixes the transform: its holder could otherwise
+        // fill `_variants/` by walking every width, height, quality and fit.
+        if (!empty($scope['fixed'])) {
+            $width = $maxWidth;
+            $height = 0;
+            $fit = 'contain';
+            $quality = self::snapQuality($defaultQuality);
+        }
 
         // Output format: 'avif'/'webp' force it; 'auto' (default) content-negotiates
         // from Accept — AVIF first (smallest, when the build supports it), then WebP,
