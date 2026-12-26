@@ -30,7 +30,7 @@ function boot(string $core, array $extra): array {
     for ($i = 0; $i < 50; $i++) { if (@fsockopen('127.0.0.1', (int) substr((string) strrchr($addr, ':'), 1))) break; usleep(100000); }
     return [$proc, 'http://' . $addr];
 }
-function get(string $url): array {
+function get(string $url, bool $head = false): array {
     $ch = curl_init($url);
     $hdrs = [];
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15,
@@ -38,6 +38,7 @@ function get(string $url): array {
             if (str_contains($l, ':')) { [$k, $v] = explode(':', $l, 2); $hdrs[strtolower(trim($k))] = trim($v); }
             return strlen($l);
         }]);
+    if ($head) curl_setopt($ch, CURLOPT_NOBODY, true);
     $body = (string) curl_exec($ch);
     return [curl_getinfo($ch, CURLINFO_RESPONSE_CODE), $hdrs, $body];
 }
@@ -57,6 +58,14 @@ try {
         // form-action hardening is always sent.
         check(($h['content-security-policy'] ?? '') === "base-uri 'none'; form-action 'self'", 'unexpected CSP: ' . ($h['content-security-policy'] ?? ''));
     });
+    test('HEAD on the UI page answers like GET, without a body', function () use ($b1) {
+        foreach (['/public/index.html', '/public/', '/public'] as $path) {
+            [$s, $h, $body] = get($b1 . $path, true);
+            check($s === 200, "HEAD $path: $s");
+            check(str_contains($h['content-type'] ?? '', 'text/html'), "HEAD $path type: " . ($h['content-type'] ?? ''));
+            check($body === '', "HEAD $path sent a body");
+        }
+    });
 } finally { proc_terminate($p1); proc_close($p1); }
 
 [$p2, $b2] = boot($core, ['FLUXFILES_DEMO' => '1']);
@@ -67,6 +76,25 @@ try {
         check(($h['content-security-policy'] ?? '') === "base-uri 'none'; form-action 'self'; frame-ancestors 'self'", 'CSP: ' . ($h['content-security-policy'] ?? '(none)'));
     });
 } finally { proc_terminate($p2); proc_close($p2); }
+
+// Each demo page load mints a visitor sandbox; a monitor's HEAD must not.
+$demoState = sys_get_temp_dir() . '/ff-head-demo-' . bin2hex(random_bytes(4));
+mkdir($demoState);
+[$p4, $b4] = boot($core, ['FLUXFILES_DEMO' => '1', 'FLUXFILES_STORAGE_PATH' => $demoState]);
+try {
+    test('demo mode: HEAD spends no sandbox or throttle budget', function () use ($b4, $demoState) {
+        [$s] = get("$b4/public/index.html", true);
+        check($s === 200, "HEAD $s");
+        check((glob($demoState . '/*') ?: []) === [], 'HEAD wrote demo state: ' . json_encode(glob($demoState . '/*')));
+        get("$b4/public/index.html");
+        check((glob($demoState . '/*') ?: []) !== [], 'GET wrote no demo state, so the HEAD check proves nothing');
+    });
+} finally {
+    proc_terminate($p4); proc_close($p4);
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($demoState, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($it as $f) { $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname()); }
+    rmdir($demoState);
+}
 
 [$p3, $b3] = boot($core, ['FLUXFILES_DEMO' => '1', 'FLUXFILES_FRAME_ANCESTORS' => "'self' https://site.example"]);
 try {
