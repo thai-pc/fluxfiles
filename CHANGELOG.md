@@ -8,7 +8,11 @@ entry's `> Released:` line names the exact tags it shipped.
 
 ## [Unreleased]
 
-### Fixed
+## 2026-12-26 — core 2.0.14
+
+> Released: `core-v2.0.14`.
+
+No claim, no storage migration.
 
 - **core:** `HEAD` on the standalone UI page (`/public/index.html`) answered 401, so uptime monitors and `curl -I` saw a broken page. It now sends the same headers as `GET`. In demo mode a `HEAD` creates no visitor sandbox.
 
