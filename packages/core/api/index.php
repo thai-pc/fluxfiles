@@ -101,8 +101,9 @@ $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $uri = rtrim($uri, '/');
 $method = $_SERVER['REQUEST_METHOD'];
 
-// Serve UI with pre-injected locale (no flash)
-if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' || $uri === '/public/')) {
+// Serve UI with pre-injected locale (no flash). HEAD too: uptime monitors and `curl -I`
+// got 401 from the auth layer below. PHP sends the headers and drops the body itself.
+if (($method === 'GET' || $method === 'HEAD') && ($uri === '/public/index.html' || $uri === '/public' || $uri === '/public/')) {
     header('Content-Type: text/html; charset=utf-8');
     // The HTML is dynamic (locale + asset hashes) and must always be revalidated,
     // otherwise a cached page would keep pointing at the old ?v= asset URLs.
@@ -182,7 +183,8 @@ if ($method === 'GET' && ($uri === '/public/index.html' || $uri === '/public' ||
     // Public demo mode (FLUXFILES_DEMO=1): inject a hardened, per-visitor demo token as
     // window.__FM_BOOT__ so an embedded iframe lets anonymous visitors upload for real
     // inside their own `demo/<id>/` sandbox — the token never reaches the marketing site.
-    if (\FluxFiles\DemoMode::enabled()) {
+    // Not for HEAD: nobody reads that body, and each token costs a sandbox and throttle budget.
+    if ($method === 'GET' && \FluxFiles\DemoMode::enabled()) {
         require_once __DIR__ . '/../embed.php';
         $stateDir = rtrim($_ENV['FLUXFILES_STORAGE_PATH'] ?? (__DIR__ . '/../storage'), '/');
         $boot = \FluxFiles\DemoMode::bootConfig($stateDir);
