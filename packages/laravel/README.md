@@ -188,7 +188,11 @@ class TenantClaims implements ClaimsResolver
 // config/fluxfiles.php — a class name is resolved through the container
 'claims_resolver' => \App\FluxFiles\TenantClaims::class,
 
-// …or at runtime, e.g. in AppServiceProvider::boot() (survives config:cache)
+// …or at runtime, in app/Providers/AppServiceProvider.php (survives config:cache).
+// The file is namespaced, so the facade needs its import:
+use FluxFiles\Laravel\FluxFilesFacade as FluxFiles;
+
+// inside boot()
 FluxFiles::resolveClaimsUsing(fn ($user) => ['prefix' => 'users/' . $user->id]);
 ```
 

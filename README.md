@@ -123,7 +123,7 @@ $token = fluxfiles_token([
 <x-fluxfiles disk="s3" mode="browser" height="600px" />
 ```
 
-The Laravel component renders "not available" until you register a claims resolver that says which folder and rights each user gets, e.g. `FluxFiles::resolveClaimsUsing(fn ($user) => ['prefix' => 'users/' . $user->id])` in `AppServiceProvider::boot()`. See [per-user token policy](packages/laravel/README.md#per-user-token-policy-claims-resolver).
+The Laravel component renders "not available" until you register a claims resolver that says which folder and rights each user gets, e.g. `FluxFiles::resolveClaimsUsing(fn ($user) => ['prefix' => 'users/' . $user->id])` in `AppServiceProvider::boot()` (add `use FluxFiles\Laravel\FluxFilesFacade as FluxFiles;` at the top of that file). See [per-user token policy](packages/laravel/README.md#per-user-token-policy-claims-resolver).
 
 - **WordPress:** install the plugin ZIP from the [releases page](https://github.com/thai-pc/fluxfiles/releases?q=wordpress-v), then use *Media → FluxFiles*, the `[fluxfiles]` shortcode or the block. See [`packages/wordpress`](packages/wordpress).
 - **TinyMCE (4–8), CKEditor 4, CKEditor 5, Summernote:** a toolbar button and the editor's own image-dialog "browse" button. See [Framework adapters](#framework-adapters).
